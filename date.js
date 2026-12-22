@@ -25,6 +25,11 @@
   function dowKR(ds) { return ['일', '월', '화', '수', '목', '금', '토'][new Date(ds + 'T12:00:00+09:00').getUTCDay()]; }
   function fullDateLabel(ds) { const p = ds.split('-'); return `${Number(p[0])}년 ${Number(p[1])}월 ${Number(p[2])}일 (${dowKR(ds)})`; }
   function shortDate(ds) { const p = ds.split('-'); return `${Number(p[1])}월 ${Number(p[2])}일 (${dowKR(ds)})`; }
+  function lockedMsg(until) {
+    const ms = Date.parse(until) - Date.now();
+    const mins = Math.max(1, Math.ceil((isFinite(ms) ? ms : 0) / 60000));
+    return `5회 연속 틀려서 약 ${mins}분 뒤 다시 시도할 수 있어요`;
+  }
 
   /* ═══════════════ 디데이 · 기념일 util ═══════════════
      DB 스키마 무변경: ledger_date_memories 를 그대로 재활용한다.
@@ -1553,7 +1558,8 @@
         S.loginBusy = false;
         render(); return;
       }
-      S.loginErr = (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? 'PIN이 맞지 않아요'
+      S.loginErr = (r && r.error === 'locked') ? lockedMsg(r.locked_until)
+        : (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? 'PIN이 맞지 않아요'
         : (r && r.error === 'date_locked') ? '아직 공유 PIN이 설정되지 않았어요' : '열 수 없어요';
     } catch (e) { S.loginErr = e && e.message ? e.message : '열 수 없어요'; }
     S.loginBusy = false; render();
