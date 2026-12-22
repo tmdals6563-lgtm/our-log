@@ -59,7 +59,8 @@
                      location='chk:cat={여행|장보기|버킷|기타};done={0|1};by={체크한사람}'
      · '__place__' : 🍽️ 우리 맛집·카페 수첩 — title=가게 이름, sido/sigungu=지역(선택), memo=한 줄 평/추천 메뉴,
                      start_date=등록일, author_label=작성자,
-                     location='plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}' */
+                     location='plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}'
+                       (+ 선택 ';url={encodeURIComponent(링크)}' — 200자 제한을 넘는 긴 링크는 memo 안 https?:// URL 로 자동 인식) */
   const CHECK_TAG = '__check__', PLACE_TAG = '__place__';
   const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG];
   function tagOf(m) { return String((m && m.tag) || ''); }
@@ -116,7 +117,7 @@
   function placeCatIcon(v) { return (PLACE_CAT_MAP[v] || PLACE_CAT_MAP['기타']).icon; }
   function placeParse(m) {
     const loc = String((m && m.location) || '');
-    let cat = '맛집', rating = 0, status = 'visited', revisit = '';
+    let cat = '맛집', rating = 0, status = 'visited', revisit = '', url = '';
     if (loc.indexOf('plc:') === 0) {
       loc.slice(4).split(';').forEach(seg => {
         const i = seg.indexOf('='); if (i < 0) return;
@@ -125,15 +126,59 @@
         else if (k === 'rating') { const n = Math.round(Number(v)); rating = isFinite(n) ? Math.max(0, Math.min(5, n)) : 0; }
         else if (k === 'status') status = (v === 'want') ? 'want' : 'visited';
         else if (k === 'revisit') revisit = PLACE_REVISIT[v] ? v : '';
+        else if (k === 'url') { try { url = placeSafeUrl(decodeURIComponent(v)); } catch (e) { url = ''; } }
       });
     }
-    return { cat, rating, status, revisit };
+    // url 필드가 없거나 안전하지 않으면 memo 안의 https?:// URL 자동 인식 (기존 레코드 100% 호환)
+    if (!url) url = placeExtractUrl(m && m.memo);
+    return { cat, rating, status, revisit, url };
   }
-  function placeLocation(cat, rating, status, revisit) {
+  function placeLocation(cat, rating, status, revisit, url) {
     const c = PLACE_CAT_MAP[cat] ? cat : '기타';
     const n = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
-    return `plc:cat=${c};rating=${n};status=${status === 'want' ? 'want' : 'visited'};revisit=${PLACE_REVISIT[revisit] ? revisit : ''}`;
+    const base = `plc:cat=${c};rating=${n};status=${status === 'want' ? 'want' : 'visited'};revisit=${PLACE_REVISIT[revisit] ? revisit : ''}`;
+    const u = placeSafeUrl(url);
+    return u ? `${base};url=${encodeURIComponent(u)}` : base;
   }
+  /* 🗺️ 맛집 수첩 지도 링크 헬퍼 (v28) — 외부 자동 요청 없음. 사용자가 <a target="_blank" rel="noopener noreferrer"> 를 클릭할 때만 새 탭으로 연다.
+     · http:// 또는 https:// 스킴만 허용 (javascript:·data: 등 차단)
+     · 지도앱 공유 텍스트('[네이버 지도]\n금문도\nhttps://naver.me/...')에서 URL만 추출 */
+  function placeSafeUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    let u; try { u = new URL(s); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (!u.hostname) return '';
+    return u.href;
+  }
+  function placeExtractUrl(text) {
+    const s = String(text == null ? '' : text);
+    const m = s.match(/https?:\/\/[^\s<>"'\u0000-\u001f]+/i);
+    if (!m) return '';
+    const cand = m[0].replace(/[)\],.;!?\]}]+$/g, '');
+    return placeSafeUrl(cand);
+  }
+  function placeUrlFromInput(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return { url: '', state: 'empty' };
+    const found = placeExtractUrl(s);
+    if (found) return { url: found, state: 'ok' };
+    return { url: '', state: 'invalid' };
+  }
+  function placeSearchQuery(p) {
+    const region = String((p && (p.sigungu || p.sido)) || '').trim();
+    const name = String((p && p.title) || '').trim();
+    return [region, name].filter(Boolean).join(' ').trim();
+  }
+  function placeMapLinks(p) {
+    const q = placeSearchQuery(p);
+    return {
+      q,
+      naver: q ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : 'https://map.naver.com/',
+      kakao: q ? `https://map.kakao.com/?q=${encodeURIComponent(q)}` : 'https://map.kakao.com/',
+    };
+  }
+  const PLACE_LOCATION_MAX = 200; // ledger_date_memory_save 의 location 길이 제한
   function placeRegionText(p) { return [p && p.sido, p && p.sigungu].filter(Boolean).join(' '); }
   function starsText(n) { const k = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(k) + '☆'.repeat(5 - k); }
   function ddayRepeat(m) { const l = String((m && m.location) || ''); return l === DD_MAIN || l === DD_ANNUAL ? l : DD_ONCE; }
@@ -3306,11 +3351,19 @@
     }
     return list;
   }
+  function placeMemoText(m, p) { // 카드에 보여줄 한 줄 평 — 지도 링크로 쓰인 URL 텍스트는 🔗 버튼이 대신하므로 깔끔히 숨긴다
+    let s = String((m && m.memo) || '');
+    if (!p || !p.url || !s) return s;
+    s = s.replace(/https?:\/\/[^\s<>"'\u0000-\u001f]+/gi, u => (placeSafeUrl(u) === p.url ? '' : u));
+    return s.replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
+  }
   function placeCardHTML(x) {
     const m = x.m, p = x.p;
     const region = placeRegionText(m);
     const canMap = !!(m.sido && SIDO_SET.has(m.sido));
     const want = p.status === 'want';
+    const ml = placeMapLinks(m);
+    const memoShow = placeMemoText(m, p);
     return `<div class="d-place-card" id="place-card-${esc(m.id)}" data-place-id="${esc(m.id)}">
       <div class="d-place-top">
         <span class="d-place-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
@@ -3323,12 +3376,15 @@
             ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
           </div>
           ${region ? `<div class="d-place-region">📍 ${esc(region)}</div>` : ''}
-          ${m.memo ? `<div class="d-place-memo">${esc(m.memo)}</div>` : ''}
+          ${memoShow ? `<div class="d-place-memo">${esc(memoShow)}</div>` : ''}
           <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
         </div>
       </div>
       <div class="d-place-acts">
         ${canMap ? `<button type="button" class="d-place-act map" data-act="place-to-map" data-id="${esc(m.id)}" id="place-map-${esc(m.id)}">🗺️ 지도에서 보기</button>` : ''}
+        ${p.url ? `<a class="d-place-act link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" id="place-link-${esc(m.id)}" aria-label="${esc(m.title)} 저장한 지도 링크 새 탭으로 열기">🔗 지도 링크 열기</a>` : ''}
+        <a class="d-place-act naver" href="${esc(ml.naver)}" target="_blank" rel="noopener noreferrer" id="place-naver-${esc(m.id)}" aria-label="${esc(m.title)} 네이버지도에서 검색(새 탭)"${ml.q ? '' : ' aria-disabled="true"'}>네이버지도</a>
+        <a class="d-place-act kakao" href="${esc(ml.kakao)}" target="_blank" rel="noopener noreferrer" id="place-kakao-${esc(m.id)}" aria-label="${esc(m.title)} 카카오맵에서 검색(새 탭)"${ml.q ? '' : ' aria-disabled="true"'}>카카오맵</a>
         <button type="button" class="d-place-act" data-act="place-edit" data-id="${esc(m.id)}" id="place-edit-${esc(m.id)}">수정</button>
         <button type="button" class="d-place-act danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-del-${esc(m.id)}">삭제</button>
       </div>
@@ -3370,6 +3426,7 @@
     const d = S.placeDraft; if (!d) return '';
     const isNew = !d.id;
     const sgs = d.sido && SIDO_SET.has(d.sido) ? sigunguNamesOf(d.sido) : [];
+    const ml = placeMapLinks({ sido: d.sido, sigungu: d.sigungu, title: d.title });
     const catBtns = PLACE_CATS.map(c => `<button type="button" class="d-place-opt${d.cat === c.v ? ' on' : ''}" data-act="place-draft-cat" data-val="${esc(c.v)}" id="place-draft-cat-${esc(c.key)}" aria-pressed="${d.cat === c.v}" ${d.busy ? 'disabled' : ''}>${c.icon} ${esc(c.label)}</button>`).join('');
     const statusBtns = [{ v: 'want', l: '가볼 곳', i: '📌' }, { v: 'visited', l: '다녀옴', i: '✅' }].map(s => `<button type="button" class="d-place-opt${d.status === s.v ? ' on' : ''}" data-act="place-draft-status" data-val="${s.v}" id="place-draft-status-${s.v}" aria-pressed="${d.status === s.v}" ${d.busy ? 'disabled' : ''}>${s.i} ${s.l}</button>`).join('');
     const revBtns = [['yes', '또 갈래요'], ['maybe', '보통'], ['no', '패스']].map(([v, l]) => `<button type="button" class="d-place-opt${d.revisit === v ? ' on' : ''}" data-act="place-draft-revisit" data-val="${v}" id="place-draft-rev-${v}" aria-pressed="${d.revisit === v}" ${d.busy ? 'disabled' : ''}>${l}</button>`).join('');
@@ -3396,6 +3453,14 @@
             </select>
           </div>
         </div>
+        <div class="field"><label for="place-url">지도 · 가게 링크 <span class="d-opt">(선택)</span></label>
+          <input class="input" id="place-url" data-pd="url" type="text" inputmode="url" maxlength="1500" placeholder="https://naver.me/... · 지도앱 공유 텍스트 붙여넣기 OK" value="${esc(d.url)}" ${d.busy ? 'disabled' : ''} autocomplete="off">
+          <div class="d-place-maplinks${ml.q ? '' : ' off'}" id="place-search-links" data-query="${esc(ml.q)}">
+            <span class="d-place-maplinks-lbl">지도에서 찾기</span>
+            <a class="d-place-act sm naver" id="place-search-naver" href="${esc(ml.naver)}" target="_blank" rel="noopener noreferrer" aria-disabled="${ml.q ? 'false' : 'true'}">네이버지도에서 찾기</a>
+            <a class="d-place-act sm kakao" id="place-search-kakao" href="${esc(ml.kakao)}" target="_blank" rel="noopener noreferrer" aria-disabled="${ml.q ? 'false' : 'true'}">카카오맵에서 찾기</a>
+          </div>
+        </div>
         <div class="field"><label for="place-memo">한 줄 평 · 추천 메뉴 <span class="d-opt">(선택)</span></label><input class="input" id="place-memo" data-pd="memo" maxlength="200" placeholder="예: 흑임자 콩국수 추천 · 웨이팅 있음" value="${esc(d.memo)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="modal-foot">
           ${!isNew ? `<button type="button" class="btn btn-danger" data-act="place-delete" data-id="${esc(d.id)}" id="place-form-del-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
@@ -3404,6 +3469,16 @@
         </div>
       </div>
     </div></div>`;
+  }
+  function refreshPlaceSearchLinkHrefs() { // 입력 중인 가게명·지역으로 '네이버지도에서 찾기 / 카카오맵에서 찾기' href 만 갱신 (재렌더 없이 포커스 유지)
+    const d = S.placeDraft; if (!d) return;
+    const box = $('#place-search-links'); if (!box) return;
+    const ml = placeMapLinks({ sido: d.sido, sigungu: d.sigungu, title: d.title });
+    const na = $('#place-search-naver'), ka = $('#place-search-kakao');
+    if (na) { na.setAttribute('href', ml.naver); na.setAttribute('aria-disabled', ml.q ? 'false' : 'true'); }
+    if (ka) { ka.setAttribute('href', ml.kakao); ka.setAttribute('aria-disabled', ml.q ? 'false' : 'true'); }
+    box.classList.toggle('off', !ml.q);
+    box.setAttribute('data-query', ml.q);
   }
 
   function openPlaceModal() {
@@ -3414,12 +3489,13 @@
   function openPlaceEdit(id) {
     let m = null;
     if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
-    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '' };
+    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '' };
     S.placeDraft = {
       id: m ? m.id : null,
       title: m ? (m.title || '') : '',
       cat: p.cat, status: p.status, rating: p.rating, revisit: p.revisit,
       sido: m ? (m.sido || '') : '', sigungu: m ? (m.sigungu || '') : '',
+      url: p.url || '',
       memo: m ? (m.memo || '') : '',
       start_date: m ? (m.start_date || todayKST()) : todayKST(),
       author_label: (m && m.author_label) || currentAuthor(),
@@ -3446,15 +3522,28 @@
     const status = d.status === 'want' ? 'want' : 'visited';
     const rating = Math.max(0, Math.min(5, Math.round(Number(d.rating) || 0)));
     const revisit = PLACE_REVISIT[d.revisit] ? d.revisit : '';
+    // 🗺️ 지도 링크: http(s)만 허용 · 공유 텍스트에서 URL만 추출 · javascript: 등 위험 스킴은 저장 자체를 막는다
+    const urlInfo = placeUrlFromInput(d.url);
+    if (urlInfo.state === 'invalid') { toast('https:// 또는 http://로 시작하는 링크만 저장할 수 있어요', true); const el = $('#place-url'); if (el) { try { el.focus(); } catch (e) { } } return; }
+    const url = urlInfo.url;
+    if (url.length > 1000) { toast('링크가 너무 길어요 (1000자 이하)', true); return; }
+    let memoText = String(d.memo || '').trim();
+    let locStr = placeLocation(cat, rating, status, revisit, url);
+    if (url && locStr.length > PLACE_LOCATION_MAX) {
+      // location 200자 제한을 넘는 긴 링크는 memo 에 함께 보관 — placeParse 가 memo 의 https? URL 을 자동 인식한다
+      locStr = placeLocation(cat, rating, status, revisit);
+      if (memoText.indexOf(url) < 0) memoText = memoText ? memoText + '\n' + url : url;
+    }
+    if (memoText.length > 5000) { toast('메모가 너무 길어요', true); return; }
     const wasEdit = !!d.id;
     d.busy = true; renderModalKeepScroll();
     try {
       const payload = {
         title, start_date: d.start_date || todayKST(), end_date: null,
         sido: sido || null, sigungu: sigungu || null,
-        location: placeLocation(cat, rating, status, revisit),
+        location: locStr,
         tag: PLACE_TAG, author_label: d.author_label || currentAuthor(),
-        memo: String(d.memo || '').trim() || null,
+        memo: memoText || null,
       };
       if (d.id) payload.id = d.id;
       const r = await saveDateMemory(payload);
@@ -5312,6 +5401,7 @@
         if (!S.placeDraft) return;
         const v = el.value || '';
         S.placeDraft.sigungu = (v && S.placeDraft.sido && sigunguNamesOf(S.placeDraft.sido).includes(v)) ? v : '';
+        refreshPlaceSearchLinkHrefs();
       }
     } catch (e) { handleErr(e); }
   });
@@ -5319,7 +5409,24 @@
   document.addEventListener('input', ev => {
     const pdEl = ev.target.closest('[data-pd]');
     if (pdEl) {
-      if (S.placeDraft) S.placeDraft[pdEl.dataset.pd] = pdEl.value;
+      if (S.placeDraft) {
+        const pdKey = pdEl.dataset.pd;
+        let pv = pdEl.value;
+        if (pdKey === 'url' && pv) {
+          // 🗺️ 지도앱 공유 텍스트('[네이버 지도]\n금문도\nhttps://naver.me/...')를 붙여넣으면 https?:// URL만 깔끔하게 추출
+          const ex = placeExtractUrl(pv);
+          if (ex && pv !== ex) {
+            const trimmed = pv.trim();
+            const hasExtra = trimmed !== ex && ex.length < trimmed.length; // 공유 텍스트처럼 URL 외 글자가 섞임
+            if (hasExtra || (pv !== trimmed && trimmed === ex)) {
+              pv = ex; try { pdEl.value = ex; } catch (e) { }
+              if (hasExtra) toast('공유 텍스트에서 링크만 추출했어요');
+            }
+          }
+        }
+        S.placeDraft[pdKey] = pv;
+        if (pdKey === 'title') refreshPlaceSearchLinkHrefs();
+      }
       return;
     }
     const ddEl = ev.target.closest('[data-dd]');

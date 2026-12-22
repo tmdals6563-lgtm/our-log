@@ -1097,6 +1097,15 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-place-act:hover{background:var(--gray)}
 .d-place-act.map{border-color:#ffc9d4;background:var(--rose-bg);color:var(--rose-d)}
 .d-place-act.danger{color:var(--red);border-color:#f7c6cb;background:#fff8f8}
+.d-place-act{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box}
+.d-place-act.link{border-color:#cfe0ff;background:#f1f6ff;color:#1b5fbf}
+.d-place-act.naver{border-color:#bfe6cf;background:#f1fbf5;color:#0b7a3e}
+.d-place-act.kakao{border-color:#f0dd86;background:#fffbe6;color:#6b5200}
+.d-place-act.link:hover,.d-place-act.naver:hover,.d-place-act.kakao:hover{filter:brightness(.97)}
+.d-place-act.sm{height:30px;padding:0 9px;font-size:11px;border-radius:9px}
+.d-place-maplinks{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:6px}
+.d-place-maplinks-lbl{font-size:11px;font-weight:700;color:var(--muted);margin-right:1px}
+.d-place-maplinks.off .d-place-act{opacity:.55}
 .d-place-empty{display:flex;flex-direction:column;align-items:center;gap:3px;padding:26px 10px 22px;border-radius:14px;background:var(--gray);color:var(--sub);font-size:13px;font-weight:700;text-align:center;line-height:1.5}
 .d-place-empty .big{font-size:28px}
 .d-place-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
