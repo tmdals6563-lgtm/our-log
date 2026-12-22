@@ -15,6 +15,7 @@
 | `korea-map-data.js` | 2026-07-01 행정구역 개편 기준 시·도 16 / 시·군·구 254 경계 로컬 번들 |
 | `config.js` | Supabase URL + 공개용 publishable 키만 |
 | `manifest.webmanifest` · `favicon.svg` · `icon-*.png` | PWA manifest·파비콘·홈 화면 아이콘 |
+| `sw.js` | Service Worker — 같은 출처 정적 자산만 네트워크 우선 + 오프라인 캐시 폴백 (Supabase·API·개인 데이터는 캐시하지 않음) |
 
 ## 보안
 

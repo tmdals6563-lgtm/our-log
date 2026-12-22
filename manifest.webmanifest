@@ -3,6 +3,7 @@
   "short_name": "우리, 기록",
   "description": "우리, 기록 — 둘만의 순간 & 전국 지도",
   "start_url": "./",
+  "id": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

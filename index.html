@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="우리, 기록">
 <meta name="application-name" content="우리, 기록">
-<link rel="manifest" href="manifest.webmanifest?v=1">
+<link rel="manifest" href="manifest.webmanifest?v=2">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="styles.css?v=9">
@@ -25,5 +25,13 @@
 <script src="config.js?v=8"></script>
 <script src="korea-map-data.js?v=2"></script>
 <script src="date.js?v=25"></script>
+<script>
+/* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js?v=1', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
+  });
+}
+</script>
 </body>
 </html>
