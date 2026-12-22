@@ -3434,6 +3434,14 @@
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-edit-modal" id="place-edit-modal" role="dialog" aria-modal="true" aria-labelledby="place-edit-title">
       <div class="modal-head"><h3 class="modal-title" id="place-edit-title">${isNew ? '🍽️ 맛집·카페 추가' : '🍽️ 맛집·카페 수정'}</h3><button type="button" class="icon-btn" data-act="place-cancel" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
+        <div class="d-place-ksearch" id="place-ksearch">
+          <div class="d-place-ksearch-head"><label class="d-place-ksearch-lbl" for="place-ksearch-input">🔍 지도에서 가게 검색</label><span class="d-opt">카카오맵</span></div>
+          <div class="d-place-ksearch-row">
+            <input class="input" id="place-ksearch-input" type="search" placeholder="가게 이름 검색 (예: 강화 금문도)" value="${esc(PLACE_KS.query)}" autocomplete="off" enterkeyhint="search" aria-label="카카오맵에서 가게 검색" ${d.busy ? 'disabled' : ''}>
+            <button type="button" class="btn btn-primary d-place-ksearch-btn" data-act="place-ksearch-run" id="place-ksearch-btn" ${(d.busy || PLACE_KS.busy) ? 'disabled' : ''}>${PLACE_KS.busy ? '검색 중…' : '검색'}</button>
+          </div>
+          <div id="place-ksearch-live" aria-live="polite">${placeKakaoLiveHTML()}</div>
+        </div>
         <div class="field"><label for="place-title">가게 이름 <span class="d-req">*</span></label><input class="input" id="place-title" data-pd="title" maxlength="60" placeholder="예: 금문도 · 콘부" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="field"><label>유형</label><div class="d-place-opts" role="group" aria-label="유형">${catBtns}</div></div>
         <div class="field"><label>상태</label><div class="d-place-opts" role="group" aria-label="방문 상태">${statusBtns}</div></div>
@@ -3481,6 +3489,197 @@
     box.setAttribute('data-query', ml.q);
   }
 
+  /* ═══════════════ 🔍 카카오맵 장소 검색 → 가게 정보 자동 입력 (v29) ═══════════════
+     · 카카오 Maps SDK(services)는 앱 첫 로딩 때가 아니라 「맛집 추가/수정」 폼을 열 때 1회만 동적 로드한다.
+     · 키 미설정·오프라인·도메인 미등록·스크립트 오류가 나도 기존 수동 입력·지도 링크 붙여넣기는 그대로 동작한다. */
+  const PLACE_KS_FAIL_MSG = '카카오맵 검색을 불러오지 못했어요. 개발자 콘솔에 https://tmdals6563-lgtm.github.io 도메인이 등록돼 있는지 확인해 주세요.';
+  const PLACE_KS_SIDO_ALIAS = [
+    ['서울특별시', '서울특별시'], ['부산광역시', '부산광역시'], ['대구광역시', '대구광역시'], ['인천광역시', '인천광역시'],
+    ['대전광역시', '대전광역시'], ['울산광역시', '울산광역시'], ['세종특별자치시', '세종특별자치시'],
+    ['경기도', '경기도'], ['강원특별자치도', '강원특별자치도'], ['강원도', '강원특별자치도'],
+    ['충청북도', '충청북도'], ['충청남도', '충청남도'], ['전북특별자치도', '전북특별자치도'], ['전라북도', '전북특별자치도'],
+    ['전남광주통합특별시', '전남광주통합특별시'], ['전라남도', '전남광주통합특별시'], ['광주광역시', '전남광주통합특별시'],
+    ['경상북도', '경상북도'], ['경상남도', '경상남도'], ['제주특별자치도', '제주특별자치도'], ['제주도', '제주특별자치도'],
+    ['서울', '서울특별시'], ['부산', '부산광역시'], ['대구', '대구광역시'], ['인천', '인천광역시'], ['대전', '대전광역시'],
+    ['울산', '울산광역시'], ['세종', '세종특별자치시'], ['경기', '경기도'], ['강원', '강원특별자치도'], ['충북', '충청북도'],
+    ['충남', '충청남도'], ['전북', '전북특별자치도'], ['전남', '전남광주통합특별시'], ['광주', '전남광주통합특별시'],
+    ['경북', '경상북도'], ['경남', '경상남도'], ['제주', '제주특별자치도'],
+  ];
+  const PLACE_KS = { query: '', status: 'idle', busy: false, results: [], error: '', sdk: 'idle' }; // sdk: idle | loading | ready | error
+  let placeKsSeq = 0;
+  let kakaoSdkPromise = null;
+  function placeKakaoSearchReset() {
+    placeKsSeq++;
+    PLACE_KS.query = ''; PLACE_KS.status = 'idle'; PLACE_KS.busy = false; PLACE_KS.results = []; PLACE_KS.error = '';
+  }
+  function kakaoSdkUsable() {
+    return !!(window.kakao && window.kakao.maps && typeof window.kakao.maps.load === 'function' && window.kakao.maps.services && window.kakao.maps.services.Places);
+  }
+  function loadKakaoMaps() { // 카카오 Maps SDK(services) 동적 1회 로드 — 실패·도메인 미등록·키 없음은 false 로 resolve
+    if (PLACE_KS.sdk === 'ready' && kakaoSdkUsable()) return Promise.resolve(true);
+    if (kakaoSdkPromise) return kakaoSdkPromise;
+    const key = String((CFG && CFG.kakaoJsKey) || '').trim();
+    if (!key) { PLACE_KS.sdk = 'error'; refreshPlaceKakaoSearchUI(); return Promise.resolve(false); }
+    PLACE_KS.sdk = 'loading';
+    kakaoSdkPromise = new Promise(resolve => {
+      let settled = false, timer = null;
+      const done = ok => {
+        if (settled) return;
+        settled = true; clearTimeout(timer);
+        PLACE_KS.sdk = ok ? 'ready' : 'error';
+        if (!ok) kakaoSdkPromise = null; // 다음 검색 시 재시도 가능
+        resolve(ok);
+        refreshPlaceKakaoSearchUI();
+      };
+      timer = setTimeout(() => done(false), 10000);
+      const old = document.getElementById('kakao-maps-sdk');
+      if (old) { try { old.remove(); } catch (e) { } } // 실패했던 이전 태그 정리 후 재시도
+      const s = document.createElement('script');
+      s.id = 'kakao-maps-sdk';
+      s.async = true;
+      s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&libraries=services&autoload=false';
+      s.onload = () => {
+        try {
+          if (!window.kakao || !window.kakao.maps || typeof window.kakao.maps.load !== 'function') { done(false); return; }
+          window.kakao.maps.load(() => {
+            if (window.kakao.maps.services && window.kakao.maps.services.Places) done(true); else done(false);
+          });
+        } catch (e) { done(false); }
+      };
+      s.onerror = () => done(false);
+      document.head.appendChild(s);
+    });
+    return kakaoSdkPromise;
+  }
+  function placeKakaoAddr(p) { return String((p && (p.road_address_name || p.address_name)) || '').trim(); }
+  function placeKakaoCatLast(p) {
+    const segs = String((p && p.category_name) || '').split('>').map(s => s.trim()).filter(Boolean);
+    return segs.length ? segs[segs.length - 1] : '';
+  }
+  function placeCatFromKakao(p) { // 카카오 카테고리 → 우리 수첩 유형(맛집·카페·술집·기타)
+    const code = String((p && p.category_group_code) || '');
+    const segs = String((p && p.category_name) || '').split('>').map(s => s.trim()).filter(Boolean);
+    const has = kws => kws.some(kw => segs.some(sg => sg === kw || sg.includes(kw)));
+    if (code === 'CE7' || has(['카페', '디저트', '베이커리', '제과', '빵'])) return '카페';
+    const barSeg = segs.some(sg => sg === '바' || sg.endsWith('바') || /(^|\s)(bar|pub|펍)$/i.test(sg));
+    if (has(['술집', '호프', '이자카야', '포차', '와인바', '칵테일바', '주점', '맥주']) || barSeg) return '술집';
+    if (code === 'FD6' || has(['음식점', '한식', '중식', '일식', '양식', '분식', '뷔페', '식당'])) return '맛집';
+    return '기타';
+  }
+  function placeRegionFromAddress(addr) { // address_name 문자열 폴백 — 로컬 reverseGeocodeKR 실패 시에만 사용
+    const s = String(addr || '').replace(/\s+/g, ' ').trim();
+    if (!s) return { sido: '', sigungu: '' };
+    const head = s.split(' ')[0];
+    let sido = '';
+    for (const sn of SIDO_NAMES) { if (s === sn || s.startsWith(sn + ' ') || s.startsWith(sn)) { sido = sn; break; } }
+    if (!sido) {
+      for (const [al, full] of PLACE_KS_SIDO_ALIAS) {
+        if (!SIDO_SET.has(full)) continue;
+        const hit = al.length <= 3 ? (head === al || s.startsWith(al + ' ')) : s.startsWith(al + ' ');
+        if (hit) { sido = full; break; }
+      }
+    }
+    if (!sido) return { sido: '', sigungu: '' };
+    const names = sigunguNamesOf(sido);
+    let sg = '';
+    for (const gn of names) { if (gn && s.includes(gn) && gn.length > sg.length) sg = gn; }
+    if (!sg && sido === '세종특별자치시') sg = names[0] || '';
+    return { sido, sigungu: sg };
+  }
+  function placeKakaoRegion(p) { // 우선 로컬 2026 시·도/시·군·구 폴리곤(reverseGeocodeKR) → 실패 시 주소 문자열 매칭
+    let r = null;
+    try { r = reverseGeocodeKR(Number(p && p.y), Number(p && p.x)); } catch (e) { r = null; }
+    if (r && r.sido && SIDO_SET.has(r.sido)) {
+      const sg = (r.sigungu && sigunguNamesOf(r.sido).includes(r.sigungu)) ? r.sigungu : '';
+      return { sido: r.sido, sigungu: sg };
+    }
+    const f = placeRegionFromAddress(p && (p.address_name || p.road_address_name));
+    return (f.sido && SIDO_SET.has(f.sido)) ? f : { sido: '', sigungu: '' };
+  }
+  function placeKakaoStatusHTML() {
+    if (PLACE_KS.busy || PLACE_KS.status === 'loading') return `<div class="d-ksearch-status" id="place-ksearch-status">🔍 검색 중…</div>`;
+    if (PLACE_KS.status === 'error') return `<div class="d-ksearch-status err" id="place-ksearch-status" role="alert">${esc(PLACE_KS.error || PLACE_KS_FAIL_MSG)}</div>`;
+    if (PLACE_KS.status === 'none') return `<div class="d-ksearch-status" id="place-ksearch-status">검색 결과가 없어요. 다른 키워드로 찾아보세요.</div>`;
+    if (PLACE_KS.status === 'done') return `<div class="d-ksearch-status" id="place-ksearch-status">검색 결과 <b>${PLACE_KS.results.length}</b>곳 · 가게를 누르면 정보가 자동으로 채워져요</div>`;
+    if (PLACE_KS.sdk === 'loading') return `<div class="d-ksearch-status" id="place-ksearch-status">카카오맵 불러오는 중…</div>`;
+    if (PLACE_KS.sdk === 'error') return `<div class="d-ksearch-status err" id="place-ksearch-status" role="alert">${esc(PLACE_KS_FAIL_MSG)}</div>`;
+    return `<div class="d-ksearch-status" id="place-ksearch-status">가게 이름으로 검색하면 카카오맵에서 찾아 정보를 자동으로 채워요</div>`;
+  }
+  function placeKakaoResultsHTML() {
+    if (PLACE_KS.status !== 'done' || !PLACE_KS.results.length) return '';
+    return `<div class="d-kresults" id="place-kresults">` + PLACE_KS.results.map((p, i) => {
+      const name = String(p.place_name || '').trim();
+      const addr = placeKakaoAddr(p);
+      const cat = placeKakaoCatLast(p);
+      return `<button type="button" class="d-kcard" data-act="place-kpick" data-idx="${i}" id="place-kpick-${i}">
+        <span class="d-kcard-top"><span class="d-kcard-name">${esc(name)}</span>${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
+        ${addr ? `<span class="d-kcard-addr">${esc(addr)}</span>` : ''}
+      </button>`;
+    }).join('') + `</div>`;
+  }
+  function placeKakaoLiveHTML() { return placeKakaoStatusHTML() + placeKakaoResultsHTML(); }
+  function refreshPlaceKakaoSearchUI() { // 검색 결과·상태만 갱신(입력 포커스 유지) — 모달이 닫혀 있으면 아무것도 하지 않음
+    const live = $('#place-ksearch-live'); if (!live) return;
+    live.innerHTML = placeKakaoLiveHTML();
+    const btn = $('#place-ksearch-btn');
+    if (btn) { btn.disabled = PLACE_KS.busy || !!(S.placeDraft && S.placeDraft.busy); btn.textContent = PLACE_KS.busy ? '검색 중…' : '검색'; }
+  }
+  async function runPlaceKakaoSearch() {
+    if (!S.placeDraft || S.placeDraft.busy || PLACE_KS.busy) return;
+    const inp = $('#place-ksearch-input');
+    const q = String((inp ? inp.value : PLACE_KS.query) || '').trim();
+    PLACE_KS.query = q;
+    if (!q) { toast('검색할 가게 이름을 입력해 주세요', true); if (inp) { try { inp.focus(); } catch (e) { } } return; }
+    const seq = ++placeKsSeq;
+    PLACE_KS.busy = true; PLACE_KS.status = 'loading'; PLACE_KS.error = ''; PLACE_KS.results = [];
+    refreshPlaceKakaoSearchUI();
+    const ok = await loadKakaoMaps();
+    if (!ok) { if (seq === placeKsSeq) { PLACE_KS.busy = false; PLACE_KS.status = 'error'; PLACE_KS.error = PLACE_KS_FAIL_MSG; refreshPlaceKakaoSearchUI(); } return; }
+    if (seq !== placeKsSeq || !S.placeDraft || !S.modal || S.modal.type !== 'place-edit') { PLACE_KS.busy = false; return; }
+    try {
+      const svc = window.kakao.maps.services;
+      const places = new svc.Places();
+      places.keywordSearch(q, (data, status) => {
+        if (seq !== placeKsSeq) return;
+        PLACE_KS.busy = false;
+        const ST = svc.Status || {};
+        const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
+        if (status === OK && Array.isArray(data)) {
+          PLACE_KS.results = data.slice(0, 10);
+          PLACE_KS.status = PLACE_KS.results.length ? 'done' : 'none';
+        } else if (status === ZERO) {
+          PLACE_KS.results = []; PLACE_KS.status = 'none';
+        } else {
+          PLACE_KS.results = []; PLACE_KS.status = 'error';
+          PLACE_KS.error = '지도 검색에 실패했어요. 잠시 후 다시 시도해 주세요.';
+        }
+        refreshPlaceKakaoSearchUI();
+      }, { size: 10 });
+    } catch (e) {
+      PLACE_KS.busy = false; PLACE_KS.status = 'error'; PLACE_KS.error = PLACE_KS_FAIL_MSG;
+      refreshPlaceKakaoSearchUI();
+    }
+  }
+  function pickPlaceKakaoResult(idx) { // 후보 탭 → 가게명·유형·지역·링크·메모(비어 있을 때만) 자동 입력
+    if (!S.placeDraft || S.placeDraft.busy) return;
+    const p = PLACE_KS.results[idx]; if (!p) return;
+    const d = S.placeDraft;
+    const name = String(p.place_name || '').trim().slice(0, 60);
+    if (name) d.title = name;
+    d.cat = placeCatFromKakao(p);
+    const reg = placeKakaoRegion(p);
+    if (reg.sido) {
+      d.sido = reg.sido;
+      d.sigungu = (reg.sigungu && sigunguNamesOf(reg.sido).includes(reg.sigungu)) ? reg.sigungu : '';
+    }
+    const url = placeSafeUrl(p.place_url);
+    if (url) d.url = url;
+    const addr = placeKakaoAddr(p);
+    if (!String(d.memo || '').trim() && addr) d.memo = addr.slice(0, 200); // 이미 쓴 메모는 유지
+    renderModalKeepScroll();
+    toast(`「${name || '가게'}」 정보를 채웠어요!`);
+  }
+
   function openPlaceModal() {
     S.modal = { type: 'place' };
     pushHist('modal:place');
@@ -3501,9 +3700,11 @@
       author_label: (m && m.author_label) || currentAuthor(),
       busy: false,
     };
+    placeKakaoSearchReset();
     S.modal = { type: 'place-edit' };
     pushHist('modal:place-edit');
     renderModal();
+    loadKakaoMaps(); // 카카오 Maps SDK(services)는 「맛집 추가/수정」 폼을 열 때만 1회 지연 로드
     setTimeout(() => {
       const el = $('#place-title'); if (!el || el.disabled) return;
       const ae = document.activeElement;
@@ -4975,6 +5176,8 @@
       case 'place-add': openPlaceEdit(null); break;
       case 'place-edit': openPlaceEdit(el.dataset.id); break;
       case 'place-cancel': closeModal(); break;
+      case 'place-ksearch-run': runPlaceKakaoSearch().catch(handleErr); break;
+      case 'place-kpick': pickPlaceKakaoResult(Number(el.dataset.idx)); break;
       case 'place-draft-cat': {
         if (!S.placeDraft || S.placeDraft.busy) break;
         const v = el.dataset.val; if (!PLACE_CAT_MAP[v]) break;
@@ -5407,6 +5610,7 @@
   });
 
   document.addEventListener('input', ev => {
+    if (ev.target && ev.target.id === 'place-ksearch-input') { PLACE_KS.query = ev.target.value; return; }
     const pdEl = ev.target.closest('[data-pd]');
     if (pdEl) {
       if (S.placeDraft) {
@@ -5473,6 +5677,11 @@
   });
 
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'place-ksearch-input') {
+      ev.preventDefault();
+      if (S.modal && S.modal.type === 'place-edit') runPlaceKakaoSearch().catch(handleErr);
+      return;
+    }
     if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'check-add-input') {
       ev.preventDefault();
       if (!checkBusy) addCheckItem().catch(handleErr);
