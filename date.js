@@ -1274,7 +1274,7 @@
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-edit-modal" role="dialog" aria-label="${isNew ? '새 기록' : '기록 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '새 기록' : '기록 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
-        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span>${photoNotice.kind === 'nogps' ? `<button type="button" class="d-exif-repick" data-act="photo-exif-repick" id="photo-exif-repick-btn" ${d.busy ? 'disabled' : ''}>📂 원본 파일로 다시 고르기</button>` : ''}<small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small></div>` : ''}
+        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span>${photoNotice.kind === 'nogps' ? `<button type="button" class="d-exif-repick" data-act="photo-exif-repick" id="photo-exif-repick-btn" ${d.busy ? 'disabled' : ''}>📂 원본 파일로 다시 고르기</button>` : ''}<small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small>${photoNotice.kind === 'nogps' && photoNotice.diag ? `<small class="d-exif-diag" id="photo-exif-diag">${esc(photoNotice.diag)}</small>` : ''}</div>` : ''}
         <div class="field"><label for="mem-title">제목</label><input class="input" id="mem-title" data-input="title" maxlength="200" placeholder="예: 강화도 1박 2일" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
         <div class="field-row">
           <div class="field"><label for="mem-start">시작일</label><input class="input" id="mem-start" type="date" data-input="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
@@ -1546,7 +1546,7 @@
     let failed = 0;
     for (const file of list) {
       if (!file) continue;
-      const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp)$/i.test(file.name || '');
+      const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
       if (!typeOk) { failed++; continue; }
       let loaded = null;
       try { loaded = await loadImageFile(file); } catch (e) { failed++; continue; }
@@ -1569,40 +1569,276 @@
   }
 
   /* ═══════════════ 📷 사진 EXIF 분석 (100% 로컬 · 외부 요청 0) ═══════════════
-     · 원본 File 에서 압축 전에 JPEG APP1(Exif)의 DateTimeOriginal/DateTimeDigitized/DateTime + GPS 위경도를 읽는다
+     · 원본 File 에서 압축 전에 EXIF(DateTimeOriginal/DateTimeDigitized/DateTime + GPS 위경도)를 읽는다
+       · JPEG(parseExifFromJpeg): SOS(0xDA) 전까지 모든 마커(APP0~APP15·DQT·SOF 등)를 건너뛰며 모든 APP1(0xFFE1) 중 Exif\0\0 세그먼트를 모두 시도
+         — 첫 APP1 이 XMP·ICC·MPF·삼성 메타(Motion Photo)여도 놓치지 않음
+       · HEIC/HEIF(parseExifFromHeic): ISO BMFF meta → iinf/infe(item_type='Exif') → iloc → exif_tiff_header_offset 건너뛰고 TIFF 파서로 전달
      · 사진·위치 좌표는 어떤 외부 서버로도 전송하지 않는다 (역지오코딩도 위 로컬 폴리곤 판별 사용) */
+  function sniffImageFormat(buf, file) {
+    if (buf && buf.length >= 3 && buf[0] === 0xFF && buf[1] === 0xD8) return 'JPEG';
+    if (buf && buf.length >= 12 && buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70) {
+      const brand = String.fromCharCode(buf[8], buf[9], buf[10], buf[11]).toLowerCase(); // 'ftyp' — ISO BMFF
+      if (brand === 'avif' || brand === 'avis') return '기타';
+      return 'HEIC'; // heic · heix · hevc · hevx · mif1 · msf1 등 HEIF 계열
+    }
+    if (buf && buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'PNG';
+    if (buf && buf.length >= 12 && buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+        buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return 'WEBP';
+    const mime = String((file && file.type) || '').toLowerCase();
+    const name = String((file && file.name) || '');
+    if (/^image\/(heic|heif|heic-sequence|heif-sequence)/.test(mime) || /\.(heic|heif)$/i.test(name)) return 'HEIC';
+    if (/^image\/png$/.test(mime) || /\.png$/i.test(name)) return 'PNG';
+    if (/^image\/webp$/.test(mime) || /\.webp$/i.test(name)) return 'WEBP';
+    if (/^image\/jpe?g$/.test(mime) || /\.jpe?g$/i.test(name)) return 'JPEG';
+    return '기타';
+  }
+  function isExifApp1(buf, s, end) {
+    return end - s >= 6 && buf[s] === 0x45 && buf[s + 1] === 0x78 && buf[s + 2] === 0x69 && buf[s + 3] === 0x66 && buf[s + 4] === 0x00 && buf[s + 5] === 0x00;
+  }
   async function readExifFromFile(file) {
+    const bytes = (file && file.size) || 0;
+    let fmt = '기타';
     try {
-      if (!file || !file.size) return null;
-      const isJpeg = /^image\/jpe?g$/i.test(file.type || '') || /\.jpe?g$/i.test(file.name || '');
-      if (!isJpeg) return null; // PNG·WebP·HEIC 등은 EXIF 읽기 미지원 → 우아하게 폴백(위치·날짜 없음)
-      const head = new Uint8Array(await file.slice(0, Math.min(file.size, 384 * 1024)).arrayBuffer());
-      if (head.length < 4 || head[0] !== 0xFF || head[1] !== 0xD8) return null;
-      let off = 2;
-      while (off + 4 <= head.length) {
-        if (head[off] !== 0xFF) break;
-        let marker = head[off + 1];
-        while (marker === 0xFF && off + 2 < head.length) { off++; marker = head[off + 1]; }
-        if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { off += 2; continue; }
-        if (marker === 0xD9 || marker === 0xDA) break; // EOI · SOS(압축 데이터 시작)
-        const segLen = (head[off + 2] << 8) | head[off + 3];
-        if (segLen < 2) break;
-        const dataStart = off + 4, dataEnd = off + 2 + segLen;
-        if (marker === 0xE1 && dataEnd <= head.length && dataEnd - dataStart >= 6 &&
-            head[dataStart] === 0x45 && head[dataStart + 1] === 0x78 && head[dataStart + 2] === 0x69 &&
-            head[dataStart + 3] === 0x66 && head[dataStart + 4] === 0x00 && head[dataStart + 5] === 0x00) {
-          return parseExifTiff(head, dataStart + 6, dataEnd);
+      if (!file || !file.size) return { date: '', lat: null, lng: null, diag: { format: '기타', bytes: 0, hasExif: false, hasGpsTag: false, tiffBad: false } };
+      let head = new Uint8Array(await file.slice(0, Math.min(file.size, 384 * 1024)).arrayBuffer());
+      fmt = sniffImageFormat(head, file);
+      if (fmt === 'JPEG') {
+        let scan = new Uint8Array(await file.slice(0, Math.min(file.size, 2 * 1024 * 1024)).arrayBuffer());
+        let r = parseExifFromJpeg(scan);
+        if (r.truncated && scan.length < file.size && r.lat == null) { // 헤더가 2MB 를 넘는 파일(큰 XMP·Motion Photo)은 16MB 까지 다시 스캔
+          scan = new Uint8Array(await file.slice(0, Math.min(file.size, 16 * 1024 * 1024)).arrayBuffer());
+          r = parseExifFromJpeg(scan);
+        }
+        return { date: r.date || '', lat: r.lat, lng: r.lng, diag: { format: 'JPEG', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, tiffBad: !!r.tiffBad } };
+      }
+      if (fmt === 'HEIC') {
+        const full = new Uint8Array(await file.arrayBuffer());
+        const r = parseExifFromHeic(full);
+        return { date: r.date || '', lat: r.lat, lng: r.lng, diag: { format: 'HEIC', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, tiffBad: !!r.tiffBad } };
+      }
+      // PNG · WEBP · 기타 — EXIF 미지원 → 우아하게 폴백(위치·날짜 없음, 진단에 포맷·크기만 표시)
+      return { date: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, tiffBad: false } };
+    } catch (e) {
+      return { date: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, tiffBad: false } };
+    }
+  }
+
+  /* JPEG(SOI 0xFFD8) — SOS(0xDA) 전까지 모든 마커를 경계 검사하며 건너뛰고, Exif\0\0 가 있는 APP1 을 끝까지 모두 시도한다.
+     (다중 APP1 · XMP · ICC · MPF · Motion Photo · 삼성 메타 대응. 오류 시 throw 하지 않고 안전 반환) */
+  function parseExifFromJpeg(buf) {
+    const out = { date: null, lat: null, lng: null, hasExif: false, hasGpsTag: false, tiffBad: false, parseFailed: false, truncated: false, diag: null };
+    const done = () => { out.diag = { format: 'JPEG', hasExif: out.hasExif, hasGpsTag: out.hasGpsTag, tiffBad: out.tiffBad, parseFailed: out.parseFailed }; return out; };
+    try {
+      if (!buf || buf.length < 4 || buf[0] !== 0xFF || buf[1] !== 0xD8) return done();
+      let off = 2, tiffOk = false;
+      while (off + 1 < buf.length) {
+        if (buf[off] !== 0xFF) { // 마커 정렬이 깨지면 다음 0xFF 까지 복구
+          let nx = -1;
+          for (let i = off + 1; i < buf.length; i++) { if (buf[i] === 0xFF) { nx = i; break; } }
+          if (nx < 0) break;
+          off = nx; continue;
+        }
+        let mOff = off;
+        let marker = buf[mOff + 1];
+        while (marker === 0xFF && mOff + 2 < buf.length) { mOff++; marker = buf[mOff + 1]; } // 0xFF 채움 바이트
+        if (marker === 0x00) { off = mOff + 2; continue; } // 0xFF00 은 마커가 아님(스터프드 바이트)
+        if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { off = mOff + 2; continue; } // 길이 없는 마커
+        if (marker === 0xD9 || marker === 0xDA) break; // EOI · SOS(압축 데이터 시작) — 메타 영역 끝
+        if (mOff + 4 > buf.length) break;
+        const segLen = (buf[mOff + 2] << 8) | buf[mOff + 3];
+        if (segLen < 2) { off = mOff + 4; continue; } // 손상된 길이 → 다음 마커로
+        const dataStart = mOff + 4, dataEnd = mOff + 2 + segLen;
+        if (dataEnd > buf.length) { // 읽어 온 범위에서 세그먼트가 잘림
+          if (marker === 0xE1 && isExifApp1(buf, dataStart, buf.length)) out.hasExif = true;
+          out.truncated = true;
+          break;
+        }
+        if (marker === 0xE1 && isExifApp1(buf, dataStart, dataEnd)) {
+          out.hasExif = true;
+          const r = parseExifTiff(buf, dataStart + 6, dataEnd);
+          if (r) {
+            tiffOk = true;
+            if (r.hasGpsTag) out.hasGpsTag = true;
+            if (!out.date && r.date) out.date = r.date;
+            if (out.lat == null && r.lat != null && r.lng != null) { out.lat = r.lat; out.lng = r.lng; }
+            if (out.date && out.lat != null) break;
+          }
         }
         off = dataEnd;
       }
-      return null;
-    } catch (e) { return null; }
+      if (out.hasExif && !tiffOk) out.tiffBad = true;
+      if (out.hasGpsTag && out.lat == null) out.parseFailed = true;
+      return done();
+    } catch (e) { return done(); }
+  }
+
+  /* ISO BMFF(HEIC/HEIF) 박스 파서 — meta → iinf/infe(item_type='Exif') → iloc → exif_tiff_header_offset 건너뛰고 TIFF 파서로 전달.
+     · meta(FullBox) · iinf v0(16bit count)/v1+(32bit count) · infe v2(16bit ID)/v3(32bit ID) 및 구버전 v0/1
+     · iloc v0/1/2 · offset_size·length_size·base_offset_size·index_size(0/4/8) · construction_method 0(파일 오프셋)/1(idat)
+     · 실패 시 throw 하지 않고 안전하게 {date: null, lat: null, lng: null, diag} 반환 */
+  function parseExifFromHeic(buf) {
+    const out = { date: null, lat: null, lng: null, hasExif: false, hasGpsTag: false, tiffBad: false, parseFailed: false, diag: null };
+    const done = () => { out.diag = { format: 'HEIC', hasExif: out.hasExif, hasGpsTag: out.hasGpsTag, tiffBad: out.tiffBad, parseFailed: out.parseFailed }; return out; };
+    try {
+      if (!buf || buf.length < 16) return done();
+      const len = buf.length;
+      const u16 = o => (buf[o] << 8) | buf[o + 1];
+      const u32 = o => ((buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]) >>> 0;
+      const u64 = o => u32(o) * 4294967296 + u32(o + 4);
+      const fourcc = o => String.fromCharCode(buf[o], buf[o + 1], buf[o + 2], buf[o + 3]);
+      function readBoxes(start, end) {
+        const list = [];
+        let p = start, guard = 0;
+        while (p + 8 <= end && guard++ < 8192) {
+          let size = u32(p);
+          const type = fourcc(p + 4);
+          let hdr = 8;
+          if (size === 1) { if (p + 16 > end) break; size = u64(p + 8); hdr = 16; }
+          else if (size === 0) size = end - p;
+          if (!(size >= hdr) || size > end - p) break; // 경계 이탈 박스 → 중단(오류 없이)
+          list.push({ type, start: p + hdr, end: p + size });
+          p += size;
+        }
+        return list;
+      }
+      const top = readBoxes(0, len);
+      const meta = top.find(b => b.type === 'meta');
+      if (!meta) return done();
+      let metaBody = meta.start;
+      const looksBox = o => o + 8 <= meta.end && u32(o) >= 8 && u32(o) <= meta.end - o && /^[\x20-\x7E]{4}$/.test(fourcc(o + 4));
+      if (metaBody + 8 <= meta.end && !looksBox(metaBody)) metaBody += 4; // FullBox version+flags 건너뛰기
+      const kids = readBoxes(metaBody, meta.end);
+      let idat = null, iloc = null, iinf = null;
+      for (const b of kids) {
+        if (b.type === 'idat') idat = b;
+        else if (b.type === 'iloc') iloc = b;
+        else if (b.type === 'iinf') iinf = b;
+      }
+      if (!iinf) return done();
+      // ── iinf → infe: item_type === 'Exif' 인 item_ID 수집
+      const exifIds = [];
+      {
+        let p = iinf.start;
+        if (p + 4 <= iinf.end) {
+          const ver = buf[p]; p += 4;
+          if (ver === 0) { if (p + 2 > iinf.end) return done(); p += 2; } // entry_count(16bit)
+          else { if (p + 4 > iinf.end) return done(); p += 4; }           // entry_count(32bit)
+          for (const e of readBoxes(p, iinf.end)) {
+            if (e.type !== 'infe' || e.start + 4 > e.end) continue;
+            const iv = buf[e.start];
+            let q = e.start + 4;
+            if (iv === 2 || iv === 3) {
+              const idLen = iv === 2 ? 2 : 4;
+              if (q + idLen + 6 > e.end) continue;
+              const id = iv === 2 ? u16(q) : u32(q);
+              q += idLen + 2; // item_protection_index
+              const itype = fourcc(q);
+              if (itype === 'Exif') exifIds.push(id);
+            } else if (iv === 0 || iv === 1) { // item_type 없는 구버전 — item_name/content_type 에 'exif' 가 있으면 후보
+              if (q + 4 > e.end) continue;
+              const id = u16(q); q += 4; // item_ID(16) + item_protection_index(16)
+              const readCStr = () => { let s = ''; while (q < e.end && buf[q] !== 0) { s += String.fromCharCode(buf[q]); q++; } q++; return s; };
+              const name = readCStr(), ctype = readCStr();
+              if (/exif/i.test(name) || /exif/i.test(ctype)) exifIds.push(id);
+            }
+          }
+        }
+      }
+      if (!exifIds.length) return done();
+      out.hasExif = true; // iinf 에 Exif 아이템 선언이 있음
+      if (!iloc) { out.tiffBad = true; return done(); }
+      // ── iloc: item_ID 별 offset/length/method 파싱
+      const items = [];
+      {
+        let p = iloc.start;
+        if (p + 8 > iloc.end) { out.tiffBad = true; return done(); }
+        const ver = buf[p];
+        p += 4; // version + flags
+        const offsetSize = buf[p] >> 4, lengthSize = buf[p] & 0x0F; p++;
+        const baseOffsetSize = buf[p] >> 4, indexSize = (ver === 1 || ver === 2) ? (buf[p] & 0x0F) : 0; p++;
+        let itemCount = 0;
+        if (ver < 2) { if (p + 2 > iloc.end) { out.tiffBad = true; return done(); } itemCount = u16(p); p += 2; }
+        else { if (p + 4 > iloc.end) { out.tiffBad = true; return done(); } itemCount = u32(p); p += 4; }
+        const readSized = n => {
+          if (n === 0) return 0;
+          if (n === 4) { if (p + 4 > iloc.end) return null; const v = u32(p); p += 4; return v; }
+          if (n === 8) { if (p + 8 > iloc.end) return null; const v = u64(p); p += 8; return v; }
+          return null; // 0·4·8 외 크기는 미지원
+        };
+        for (let i = 0; i < itemCount && i < 4096; i++) {
+          let itemId;
+          if (ver < 2) { if (p + 2 > iloc.end) break; itemId = u16(p); p += 2; }
+          else { if (p + 4 > iloc.end) break; itemId = u32(p); p += 4; }
+          let method = 0;
+          if (ver === 1 || ver === 2) { if (p + 2 > iloc.end) break; method = u16(p) & 0x0F; p += 2; }
+          if (p + 2 > iloc.end) break;
+          p += 2; // data_reference_index
+          const baseOffset = readSized(baseOffsetSize); if (baseOffset == null) break;
+          if (p + 2 > iloc.end) break;
+          const extentCount = u16(p); p += 2;
+          const extents = [];
+          let ok = true;
+          for (let j = 0; j < extentCount && j < 4096; j++) {
+            if ((ver === 1 || ver === 2) && indexSize > 0) { const idx = readSized(indexSize); if (idx == null) { ok = false; break; } }
+            const eOff = readSized(offsetSize); if (eOff == null) { ok = false; break; }
+            const eLen = readSized(lengthSize); if (eLen == null) { ok = false; break; }
+            extents.push({ off: eOff, len: eLen });
+          }
+          if (!ok) break;
+          items.push({ itemId, method, baseOffset, extents });
+        }
+      }
+      let tiffOk = false;
+      for (const id of exifIds) {
+        const it = items.find(x => x.itemId === id);
+        if (!it || !it.extents.length) continue;
+        // extent 데이터 이어붙이기(보통 1개) — construction_method 0: 파일 오프셋 / 1: idat 페이로드 기준
+        const parts = []; let bad = false, total = 0;
+        for (const ex of it.extents) {
+          let off;
+          if (it.method === 1) { if (!idat) { bad = true; break; } off = idat.start + it.baseOffset + ex.off; }
+          else if (it.method === 0) off = it.baseOffset + ex.off;
+          else { bad = true; break; } // method 2(item 참조) 등 미지원
+          if (!(ex.len > 0) || off < 0 || off + ex.len > len) { bad = true; break; }
+          parts.push({ off, len: ex.len }); total += ex.len;
+        }
+        if (bad || total < 8) continue;
+        let src = buf, s0 = parts[0].off, s1 = s0 + parts[0].len;
+        if (parts.length > 1) {
+          const merged = new Uint8Array(total);
+          let at = 0;
+          for (const pt of parts) { merged.set(buf.subarray(pt.off, pt.off + pt.len), at); at += pt.len; }
+          src = merged; s0 = 0; s1 = total;
+        }
+        // Exif 아이템: [4바이트 big-endian exif_tiff_header_offset][Exif payload]
+        const hdrOff = ((src[s0] << 24) | (src[s0 + 1] << 16) | (src[s0 + 2] << 8) | src[s0 + 3]) >>> 0;
+        const cands = [s0 + 4 + hdrOff];
+        if (s0 + 10 <= s1 && src[s0 + 4] === 0x45 && src[s0 + 5] === 0x78 && src[s0 + 6] === 0x69 && src[s0 + 7] === 0x66 && src[s0 + 8] === 0x00 && src[s0 + 9] === 0x00) cands.push(s0 + 10); // payload 가 'Exif\0\0' 로 시작하는 변형
+        if (hdrOff !== 0) cands.push(s0 + 4);
+        let r = null;
+        for (const tStart of cands) {
+          if (tStart < s0 || tStart + 8 > s1) continue;
+          r = parseExifTiff(src, tStart, s1);
+          if (r) break;
+        }
+        if (!r) continue;
+        tiffOk = true;
+        if (r.hasGpsTag) out.hasGpsTag = true;
+        if (!out.date && r.date) out.date = r.date;
+        if (out.lat == null && r.lat != null && r.lng != null) { out.lat = r.lat; out.lng = r.lng; }
+        if (out.date && out.lat != null) break;
+      }
+      if (!tiffOk) out.tiffBad = true;
+      if (out.hasGpsTag && out.lat == null) out.parseFailed = true;
+      return done();
+    } catch (e) { return done(); }
   }
 
   function parseExifTiff(buf, t0, end) {
-    if (t0 + 8 > end) return null;
+    if (!buf || !(t0 >= 0) || t0 + 8 > end) return null;
     const le = buf[t0] === 0x49; // 'II' little-endian / 'MM' big-endian
     if (!le && buf[t0] !== 0x4D) return null;
+    if (buf[t0 + 1] !== (le ? 0x49 : 0x4D)) return null;
     const u16 = o => (le ? buf[o] | (buf[o + 1] << 8) : (buf[o] << 8) | buf[o + 1]);
     const i32 = o => (le ? buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16) | (buf[o + 3] << 24)
                           : (buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]);
@@ -1610,14 +1846,18 @@
     const TS = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
     const cache = new Map();
     function ifd(off) {
+      off = Math.trunc(off);
       if (cache.has(off)) return cache.get(off);
       const map = {};
-      if (off > t0 && off + 2 <= end) {
+      if (off >= t0 && off + 2 <= end) {
         const n = u16(off);
-        for (let i = 0; i < n; i++) {
-          const e = off + 2 + i * 12;
-          if (e + 12 > end) break;
-          map[u16(e)] = { type: u16(e + 2), count: i32(e + 4) >>> 0, p: e + 8 };
+        if (n <= 4096) { // 비정상적으로 큰 IFD 개수 방어
+          for (let i = 0; i < n; i++) {
+            const e = off + 2 + i * 12;
+            if (e + 12 > end) break;
+            const tag = u16(e);
+            if (tag) map[tag] = { type: u16(e + 2), count: i32(e + 4) >>> 0, p: e + 8 };
+          }
         }
       }
       cache.set(off, map);
@@ -1625,9 +1865,12 @@
     }
     function str(ent) {
       if (!ent) return '';
-      const size = (TS[ent.type] || 1) * ent.count;
+      const ts = TS[ent.type] || 1;
+      const size = ts * ent.count;
+      if (ent.count > 65536) return '';
       let s = '';
       if (size <= 4) {
+        if (ent.p < t0 || ent.p + 4 > end) return '';
         for (let i = 0; i < ent.count && i < 4; i++) { const c = buf[ent.p + i]; if (!c) break; s += String.fromCharCode(c); }
         return s.trim();
       }
@@ -1636,17 +1879,20 @@
       for (let i = 0; i < ent.count; i++) { const c = buf[p + i]; if (!c) break; s += String.fromCharCode(c); }
       return s.trim();
     }
-    function nums(ent) { // RATIONAL · SRATIONAL · LONG · SHORT 배열
+    function nums(ent) { // RATIONAL · SRATIONAL · LONG · SHORT · BYTE 배열
       if (!ent) return null;
       const ts = TS[ent.type] || 0;
+      if (!ts || ent.count > 4096) return null;
       const size = ts * ent.count;
-      const p = size <= 4 ? ent.p : t0 + (i32(ent.p) >>> 0);
-      if (!ts || p < t0 || p + size > end) return null;
+      let p;
+      if (size <= 4) p = ent.p;
+      else { const rel = i32(ent.p) >>> 0; if (!rel) return null; p = t0 + rel; }
+      if (p < t0 || p + size > end) return null;
       const out = [];
       for (let i = 0; i < ent.count; i++) {
         const o = p + i * ts;
-        if (ent.type === 5) { const den = i32(o + 4) >>> 0; out.push(den ? (i32(o) >>> 0) / den : 0); }
-        else if (ent.type === 10) { const den = i32(o + 4); out.push(den ? i32(o) / den : 0); }
+        if (ent.type === 5) { const num = i32(o) >>> 0, den = i32(o + 4) >>> 0; out.push(den ? num / den : 0); } // 분모 0 → 0 (NaN 방지)
+        else if (ent.type === 10) { const num = i32(o), den = i32(o + 4); out.push(den ? num / den : 0); } // SRATIONAL 분모 0 방어
         else if (ent.type === 4) out.push(i32(o) >>> 0);
         else if (ent.type === 3) out.push(u16(o));
         else if (ent.type === 1) out.push(buf[o]);
@@ -1654,10 +1900,36 @@
       }
       return out;
     }
-    const d0 = ifd(t0 + (i32(t0 + 4) >>> 0));
-    const exifEnt = d0[0x8769], gpsEnt = d0[0x8825];
-    const ex = exifEnt ? ifd(t0 + (i32(exifEnt.p) >>> 0)) : {};
-    const gp = gpsEnt ? ifd(t0 + (i32(gpsEnt.p) >>> 0)) : {};
+    function longVals(ent) { // LONG/IFD 배열 (SubIFDs 0x014A)
+      if (!ent || (ent.type !== 4 && ent.type !== 13) || ent.count < 1) return [];
+      const n = Math.min(ent.count, 8);
+      const size = 4 * ent.count;
+      let p;
+      if (size <= 4) p = ent.p;
+      else { const rel = i32(ent.p) >>> 0; if (!rel) return []; p = t0 + rel; }
+      if (p < t0 || p + n * 4 > end) return [];
+      const arr = [];
+      for (let i = 0; i < n; i++) arr.push(i32(p + i * 4) >>> 0);
+      return arr;
+    }
+    const rootAbs = t0 + (i32(t0 + 4) >>> 0);
+    // IFD0 → ExifIFD(0x8769) · Interop(0xA005) · SubIFDs(0x014A) 를 따라가며 GPSInfoIFD(0x8825) 를 찾는다
+    const seen = new Set();
+    const q = [rootAbs];
+    let d0 = null, ex = null, gp = null, guard = 0;
+    while (q.length && guard < 32) {
+      const abs = q.shift();
+      if (abs < t0 || abs + 2 > end || seen.has(abs)) continue;
+      seen.add(abs); guard++;
+      const m = ifd(abs);
+      if (!d0) d0 = m;
+      if (m[0x8825] && !gp) { const rel = i32(m[0x8825].p) >>> 0; if (rel) { const a = t0 + rel; gp = ifd(a); if (!seen.has(a)) q.push(a); } }
+      if (m[0x8769] && !ex) { const rel = i32(m[0x8769].p) >>> 0; if (rel) { const a = t0 + rel; ex = ifd(a); if (!seen.has(a)) q.push(a); } }
+      if (m[0xA005]) { const rel = i32(m[0xA005].p) >>> 0; if (rel) q.push(t0 + rel); }
+      for (const rel of longVals(m[0x014A])) if (rel) q.push(t0 + rel);
+      if (ex && gp) break;
+    }
+    d0 = d0 || {}; ex = ex || {}; gp = gp || {};
     const ymd = v => {
       const m = /^(\d{4})[:\-\/.](\d{2})[:\-\/.](\d{2})/.exec(String(v || '').trim());
       if (!m) return '';
@@ -1668,16 +1940,17 @@
       return `${m[1]}-${m[2]}-${m[3]}`;
     };
     const date = ymd(str(ex[0x9003])) || ymd(str(ex[0x9004])) || ymd(str(d0[0x0132]));
+    const hasGpsTag = !!(gp[2] || gp[4]);
     let lat = null, lng = null;
     const la = nums(gp[2]), lo = nums(gp[4]);
     if (la && lo && la.length >= 2 && lo.length >= 2 && (la.some(v => v) || lo.some(v => v))) {
-      const dms = a => a[0] + (a[1] || 0) / 60 + (a[2] || 0) / 3600;
+      const dms = a => (Number(a[0]) || 0) + (Number(a[1]) || 0) / 60 + (Number(a[2]) || 0) / 3600;
       let y2 = dms(la), x2 = dms(lo);
-      if (/^S/i.test(str(gp[1]))) y2 = -y2;
-      if (/^W/i.test(str(gp[3]))) x2 = -x2;
+      if (/^S/i.test(str(gp[1]))) y2 = -Math.abs(y2);
+      if (/^W/i.test(str(gp[3]))) x2 = -Math.abs(x2);
       if (isFinite(y2) && isFinite(x2) && Math.abs(y2) <= 90 && Math.abs(x2) <= 180 && !(Math.abs(y2) < 1e-6 && Math.abs(x2) < 1e-6)) { lat = y2; lng = x2; }
     }
-    return { date, lat, lng };
+    return { date: date || null, lat, lng, hasGpsTag };
   }
 
   /* accept 없는 파일 선택기에서 고른 파일이 이미지인지 JS에서 검증 (Android 「내 파일」 등은 file.type 이 빈 값일 수 있어 확장자도 허용) */
@@ -1685,6 +1958,24 @@
     return !!f && (/^image\//.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || ''));
   }
   const NOGPS_NOTICE_TEXT = '사진에 위치 정보가 없어요. 안드로이드는 갤러리에서 고르면 위치를 지우니 「내 파일/찾아보기」로 원본 사진을 골라 보세요 (카톡 사진은 위치가 원래 없어요).';
+
+  function fmtFileSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.max(1, Math.round(n / 1024)) + 'KB';
+    return Math.max(0, Math.round(n)) + 'B';
+  }
+  /* GPS 를 못 찾았을 때만 보여 주는 로컬 진단 한 줄 (외부 전송 0) —
+     예: '진단: JPEG · 3.8MB · EXIF 있음 · GPS 태그 없음' / '진단: HEIC · 2.4MB · EXIF 없음 · GPS 태그 없음' */
+  function diagLineText(diag) {
+    if (!diag) return '';
+    const parts = [diag.format || '기타', fmtFileSize(diag.bytes)];
+    if (!diag.hasExif) parts.push('EXIF 없음', 'GPS 태그 없음');
+    else if (diag.tiffBad) parts.push('EXIF 있음', '파싱 실패');
+    else if (diag.hasGpsTag) parts.push('EXIF 있음', 'GPS 태그 있음', '파싱 실패');
+    else parts.push('EXIF 있음', 'GPS 태그 없음');
+    return '진단: ' + parts.join(' · ');
+  }
 
   /* 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)·안내 배너를 계산한다. */
   async function analyzePhotoFiles(list) {
@@ -1709,7 +2000,10 @@
         notice = { kind: 'overseas', text: '✈️ 사진 위치가 한국 밖이에요 · 「해외」로 자동 설정했어요. 국가·도시를 직접 적어 주세요' };
       }
     } else {
-      notice = { kind: 'nogps', text: NOGPS_NOTICE_TEXT };
+      const first = metas.find(m => m && m.diag);
+      let diag = first ? diagLineText(first.diag) : '';
+      if (diag && list.length > 1) diag += ` · 외 ${list.length - 1}장`;
+      notice = { kind: 'nogps', text: NOGPS_NOTICE_TEXT, diag };
     }
     return { sido, sigungu, startDate, endDate, notice, hasGps: !!gps };
   }
