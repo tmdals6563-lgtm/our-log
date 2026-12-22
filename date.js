@@ -3605,16 +3605,26 @@
     if (PLACE_KS.sdk === 'error') return `<div class="d-ksearch-status err" id="place-ksearch-status" role="alert">${esc(PLACE_KS_FAIL_MSG)}</div>`;
     return `<div class="d-ksearch-status" id="place-ksearch-status">가게 이름으로 검색하면 카카오맵에서 찾아 정보를 자동으로 채워요</div>`;
   }
+  function placeKakaoPhone(p) { // 카카오 장소 전화번호(있을 때만) — 표시용 문자열만 정리
+    const s = String((p && p.phone) || '').replace(/\s+/g, ' ').trim();
+    return s ? s.slice(0, 40) : '';
+  }
   function placeKakaoResultsHTML() {
     if (PLACE_KS.status !== 'done' || !PLACE_KS.results.length) return '';
     return `<div class="d-kresults" id="place-kresults">` + PLACE_KS.results.map((p, i) => {
       const name = String(p.place_name || '').trim();
       const addr = placeKakaoAddr(p);
       const cat = placeKakaoCatLast(p);
-      return `<button type="button" class="d-kcard" data-act="place-kpick" data-idx="${i}" id="place-kpick-${i}">
-        <span class="d-kcard-top"><span class="d-kcard-name">${esc(name)}</span>${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
-        ${addr ? `<span class="d-kcard-addr">${esc(addr)}</span>` : ''}
-      </button>`;
+      const phone = placeKakaoPhone(p);
+      const detailUrl = placeSafeUrl(p.place_url); // https:// · http:// 만 허용
+      return `<div class="d-kcard" role="button" tabindex="0" data-act="place-kpick" data-idx="${i}" id="place-kpick-${i}" aria-label="${esc(name)} 정보 자동 입력">
+        <span class="d-kcard-body">
+          <span class="d-kcard-top"><span class="d-kcard-name">${esc(name)}</span>${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
+          ${addr ? `<span class="d-kcard-addr">${esc(addr)}</span>` : ''}
+          ${phone ? `<span class="d-kcard-phone" id="place-kphone-${i}">☎ ${esc(phone)}</span>` : ''}
+        </span>
+        ${detailUrl ? `<a class="d-kcard-detail" id="place-kdetail-${i}" href="${esc(detailUrl)}" target="_blank" rel="noopener noreferrer" data-act="noop" aria-label="${esc(name)} 카카오맵 상세 보기(새 탭)" onclick="event.stopPropagation()">상세 ↗</a>` : ''}
+      </div>`;
     }).join('') + `</div>`;
   }
   function placeKakaoLiveHTML() { return placeKakaoStatusHTML() + placeKakaoResultsHTML(); }
@@ -5475,6 +5485,8 @@
   }
 
   document.addEventListener('click', async ev => {
+    // 검색 결과 카드의 「상세 ↗」는 새 탭으로 카카오맵만 열고 자동 입력과 분리 (인라인 stopPropagation 백업 가드)
+    if (ev.target && ev.target.closest && ev.target.closest('.d-kcard-detail')) return;
     const el = ev.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;

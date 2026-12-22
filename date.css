@@ -1124,7 +1124,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-place-star:active{transform:scale(.95)}
 .d-place-star-val{font-weight:700;color:#8a5a00;font-size:11.5px;margin-left:4px}
 
-/* 🔍 카카오맵 가게 검색 (v29) */
+/* 🔍 카카오맵 가게 검색 (v29 · v30 상세 보기 버튼·전화번호) */
 .d-place-ksearch{border:1px solid #f0dd86;background:#fffdf2;border-radius:14px;padding:9px 10px 10px;margin-bottom:10px;min-width:0}
 .d-place-ksearch-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
 .d-place-ksearch-lbl{font-size:12.5px;font-weight:800;color:#6b5200;letter-spacing:-.01em;cursor:pointer}
@@ -1136,13 +1136,18 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-ksearch-status b{color:#6b5200}
 .d-ksearch-status.err{color:var(--red)}
 .d-kresults{display:flex;flex-direction:column;gap:5px;margin-top:7px;max-height:min(34vh,320px);overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:1px}
-.d-kcard{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:11px;padding:8px 9px;font-family:inherit;cursor:pointer;min-width:0;box-sizing:border-box}
+.d-kcard{display:flex;flex-direction:row;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:11px;padding:8px 9px;font-family:inherit;color:inherit;cursor:pointer;min-width:0;box-sizing:border-box}
 .d-kcard:hover{background:var(--gray)}
 .d-kcard:active{transform:scale(.99)}
+.d-kcard-body{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0}
 .d-kcard-top{display:flex;align-items:center;gap:5px;min-width:0}
 .d-kcard-name{font-size:13px;font-weight:800;color:#1a1c20;letter-spacing:-.01em;overflow-wrap:anywhere;min-width:0}
 .d-kcard-cat{flex:none;font-size:10.5px;font-weight:800;color:#6b5200;background:#fff3c4;border-radius:6px;padding:1px 6px;line-height:1.4;white-space:nowrap}
 .d-kcard-addr{font-size:11px;font-weight:600;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.d-kcard-phone{font-size:11px;font-weight:700;color:#2f5d3a;line-height:1.4;overflow-wrap:anywhere;letter-spacing:.01em}
+.d-kcard-detail{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 9px;border:1px solid #f0dd86;border-radius:9px;background:#fff3c4;color:#6b5200;font-size:11px;font-weight:800;line-height:1;text-decoration:none;white-space:nowrap;letter-spacing:-.01em;box-sizing:border-box}
+.d-kcard-detail:hover{background:#ffe89a}
+.d-kcard-detail:active{transform:scale(.97)}
 
 /* 🔔 알림함 아이콘 색 */
 .d-notif-ico.check{background:#e8f7ef}
