@@ -26,6 +26,74 @@
   function fullDateLabel(ds) { const p = ds.split('-'); return `${Number(p[0])}년 ${Number(p[1])}월 ${Number(p[2])}일 (${dowKR(ds)})`; }
   function shortDate(ds) { const p = ds.split('-'); return `${Number(p[1])}월 ${Number(p[2])}일 (${dowKR(ds)})`; }
 
+  /* ═══════════════ 디데이 · 기념일 util ═══════════════
+     DB 스키마 무변경: ledger_date_memories 를 그대로 재활용한다.
+       · tag = '__dday__'                 → 디데이·기념일 레코드 표식(일반 기록과 절대 섞지 않음)
+       · location = 'dday:main'           → 대표 커플 시작일(D+1 기준)
+       · location = 'dday:annual'         → 매년 반복 기념일
+       · location = 'dday:once'           → 한 번만 기념일
+       · start_date = 날짜, title = 제목, memo = 메모, sido/sigungu/lat/lng = null */
+  const DD_TAG = '__dday__';
+  const DD_MAIN = 'dday:main', DD_ANNUAL = 'dday:annual', DD_ONCE = 'dday:once';
+  function isDday(m) { return !!m && m.tag === DD_TAG; }
+  function ddayRepeat(m) { const l = String((m && m.location) || ''); return l === DD_MAIN || l === DD_ANNUAL ? l : DD_ONCE; }
+  function ymdUTC(ds) { const p = String(ds).split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
+  function ymdFromUTC(ms) { const d = new Date(ms); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; }
+  function addDaysDs(ds, n) { return ymdFromUTC(ymdUTC(ds) + n * 86400000); }
+  function diffDaysDs(a, b) { return Math.round((ymdUTC(a) - ymdUTC(b)) / 86400000); }
+  function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+  function safeYmd(y, m, d) { const dd = Math.min(d, daysInMonth(y, m)); return `${y}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`; }
+  function addYearsDs(ds, k) { const p = ds.split('-').map(Number); return safeYmd(p[0] + k, p[1], p[2]); }
+  function mainDday() { return S.data.ddays.find(m => ddayRepeat(m) === DD_MAIN && m.start_date) || null; }
+  function customDdays() { return S.data.ddays.filter(m => ddayRepeat(m) !== DD_MAIN && m.start_date); }
+  function badgeInfo(diff) { return diff === 0 ? { text: '오늘!', cls: 'today' } : diff > 0 ? { text: `D-${diff}`, cls: 'future' } : { text: `D+${-diff}`, cls: 'past' }; }
+  function ddayStatusFor(m, today) {
+    const start = m.start_date;
+    if (ddayRepeat(m) === DD_ANNUAL) {
+      const y0 = Number(start.slice(0, 4)), mo = Number(start.slice(5, 7)), da = Number(start.slice(8, 10));
+      let occ = safeYmd(Number(today.slice(0, 4)), mo, da);
+      if (diffDaysDs(occ, today) < 0) occ = safeYmd(Number(today.slice(0, 4)) + 1, mo, da);
+      return { date: occ, diff: diffDaysDs(occ, today), original: start };
+    }
+    return { date: start, diff: diffDaysDs(start, today), original: start };
+  }
+  function sortedCustomDdays(today) {
+    const list = customDdays().map(m => ({ m, st: ddayStatusFor(m, today) }));
+    const on = list.filter(x => x.st.diff === 0);
+    const up = list.filter(x => x.st.diff > 0).sort((a, b) => a.st.diff - b.st.diff);
+    const past = list.filter(x => x.st.diff < 0).sort((a, b) => b.st.diff - a.st.diff);
+    return [...on, ...up, ...past];
+  }
+  function mainMilestones(main, today) {
+    const start = main.start_date;
+    const dayN = diffDaysDs(today, start) + 1;
+    const hundreds = [];
+    const nextH = Math.max(100, Math.ceil(Math.max(dayN, 1) / 100) * 100);
+    for (let i = 0; i < 3; i++) {
+      const n = nextH + i * 100;
+      const date = addDaysDs(start, n - 1);
+      hundreds.push({ n, date, diff: diffDaysDs(date, today) });
+    }
+    const years = [];
+    let k = 1;
+    while (k < 100) { const date = addYearsDs(start, k); if (diffDaysDs(date, today) >= 0) break; k++; }
+    for (let i = 0; i < 3; i++) {
+      const kk = k + i;
+      const date = addYearsDs(start, kk);
+      years.push({ k: kk, date, diff: diffDaysDs(date, today) });
+    }
+    return { dayN, hundreds, years };
+  }
+  function nextMilestone(main, today) {
+    const mm = mainMilestones(main, today);
+    const all = [
+      ...mm.hundreds.map(h => ({ label: `${h.n}일`, date: h.date, diff: h.diff, kind: '100' })),
+      ...mm.years.map(y => ({ label: `${y.k}주년`, date: y.date, diff: y.diff, kind: 'year' })),
+    ];
+    const up = all.filter(x => x.diff >= 0).sort((a, b) => a.diff - b.diff);
+    return up[0] || null;
+  }
+
   class AuthError extends Error { }
 
   async function rpc(fn, args) {
@@ -129,16 +197,16 @@
   /* ═══════════════ state ═══════════════ */
   const S = {
     ready: false, status: null, token: null,
-    data: { memories: [] },
+    data: { memories: [], ddays: [] },
     memMonth: 'all', memTag: 'all', memQuery: '',
-    memView: 'timeline',          // 보기 방식: 'timeline' | 'map'
+    memView: 'timeline',          // 보기 방식: 'timeline' | 'map' | 'dday'
     mapStep: 1,                   // 색칠 지도 단계: 1 = 전국 시·도 선택, 2 = 선택한 시·도의 시·군·구
     mapSido: null,                // Step 1에서 고른 시·도 이름(또는 '해외' 패널이 열린 상태)
     mapSidoPrev: null,            // 해외 패널을 닫거나 Step 2에서 돌아올 때 되돌아갈 국내 시·도
     mapSigungu: null,             // Step 2에서 선택한 시·군·구 이름
     mapFocusMem: null,            // 저장·상세에서 지도로 이동할 때 강조할 기록 id
     loginErr: '', loginBusy: false,
-    modal: null, draft: null,
+    modal: null, draft: null, ddayDraft: null,
   };
 
   function memoryDate(m) { return m.start_date || (m.created_at ? dateKey(m.created_at) : ''); }
@@ -147,7 +215,9 @@
 
   function setData(v) {
     // ledger_date_view 응답에 거래 목록이 포함되더라도 프론트에서는 기록(memories)만 사용한다.
-    S.data = { memories: v.memories || [] };
+    // 디데이·기념일(tag='__dday__')은 일반 기록·지도·통계에 절대 섞이지 않도록 여기서 분리한다.
+    const all = v.memories || [];
+    S.data = { memories: all.filter(m => !isDday(m)), ddays: all.filter(isDday) };
     const mms = memoryMonths();
     if (S.memMonth !== 'all' && !mms.includes(S.memMonth)) S.memMonth = 'all';
     const mts = memoryTags();
@@ -197,7 +267,7 @@
 
   function authLost() {
     localStorage.removeItem(DATE_TOKEN_KEY);
-    S.token = null; S.modal = null; closeDraftCleanup();
+    S.token = null; S.modal = null; S.ddayDraft = null; closeDraftCleanup();
     clearPhotoCache();
     render();
     toast('다시 로그인해 주세요', true);
@@ -632,6 +702,133 @@
     mapResizeTimer = setTimeout(() => { try { layoutDetailLabels(); } catch (e) { } }, 120);
   });
 
+  /* ═══════════════ 디데이 · 기념일 UI ═══════════════ */
+  function viewToggleHTML() {
+    const cur = S.memView;
+    return `<div class="d-viewtoggle" role="group" aria-label="기록 보기 방식">
+        <button type="button" class="${cur === 'timeline' ? 'on' : ''}" data-act="mem-view" data-val="timeline" id="mem-view-timeline" aria-pressed="${cur === 'timeline'}">타임라인</button>
+        <button type="button" class="${cur === 'map' ? 'on' : ''}" data-act="mem-view" data-val="map" id="mem-view-map" aria-pressed="${cur === 'map'}">🗺️ 전국 지도</button>
+        <button type="button" class="${cur === 'dday' ? 'on' : ''}" data-act="mem-view" data-val="dday" id="mem-view-dday" aria-pressed="${cur === 'dday'}">🎉 기념일</button>
+      </div>`;
+  }
+
+  function heroStatsRowHTML() {
+    const memories = S.data.memories;
+    const photoCount = sum(memories.map(m => (m.photos || []).length));
+    const mc = mapCounts();
+    return `<div class="hero-row">
+        <div>함께한 순간<b>${memories.length}개</b></div>
+        <div>사진<b>${photoCount}장</b></div>
+        <div>다녀온 시·도<b>${mc.visitedSido}곳</b></div>${mc.overseas ? `<div>해외<b>${mc.overseas}곳</b></div>` : ''}
+      </div>`;
+  }
+
+  /* 상단 히어로: 대표 디데이 배너(설정 시) 또는 한 줄 설정 배너 + 기존 요약 히어로(미설정 시) */
+  function heroHTML() {
+    const memories = S.data.memories;
+    const photoCount = sum(memories.map(m => (m.photos || []).length));
+    const mc = mapCounts();
+    const main = mainDday();
+    const today = todayKST();
+    if (!main) {
+      return `<section class="d-dday-setup">
+          <button type="button" class="d-dday-setup-btn" data-act="dday-main-edit" id="dday-setup-btn"><span class="ico">💕</span><span>디데이 · 기념일 설정하기</span><span class="arr">›</span></button>
+        </section>
+        <section class="d-hero">
+          <div class="hero-label">함께한 순간 기록</div>
+          <div class="hero-value">${memories.length}개</div>
+          <div class="hero-sub">사진 ${photoCount}장 · 다녀온 시·도 ${mc.visitedSido}곳${mc.overseas ? ` · 해외 ${mc.overseas}곳` : ''}</div>
+        </section>`;
+    }
+    const dayN = diffDaysDs(today, main.start_date) + 1;
+    const nm = nextMilestone(main, today);
+    const titleLabel = main.title && main.title !== '처음 만난 날' ? `${main.title} · ` : '';
+    return `<section class="d-hero d-hero-dday" id="dday-hero">
+        <div class="d-hero-mainrow">
+          <div class="d-hero-maininfo">
+            <div class="hero-label">우리가 만난 지</div>
+            <div class="d-dday-big" id="dday-big">D+<span id="dday-daynum">${dayN}</span><small>일째</small></div>
+            <div class="hero-sub">${esc(titleLabel)}${fullDateLabel(main.start_date)}부터</div>
+          </div>
+          <button type="button" class="d-hero-managebtn" data-act="dday-main-edit" id="dday-manage-btn">관리</button>
+        </div>
+        ${nm ? `<button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
+          <span class="d-dday-nextlabel">🎉 다음 기념일</span><b>${esc(nm.label)}</b>
+          <span class="d-dday-next-badge${nm.diff === 0 ? ' today' : ''}">${nm.diff === 0 ? '오늘!' : `D-${nm.diff}`}</span><span class="arr">›</span>
+        </button>` : ''}
+        ${heroStatsRowHTML()}
+      </section>`;
+  }
+
+  function msRowHTML(label, date, diff, special) {
+    const b = badgeInfo(diff);
+    return `<div class="d-ms-row${diff === 0 ? ' today' : diff < 0 ? ' past' : ''}${special ? ' special' : ''}" data-ms="${esc(label)}">
+        <span class="d-ms-name">${esc(label)}${special ? ' 🎉' : ''}</span>
+        <span class="d-ms-date">${fullDateLabel(date)}</span>
+        <span class="d-badge ${b.cls}">${b.text}</span>
+      </div>`;
+  }
+
+  function ddayItemHTML(it, today, isTop) {
+    const m = it.m, st = it.st;
+    const rep = ddayRepeat(m);
+    const b = badgeInfo(st.diff);
+    const kind = rep === DD_ANNUAL ? '매년 반복' : '한 번만';
+    const dateLine = `${fullDateLabel(rep === DD_ANNUAL ? st.date : st.original)} · ${kind}`;
+    return `<div class="d-dd-card${st.diff === 0 ? ' today' : ''}" role="button" tabindex="0" data-act="dday-edit" data-id="${m.id}" id="dday-item-${m.id}" aria-label="${esc(m.title)} 수정">
+        <div class="d-dd-info">
+          <div class="d-dd-title">${esc(m.title)}${isTop ? '<span class="d-top-chip">TOP</span>' : ''}</div>
+          <div class="d-dd-date">${esc(dateLine)}</div>
+          ${m.memo ? `<div class="d-dd-memo">${esc(m.memo)}</div>` : ''}
+        </div>
+        <span class="d-badge ${b.cls}">${b.text}</span>
+      </div>`;
+  }
+
+  function ddayViewHTML() {
+    const today = todayKST();
+    const main = mainDday();
+    let msHTML;
+    if (main) {
+      const mm = mainMilestones(main, today);
+      msHTML = `<div class="d-ms-groups">
+          <section class="d-ms-group" id="d-ms-100">
+            <div class="d-ms-gtitle"><span>💯 100일 단위</span><small>가까운 순</small></div>
+            <div class="d-ms-list">${mm.hundreds.map(h => msRowHTML(`${h.n}일`, h.date, h.diff, h.n === 1000)).join('')}</div>
+          </section>
+          <section class="d-ms-group" id="d-ms-year">
+            <div class="d-ms-gtitle"><span>🎂 주년</span><small>매년 같은 날</small></div>
+            <div class="d-ms-list">${mm.years.map(y => msRowHTML(`${y.k}주년`, y.date, y.diff, false)).join('')}</div>
+          </section>
+        </div>`;
+    } else {
+      msHTML = `<div class="card"><div class="empty" style="padding:26px 14px"><span class="big">💕</span>대표 시작일을 설정하면 100일·주년 마일스톤이 자동으로 계산돼요
+          <div style="margin-top:12px"><button class="btn btn-primary btn-sm" data-act="dday-main-edit" id="dday-ms-setup-btn">대표 시작일 설정</button></div>
+        </div></div>`;
+    }
+    const list = sortedCustomDdays(today);
+    const topIdx = list.findIndex(x => x.st.diff >= 0);
+    const listHTML = list.length
+      ? list.map((it, i) => ddayItemHTML(it, today, i === topIdx)).join('')
+      : `<div class="card"><div class="empty" style="padding:30px 14px"><span class="big">🎈</span>아직 직접 추가한 기념일이 없어요
+          <div style="margin-top:4px;font-size:12.5px">생일·여행·약속처럼 챙길 날을 등록해 보세요</div>
+          <div style="margin-top:12px"><button class="btn btn-primary btn-sm" data-act="dday-add" id="dday-add-empty-btn">＋ 기념일 추가</button></div>
+        </div></div>`;
+    return `<div class="d-ddayview" id="d-ddayview">
+        <div class="d-sec-head">
+          <h2>🎉 기념일 · 디데이</h2>
+          <div class="d-head-actions">
+            ${viewToggleHTML()}
+            <button class="btn btn-primary btn-sm" data-act="dday-add" id="btn-dday-add">+ 기념일 추가</button>
+          </div>
+        </div>
+        <div class="d-sec-head d-subhead"><h2>자동 마일스톤</h2><span class="sub">100일 단위 · 주년</span></div>
+        ${msHTML}
+        <div class="d-sec-head d-subhead"><h2>다가오는 기념일</h2><span class="sub">${list.length ? `${list.length}개` : '0개'}</span></div>
+        <div id="d-dday-list">${listHTML}</div>
+      </div>`;
+  }
+
   function memoriesHTML() {
     const memories = S.data.memories;
     const photoCount = sum(memories.map(m => (m.photos || []).length));
@@ -640,11 +837,9 @@
     const months = memoryMonths();
     const list = filteredMemories();
     const isMap = S.memView === 'map';
+    if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
 
-    const toggleHTML = `<div class="d-viewtoggle" role="group" aria-label="기록 보기 방식">
-        <button type="button" class="${!isMap ? 'on' : ''}" data-act="mem-view" data-val="timeline" id="mem-view-timeline" aria-pressed="${!isMap}">타임라인</button>
-        <button type="button" class="${isMap ? 'on' : ''}" data-act="mem-view" data-val="map" id="mem-view-map" aria-pressed="${isMap}">🗺️ 전국 지도</button>
-      </div>`;
+    const toggleHTML = viewToggleHTML();
 
     let body;
     if (!memories.length && !isMap) {
@@ -681,11 +876,7 @@
       ${filterHTML}
       ${isMap ? mapViewHTML() : `<div id="mem-timeline">${timelineHTML(list)}</div>`}`;
     }
-    return `<section class="d-hero">
-        <div class="hero-label">함께한 순간 기록</div>
-        <div class="hero-value">${memories.length}개</div>
-        <div class="hero-sub">사진 ${photoCount}장 · 다녀온 시·도 ${mc.visitedSido}곳${mc.overseas ? ` · 해외 ${mc.overseas}곳` : ''}</div>
-      </section>${body}`;
+    return `${heroHTML()}${body}`;
   }
 
   /* ═══════════════ modals ═══════════════ */
@@ -700,7 +891,9 @@
 
   function closeModal() {
     if (S.modal && S.modal.type === 'mem-edit' && S.draft && S.draft.busy) return;
+    if (S.modal && S.modal.type === 'dday-edit' && S.ddayDraft && S.ddayDraft.busy) return;
     closeDraftCleanup();
+    S.ddayDraft = null;
     S.modal = null;
     renderModal();
   }
@@ -714,6 +907,8 @@
         if (m) html = memViewModalHTML(m);
       } else if (S.modal.type === 'mem-edit') {
         html = memEditModalHTML();
+      } else if (S.modal.type === 'dday-edit') {
+        html = ddayEditModalHTML();
       }
     }
     root.innerHTML = html;
@@ -837,6 +1032,142 @@
         </div>
       </div>
     </div></div>`;
+  }
+
+  /* ═══════════════ 디데이 · 기념일 모달 ═══════════════ */
+  function ddayEditModalHTML() {
+    const d = S.ddayDraft;
+    if (!d) return '';
+    const isNew = !d.id;
+    const isMain = d.repeat === DD_MAIN;
+    const existingMain = mainDday();
+    const swappingMain = isMain && existingMain && existingMain.id !== d.id;
+    const repOpts = [
+      { v: DD_ANNUAL, t: '매년 반복', s: '생일 · 주년처럼 해마다' },
+      { v: DD_ONCE, t: '한 번만', s: '여행 · 약속처럼 한 번뿐인 날' },
+      { v: DD_MAIN, t: '대표 커플 시작일', s: 'D+1 기준 · 100일·주년 자동' },
+    ];
+    const dateLabel = isMain ? '처음 만난 날 (시작일)' : d.repeat === DD_ANNUAL ? '기준 날짜 (월·일이 매년 반복돼요)' : '날짜';
+    const hint = isMain
+      ? '오늘이 시작일이면 D+1(1일째)로 세요. 100일 단위·주년 마일스톤이 자동으로 계산돼요.'
+      : d.repeat === DD_ANNUAL ? '해마다 같은 월·일에 D-N 배지가 다시 계산돼요.' : '한 번뿐인 날은 지나면 D+N으로 표시돼요.';
+    const modalTitle = isMain ? '💕 대표 디데이' : isNew ? '🎉 기념일 추가' : '🎉 기념일 수정';
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="dday-edit-modal" role="dialog" aria-label="${modalTitle}">
+      <div class="modal-head"><h3 class="modal-title">${modalTitle}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="dd-title">제목</label><input class="input" id="dd-title" data-dd="title" maxlength="60" placeholder="예: 교영이 생일 · 강화도 여행" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
+        <div class="field"><label for="dd-date">${dateLabel}</label><input class="input" id="dd-date" type="date" data-dd="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
+        <div class="field"><label>반복</label>
+          <div class="d-rep-opts" role="group" aria-label="반복 옵션">
+            ${repOpts.map(o => `<button type="button" class="d-rep-opt${d.repeat === o.v ? ' on' : ''}" data-act="dday-rep" data-val="${o.v}" id="dd-rep-${o.v.split(':')[1]}" aria-pressed="${d.repeat === o.v}" ${d.busy ? 'disabled' : ''}><b>${o.t}</b><small>${o.s}</small></button>`).join('')}
+          </div>
+        </div>
+        <div class="d-hint" id="dd-hint">${hint}</div>
+        ${swappingMain ? `<div class="d-hint d-hint-warn" id="dd-swap-hint">이미 대표 시작일이 있어요. 저장하면 기존 대표 시작일이 이 내용으로 바뀌어요.</div>` : ''}
+        <div class="field" style="margin-top:14px"><label for="dd-memo">메모 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><textarea class="input" id="dd-memo" data-dd="memo" rows="3" maxlength="500" placeholder="예: 강화 877 스테이에서 1박" ${d.busy ? 'disabled' : ''}>${esc(d.memo)}</textarea></div>
+        <div class="modal-foot">
+          ${!isNew ? `<button class="btn btn-danger" data-act="dday-delete" data-id="${d.id}" id="dd-delete-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
+          <button class="btn" data-act="modal-close" ${d.busy ? 'disabled' : ''}>취소</button>
+          <button class="btn btn-primary" data-act="dday-save" id="dd-save-btn" ${d.busy ? 'disabled' : ''}>${d.busy ? '저장 중…' : isNew ? '추가' : '저장'}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+
+  function openDdayDraft(d) {
+    S.ddayDraft = d;
+    S.modal = { type: 'dday-edit' };
+    renderModal();
+    setTimeout(() => {
+      const el = $('#dd-title'); if (!el || el.disabled) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.closest && ae.closest('#dday-edit-modal')) return;
+      el.focus();
+    }, 30);
+  }
+
+  function openDdayEdit(id) {
+    const m = id ? S.data.ddays.find(x => x.id === id) : null;
+    if (id && !m) return;
+    openDdayDraft({
+      id: m ? m.id : null,
+      title: m ? (m.title || '') : '',
+      start_date: m ? (m.start_date || todayKST()) : todayKST(),
+      repeat: m ? ddayRepeat(m) : DD_ANNUAL,
+      memo: m ? (m.memo || '') : '',
+      busy: false,
+    });
+  }
+
+  function openMainEdit() {
+    const m = mainDday();
+    openDdayDraft({
+      id: m ? m.id : null,
+      title: m ? (m.title || '처음 만난 날') : '처음 만난 날',
+      start_date: m ? (m.start_date || todayKST()) : todayKST(),
+      repeat: DD_MAIN,
+      memo: m ? (m.memo || '') : '',
+      busy: false,
+    });
+  }
+
+  async function saveDdayDraft() {
+    const d = S.ddayDraft; if (!d || d.busy) return;
+    const title = String(d.title || '').trim();
+    if (!title) { toast('제목을 입력해 주세요', true); const el = $('#dd-title'); if (el) el.focus(); return; }
+    if (!d.start_date) { toast('날짜를 선택해 주세요', true); return; }
+    if (d.repeat === DD_MAIN && d.start_date > todayKST()) { toast('대표 시작일은 오늘까지의 날짜로 정해 주세요', true); return; }
+    d.busy = true; renderModal();
+    const wasNew = !d.id;
+    try {
+      const existingMain = mainDday();
+      let targetId = d.id || null;
+      let removeId = null;
+      if (d.repeat === DD_MAIN && existingMain && existingMain.id !== targetId) {
+        targetId = existingMain.id;
+        if (d.id) removeId = d.id;   // 직접 추가했던 기념일을 대표 시작일로 전환 → 그 레코드는 정리
+      }
+      const payload = {
+        title,
+        start_date: d.start_date,
+        end_date: null,
+        location: d.repeat,
+        tag: DD_TAG,
+        author_label: null,
+        memo: String(d.memo || '').trim() || null,
+        sido: null,
+        sigungu: null,
+      };
+      if (targetId) payload.id = targetId;
+      const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+      if (!r || !r.ok) throw new Error(r && r.error === 'title' ? '제목을 확인해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '기념일을 저장하지 못했어요');
+      if (removeId) await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: removeId });
+      d.busy = false;
+      S.modal = null; S.ddayDraft = null;
+      await loadData();
+      keepScrollRender();
+      toast(d.repeat === DD_MAIN ? '대표 디데이를 저장했어요' : wasNew ? '기념일을 추가했어요' : '기념일을 수정했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      d.busy = false;
+      try { await loadData(); } catch (e2) { }
+      if (S.ddayDraft === d) render();
+      toast(e && e.message ? e.message : '저장하지 못했어요', true);
+    }
+  }
+
+  async function deleteDday(id) {
+    if (!id) return;
+    const m = S.data.ddays.find(x => x.id === id);
+    const isMain = !!m && ddayRepeat(m) === DD_MAIN;
+    const msg = isMain ? '대표 디데이를 삭제할까요?\n100일·주년 마일스톤도 함께 사라져요.' : '이 기념일을 삭제할까요?';
+    if (!confirm(msg)) return;
+    const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+    if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('기념일을 삭제하지 못했어요');
+    S.modal = null; S.ddayDraft = null;
+    await loadData();
+    keepScrollRender();
+    toast(isMain ? '대표 디데이를 삭제했어요' : '기념일을 삭제했어요');
   }
 
   /* ═══════════════ memory draft ═══════════════ */
@@ -1036,7 +1367,7 @@
 
   /* ═══════════════ events ═══════════════ */
   let acting = false;
-  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout']);
+  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete']);
 
   async function handleAct(act, el) {
     if (acting && GUARDED.has(act)) return;
@@ -1047,9 +1378,9 @@
         finally { acting = false; }
         localStorage.removeItem(DATE_TOKEN_KEY);
         clearPhotoCache(); closeDraftCleanup();
-        S.token = null; S.modal = null; S.memQuery = ''; S.memMonth = 'all'; S.memTag = 'all';
+        S.token = null; S.modal = null; S.ddayDraft = null; S.memQuery = ''; S.memMonth = 'all'; S.memTag = 'all';
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
-        S.data = { memories: [] };
+        S.data = { memories: [], ddays: [] };
         render();
         break;
       }
@@ -1060,7 +1391,7 @@
         break;
       }
       case 'mem-view': {
-        const v = el.dataset.val === 'map' ? 'map' : 'timeline';
+        const v = (el.dataset.val === 'map' || el.dataset.val === 'dday') ? el.dataset.val : 'timeline';
         if (S.memView === v) break;
         S.memView = v;
         if (v === 'map') ensureMapSelection();
@@ -1068,6 +1399,20 @@
         if (v === 'map') scrollToMap(); else window.scrollTo(0, 0);
         break;
       }
+      case 'dday-main-edit': openMainEdit(); break;
+      case 'dday-add': openDdayEdit(null); break;
+      case 'dday-edit': openDdayEdit(el.dataset.id); break;
+      case 'dday-rep': {
+        if (!S.ddayDraft) break;
+        const val = el.dataset.val;
+        if (val !== DD_MAIN && val !== DD_ANNUAL && val !== DD_ONCE) break;
+        S.ddayDraft.repeat = val;
+        if (val === DD_MAIN && !String(S.ddayDraft.title || '').trim()) S.ddayDraft.title = '처음 만난 날';
+        renderModal();
+        break;
+      }
+      case 'dday-save': acting = true; try { await saveDdayDraft(); } finally { acting = false; } break;
+      case 'dday-delete': acting = true; try { await deleteDday(el.dataset.id); } finally { acting = false; } break;
       case 'map-sido-pick': {
         const sido = el.dataset.sido;
         if (!sido || !SIDO_SET.has(sido)) break;
@@ -1251,6 +1596,11 @@
   });
 
   document.addEventListener('input', ev => {
+    const ddEl = ev.target.closest('[data-dd]');
+    if (ddEl) {
+      if (S.ddayDraft) S.ddayDraft[ddEl.dataset.dd] = ddEl.value;
+      return;
+    }
     const el = ev.target.closest('[data-input]');
     if (!el) return;
     const k = el.dataset.input;
