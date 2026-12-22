@@ -47,14 +47,21 @@
   /* 내부 보조 레코드(같은 테이블 재활용 · 일반 기록/지도/통계에서 완전 제외)
      · '__comment__' : 기록 상세 코멘트(한 줄 답글) — location=부모 기록 id, title=작성자, memo=내용, start_date=날짜
      · '__heart__'   : 기록 하트(좋아요) — location=부모 기록 id, title=작성자
-     · '__wish__'    : 가고 싶은 곳 위시리스트 — sido/sigungu, title=메모/이유, start_date=등록일, author_label=작성자 */
+     · '__wish__'    : 가고 싶은 곳 위시리스트 — sido/sigungu, title=메모/이유, start_date=등록일, author_label=작성자
+     · '__schedule__': 📅 월간 캘린더 약속 일정 — start_date/end_date, title=제목,
+                        location='sched:type=약속;time=14:00'(유형·시간 메타), memo=장소/메모, author_label=작성자
+     · '__shift__'   : 🗓️ 근무표 — start_date=날짜, title=근무 코드(주4·야2·비번·휴무·연차),
+                        location='06:30~19:30 · T2 1출'(시간·근무지), memo=세부 메모, author_label=대상자(교영/승민) */
   const CM_TAG = '__comment__', HEART_TAG = '__heart__', WISH_TAG = '__wish__';
-  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG];
+  const SCHED_TAG = '__schedule__', SHIFT_TAG = '__shift__';
+  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG];
   function tagOf(m) { return String((m && m.tag) || ''); }
   function isDday(m) { return tagOf(m).startsWith(DD_TAG); }
   function isComment(m) { return tagOf(m).startsWith(CM_TAG); }
   function isHeart(m) { return tagOf(m).startsWith(HEART_TAG); }
   function isWish(m) { return tagOf(m).startsWith(WISH_TAG); }
+  function isSchedule(m) { return tagOf(m).startsWith(SCHED_TAG); }
+  function isShift(m) { return tagOf(m).startsWith(SHIFT_TAG); }
   function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
   function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
   function ddayRepeat(m) { const l = String((m && m.location) || ''); return l === DD_MAIN || l === DD_ANNUAL ? l : DD_ONCE; }
@@ -218,9 +225,10 @@
   /* ═══════════════ state ═══════════════ */
   const S = {
     ready: false, status: null, token: null,
-    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [] },
+    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [] },
     memYear: 'all', memAuthor: 'all', memTag: 'all', memQuery: '',
-    memView: 'timeline',          // 보기 방식: 'timeline' | 'map' | 'dday'
+    memView: 'timeline',          // 보기 방식: 'timeline' | 'calendar' | 'map' | 'dday' | 'settings'
+    calYm: null, calSel: null,   // 📅 캘린더: 보고 있는 달(YYYY-MM) · 선택한 날짜(YYYY-MM-DD)
     mapStep: 1,                   // 색칠 지도 단계: 1 = 전국 시·도 선택, 2 = 선택한 시·도의 시·군·구
     mapSido: null,                // Step 1에서 고른 시·도 이름(또는 '해외' 패널이 열린 상태)
     mapSidoPrev: null,            // 해외 패널을 닫거나 Step 2에서 돌아올 때 되돌아갈 국내 시·도
@@ -229,7 +237,7 @@
     loginErr: '', loginBusy: false,
     userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
-    modal: null, draft: null, ddayDraft: null,
+    modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
   };
 
   let histLastKey = '';          // 마지막으로 pushState 한 상태 키 (중복 push 방지)
@@ -276,6 +284,9 @@
       if (S.modal.type === 'user-select') return;
       if (S.draft && S.draft.busy) return;
       if (S.ddayDraft && S.ddayDraft.busy) return;
+      if (S.schedDraft && S.schedDraft.busy) return;
+      if (S.shiftDraft && S.shiftDraft.busy) return;
+      if (S.shiftBulk && S.shiftBulk.busy) return;
       closeModal();
       return;
     }
@@ -395,6 +406,11 @@
       add({ id: 'd:' + d.id, kind: 'dday', icon: '🎉', ts: d.created_at || '', author: notifItemAuthor(d, 'dday'),
         title: '기념일', text: `‘${d.title || '기념일'}’ 기념일을 추가했어요`, target: { type: 'dday', id: d.id } });
     }
+    for (const sc of S.data.schedules) {
+      const a = notifItemAuthor(sc, 'schedule');
+      add({ id: 's:' + sc.id, kind: 'schedule', icon: '📅', ts: sc.created_at || '', author: a,
+        title: '새 일정', text: `${a}님이 새 일정을 등록했어요: ${sc.title || '일정'} (${schedDateLabel(sc)})`, target: { type: 'schedule', id: sc.id } });
+    }
     out.sort((a, b) => ((Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0)) || String(b.id).localeCompare(String(a.id)));
     return out;
   }
@@ -440,7 +456,7 @@
         </span>
         <span class="d-notif-arr" aria-hidden="true">›</span>
       </button>`;
-    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일을 남기면 여기에 모여요</div></div>`;
+    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정을 남기면 여기에 모여요</div></div>`;
     return `<div class="modal-backdrop d-notif-backdrop" data-act="modal-backdrop"><div class="modal d-notif-modal" id="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
       <div class="modal-head">
         <h3 class="modal-title" id="notif-modal-title">🔔 알림함${unread ? ` <span class="d-notif-count">${unread}</span>` : ''}</h3>
@@ -472,6 +488,16 @@
       S.modal = null; S.memView = 'dday'; pushHist('view:dday');
       render(); window.scrollTo(0, 0);
       if (t.id) setTimeout(() => { const el = $('#dday-item-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
+      return;
+    }
+    if (t.type === 'schedule') {
+      const sc = S.data.schedules.find(x => x.id === t.id);
+      if (!sc) { toast('이미 삭제된 일정이에요', true); closeModal(); keepScrollRender(); return; }
+      const ds = sc.start_date || todayKST();
+      S.modal = null; S.memView = 'calendar';
+      S.calYm = ds.slice(0, 7); S.calSel = ds;
+      pushHist('view:calendar');
+      render(); window.scrollTo(0, 0);
       return;
     }
     if (t.type === 'wish') {
@@ -506,6 +532,8 @@
       comments: all.filter(isComment),
       hearts: all.filter(isHeart),
       wishes: all.filter(isWish),
+      schedules: all.filter(isSchedule),
+      shifts: all.filter(isShift),
     };
     const yrs = memoryYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
@@ -526,10 +554,12 @@
      이 기기에서 «교영»을 선택해 새 레코드를 남길 때는, 수정(update)은 전달된 author_label/title 을 그대로 유지하는
      RPC 규칙을 이용해 저장 직후 한 번 더 저장해 author_label 을 선택한 사용자('교영')로 교정한다.
      (수정은 그대로 통과 — 기존 작성자 보존 · 승민 선택 시 추가 호출 없음) */
-  async function saveDateMemory(payload) {
+  async function saveDateMemory(payload, opts) {
+    const o = opts || {};
     const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
     if (!r || !r.ok || payload.id) return r;
-    const me = currentAuthor();
+    // 기본 보정 대상은 이 기기에서 선택한 사용자(교영/승민). 근무표(__shift__)처럼 대상자를 직접 고른 경우 opts.author 우선.
+    const me = o.author || currentAuthor();
     const mem = r.memory || {};
     if (mem.author_label === me) return r;
     const tag = String(payload.tag || '');
@@ -616,6 +646,7 @@
   /* ═══════════════ shell ═══════════════ */
   const NAV_ITEMS = [
     { v: 'timeline', label: '타임라인', icon: '🕒' },
+    { v: 'calendar', label: '캘린더', icon: '📅' },
     { v: 'map', label: '전국 지도', icon: '🗺️' },
     { v: 'dday', label: '기념일', icon: '🎉' },
     { v: 'settings', label: '설정', icon: '⚙️' },
@@ -1308,7 +1339,10 @@
         </section>`;
     }
     const dayN = diffDaysDs(today, main.start_date) + 1;
-    const nm = nextMilestone(main, today);
+    // 🎉 다음 기념일: 직접 등록한 매년/일회성 기념일 + 대표 시작일 자동 마일스톤 통합 목록에서
+    // 남은 일수(diff >= 0)가 가장 짧은 1건을 보여 준다 (예: 승민 생일 D-32).
+    const nextItems = upcomingDdayItems(today).filter(x => x.diff >= 0);
+    const nm = nextItems.length ? nextItems.slice().sort((a, b) => (a.diff - b.diff) || ((a.auto ? 1 : 0) - (b.auto ? 1 : 0)))[0] : null;
     const titleMain = String(main.title || '처음 만난 날').trim() || '처음 만난 날';
     return `<section class="d-hero d-hero-dday" id="dday-hero">
         <div class="d-hero-mainrow">
@@ -1321,13 +1355,13 @@
           </div>
           <button type="button" class="d-hero-managebtn" data-act="dday-main-edit" id="dday-manage-btn">관리</button>
         </div>
-        <div class="d-hero-slimrow">
-          ${nm ? `<button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
-            <span class="d-dday-nextlabel">🎉 다음</span><b>${esc(nm.label)}</b>
+        ${nm ? `<div class="d-hero-slimrow">
+          <button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
+            <span class="d-dday-nextlabel">🎉 다음</span><b id="dday-next-label">${nm.icon} ${esc(nm.label)}</b>${nm.auto ? '<span class="d-auto-badge">자동</span>' : ''}
+            <span class="d-dday-nextdate">${esc(shortDate(nm.date))}</span>
             <span class="d-dday-next-badge${nm.diff === 0 ? ' today' : ''}">${nm.diff === 0 ? '오늘!' : `D-${nm.diff}`}</span><span class="arr">›</span>
-          </button>` : ''}
-          ${heroStatsRowHTML()}
-        </div>
+          </button>
+        </div>` : ''}
       </section>`;
   }
 
@@ -1458,6 +1492,866 @@
     return html;
   }
 
+  /* ═══════════════ 📅 월간 공유 캘린더 · 🗓️ 근무표 · 📆 .ics 내보내기 ═══════════════
+     DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그로 재활용한다(일반 기록·지도·통계·사진 수에서 완전 제외).
+       · tag='__schedule__' : 약속 일정 — title=제목, start_date=시작일, end_date=종료일(선택),
+             location='sched:type=약속;time=14:00'(유형·시간 메타), memo=장소/메모, author_label=작성자
+       · tag='__shift__'    : 근무표 — start_date=날짜, title=근무 코드(주4·야2·비번·휴무·연차),
+             location='06:30~19:30 · T2 1출'(시간·근무지), memo=세부 메모, author_label=대상자(교영/승민) */
+  const SCHED_TYPES = [
+    { v: '약속', color: '#3182f6' },
+    { v: '여행', color: '#8b5cf6' },
+    { v: '기념', color: '#6366f1' },
+    { v: '할일', color: '#38bdf8' },
+  ];
+  const SCHED_TYPE_SET = new Set(SCHED_TYPES.map(t => t.v));
+  const SCHED_TYPE_COLOR = Object.fromEntries(SCHED_TYPES.map(t => [t.v, t.color]));
+  const SHIFT_COLORS = {
+    ju: { bg: '#dbeafe', fg: '#1d4ed8', bd: '#93c5fd' },   // 주 : 파랑/하늘
+    ya: { bg: '#e0e7ff', fg: '#3730a3', bd: '#a5b4fc' },   // 야 : 보라/남색
+    bi: { bg: '#eceff3', fg: '#4b5563', bd: '#cbd5e1' },   // 비번 : 회색
+    hyu: { bg: '#dcfce7', fg: '#15803d', bd: '#86efac' },  // 휴무 : 초록
+    yeon: { bg: '#fef3c7', fg: '#92400e', bd: '#fcd34d' }, // 연차 : 노랑
+    etc: { bg: '#fce7f3', fg: '#9d174d', bd: '#f9a8d4' },
+  };
+  const SHIFT_PRESETS = ['주', '야', '비번', '휴무', '연차'];
+  const SHIFT_PATTERN_PRESETS = [
+    { label: '2교대 6일 (주주야야비휴)', val: '주,주,야,야,비,휴' },
+    { label: '4조 (주야비휴)', val: '주,야,비,휴' },
+    { label: '주 5일 (주휴)', val: '주,휴' },
+  ];
+
+  function shiftColor(title) {
+    const t = String(title || '').trim();
+    if (/^주/.test(t) || t === '데이' || t === 'D') return SHIFT_COLORS.ju;
+    if (/^야/.test(t) || t === '나이트' || t === 'N') return SHIFT_COLORS.ya;
+    if (/^비/.test(t) || /^오프/.test(t) || /^OFF$/i.test(t)) return SHIFT_COLORS.bi;
+    if (/^휴/.test(t)) return SHIFT_COLORS.hyu;
+    if (/^연/.test(t)) return SHIFT_COLORS.yeon;
+    return SHIFT_COLORS.etc;
+  }
+  function schedParse(m) {
+    const loc = String((m && m.location) || '');
+    let type = '약속', time = '';
+    if (loc.indexOf('sched:') === 0) {
+      loc.slice(6).split(';').forEach(seg => {
+        const i = seg.indexOf('='); if (i < 0) return;
+        const k = seg.slice(0, i).trim(), v = seg.slice(i + 1).trim();
+        if (k === 'type' && SCHED_TYPE_SET.has(v)) type = v;
+        else if (k === 'time' && /^\d{2}:\d{2}$/.test(v)) time = v;
+      });
+    }
+    return { type, time };
+  }
+  function schedDateLabel(sc) {
+    const s = (sc && sc.start_date) || '';
+    const e = (sc && sc.end_date && sc.end_date >= s) ? sc.end_date : '';
+    if (!s) return '';
+    return e && e !== s ? `${shortDate(s)} ~ ${shortDate(e)}` : shortDate(s);
+  }
+  function normalizeTimeRange(x) {
+    const s = String(x || '').replace(/\s+/g, '').replace(/[–\-−]/g, '~');
+    const m = s.match(/^(\d{1,2}):(\d{2})(?:~(\d{1,2}):(\d{2}))?$/);
+    if (!m) return s;
+    const p = n => String(n).padStart(2, '0');
+    return `${p(m[1])}:${m[2]}${m[3] != null ? `~${p(m[3])}:${m[4]}` : ''}`;
+  }
+  function splitShiftLocation(loc) {
+    const s = String(loc || '').trim();
+    if (!s) return { time: '', place: '' };
+    const parts = s.split('·').map(x => x.trim()).filter(Boolean);
+    const isTime = x => /^\d{1,2}:\d{2}(\s*[~\-–]\s*\d{1,2}:\d{2})?$/.test(x);
+    if (parts.length && isTime(parts[0])) return { time: normalizeTimeRange(parts[0]), place: parts.slice(1).join(' · ') };
+    return { time: '', place: s };
+  }
+  function calShiftInfo(sh) { return splitShiftLocation(sh && sh.location); }
+  function shiftsOnDate(ds) {
+    return S.data.shifts.filter(sh => sh.start_date === ds)
+      .sort((a, b) => String(a.author_label || '').localeCompare(String(b.author_label || '')) || String(a.title || '').localeCompare(String(b.title || '')));
+  }
+  function shiftBadgeHTML(sh, big) {
+    const c = shiftColor(sh && sh.title);
+    const inf = calShiftInfo(sh);
+    const tip = [sh && sh.author_label ? '👤 ' + sh.author_label : '', (sh && sh.title) || '근무', inf.time].filter(Boolean).join(' · ');
+    return `<span class="d-shiftbadge${big ? ' big' : ''}" style="background:${c.bg};color:${c.fg};border-color:${c.bd}" title="${esc(tip)}">${esc((sh && sh.title) || '근무')}</span>`;
+  }
+  /* 🗓️ 오늘/내일 근무 한 줄 배너 — 등록된 근무가 있을 때만 슬림하게 노출 */
+  function shiftBannerHTML() {
+    const today = todayKST(), tmr = addDaysDs(today, 1);
+    const t = shiftsOnDate(today), n = shiftsOnDate(tmr);
+    if (!t.length && !n.length) return '';
+    const fmt = sh => {
+      const inf = calShiftInfo(sh);
+      const who = String(sh.author_label || '').trim();
+      return `${who ? shownAuthor(who) + ' · ' : ''}${sh.title || '근무'}${inf.time ? ` (${inf.time})` : ''}`;
+    };
+    return `<div class="d-shiftbanner" id="shift-banner" role="status" aria-label="오늘·내일 근무">
+      ${t.length ? `<div class="d-shiftline" id="shift-banner-today"><span class="d-shiftb-ico" aria-hidden="true">🗓️</span><span><b>오늘 근무:</b> ${t.map(x => esc(fmt(x))).join(' / ')}</span></div>` : ''}
+      ${n.length ? `<div class="d-shiftline" id="shift-banner-tomorrow"><span class="d-shiftb-ico" aria-hidden="true">⏭️</span><span><b>내일:</b> ${n.map(x => esc(fmt(x))).join(' / ')}</span></div>` : ''}
+    </div>`;
+  }
+
+  /* ── 캘린더 날짜별 항목 모으기 (약속__schedule__ · 근무__shift__ · 기념일__dday__ · 일반 기록) ── */
+  function calMemRange(m) {
+    const s = memoryDate(m);
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    let e = (m.end_date && /^\d{4}-\d{2}-\d{2}$/.test(m.end_date) && m.end_date >= s) ? m.end_date : s;
+    if (diffDaysDs(e, s) > 366) e = addDaysDs(s, 366); // 비정상적으로 긴 기간 방어
+    return { s, e };
+  }
+  function calItemColor(it) {
+    if (it.kind === 'schedule') return SCHED_TYPE_COLOR[it.sched.type] || SCHED_TYPE_COLOR['약속'];
+    if (it.kind === 'dday') return ddayRepeat(it.m) === DD_ANNUAL ? '#ff6b9a' : '#f6b73c';
+    return (it.m && it.m.start_date && it.m.end_date && it.m.end_date > it.m.start_date) ? '#ff7a59' : '#10b981';
+  }
+  function calItemTime(it) {
+    if (it.kind === 'schedule') return it.sched.time || '';
+    if (it.kind === 'shift' && it.info && it.info.time) {
+      const m = it.info.time.match(/^(\d{1,2}):(\d{2})/);
+      if (m) return String(m[1]).padStart(2, '0') + ':' + m[2];
+    }
+    return '';
+  }
+  function calItemRank(it) { return it.kind === 'shift' ? 0 : it.kind === 'schedule' ? 1 : it.kind === 'dday' ? 2 : 3; }
+  function calItemSort(a, b) {
+    const ta = calItemTime(a) || '99:99', tb = calItemTime(b) || '99:99';
+    if (ta !== tb) return ta.localeCompare(tb);
+    const ra = calItemRank(a), rb = calItemRank(b);
+    if (ra !== rb) return ra - rb;
+    return String((a.m && a.m.title) || '').localeCompare(String((b.m && b.m.title) || ''));
+  }
+  function calItemsByDay(ym) {
+    const map = new Map();
+    const push = (ds, it) => { if (!ds || ds.slice(0, 7) !== ym) return; if (!map.has(ds)) map.set(ds, []); map.get(ds).push(it); };
+    for (const sh of S.data.shifts) {
+      if (!sh.start_date || sh.start_date.slice(0, 7) !== ym) continue;
+      push(sh.start_date, { kind: 'shift', m: sh, info: calShiftInfo(sh) });
+    }
+    for (const sc of S.data.schedules) {
+      const rg = calMemRange(sc); if (!rg) continue;
+      const p = schedParse(sc);
+      for (let ds = rg.s; ds <= rg.e; ds = addDaysDs(ds, 1)) push(ds, { kind: 'schedule', m: sc, sched: p, range: rg });
+    }
+    const y = Number(ym.slice(0, 4));
+    for (const d of S.data.ddays) {
+      if (!d.start_date) continue;
+      let ds;
+      if (ddayRepeat(d) === DD_ANNUAL) ds = safeYmd(y, Number(d.start_date.slice(5, 7)), Number(d.start_date.slice(8, 10)));
+      else ds = d.start_date;
+      if (ds.slice(0, 7) === ym) push(ds, { kind: 'dday', m: d, date: ds });
+    }
+    for (const m of S.data.memories) {
+      const rg = calMemRange(m); if (!rg) continue;
+      for (let ds = rg.s; ds <= rg.e; ds = addDaysDs(ds, 1)) push(ds, { kind: 'memory', m, range: rg });
+    }
+    for (const arr of map.values()) arr.sort(calItemSort);
+    return map;
+  }
+  function calMonthState() {
+    const today = todayKST();
+    if (!S.calYm || !/^\d{4}-\d{2}$/.test(S.calYm)) S.calYm = today.slice(0, 7);
+    if (!S.calSel || !/^\d{4}-\d{2}-\d{2}$/.test(S.calSel)) S.calSel = today;
+    return { today, ym: S.calYm, sel: S.calSel };
+  }
+  function shiftCalMonth(delta) {
+    const base = S.calYm || todayKST().slice(0, 7);
+    const [y, m] = base.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    const ym = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    S.calYm = ym;
+    const today = todayKST();
+    if (S.calSel && S.calSel.slice(0, 7) === ym) { /* 선택 유지 */ }
+    else S.calSel = (today.slice(0, 7) === ym) ? today : ym + '-01';
+    keepScrollRender();
+  }
+
+  function calShortTitle(it) {
+    if (it.kind === 'schedule') return (it.sched.time ? it.sched.time + ' ' : '') + (it.m.title || '일정');
+    if (it.kind === 'shift') return (it.m.author_label ? it.m.author_label + ' ' : '') + (it.m.title || '근무');
+    return (it.m && it.m.title) || '';
+  }
+
+  function calendarViewHTML() {
+    const st = calMonthState();
+    const today = st.today, ym = st.ym, sel = st.sel;
+    const byDay = calItemsByDay(ym);
+    const [y, mo] = ym.split('-').map(Number);
+    const firstDow = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
+    const dim = daysInMonth(y, mo);
+    const total = Math.ceil((firstDow + dim) / 7) * 7;
+    let cells = '';
+    for (let i = 0; i < total; i++) {
+      const dnum = i - firstDow + 1;
+      if (dnum < 1 || dnum > dim) { cells += `<div class="d-calcell is-blank" aria-hidden="true"></div>`; continue; }
+      const ds = `${ym}-${String(dnum).padStart(2, '0')}`;
+      const dow = i % 7;
+      const items = byDay.get(ds) || [];
+      const cls = ['d-calcell'];
+      if (dow === 0) cls.push('sun');
+      if (dow === 6) cls.push('sat');
+      if (ds === today) cls.push('today');
+      if (ds === sel) cls.push('sel');
+      const shifts = items.filter(it => it.kind === 'shift');
+      const others = items.filter(it => it.kind !== 'shift');
+      const badges = shifts.map(it => shiftBadgeHTML(it.m, false)).join('');
+      const dots = others.slice(0, 3).map(it => `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`).join('')
+        + (others.length > 3 ? `<span class="d-cal-more">+${others.length - 3}</span>` : '');
+      const evs = items.length
+        ? `<span class="d-cal-evs">${items.slice(0, 2).map(it => `<span class="d-cal-evline">${esc(calShortTitle(it))}</span>`).join('')}</span>` : '';
+      cells += `<button type="button" class="${cls.join(' ')}" data-act="cal-day" data-date="${ds}" id="cal-cell-${ds}" aria-pressed="${ds === sel}" aria-label="${esc(shortDate(ds))}${items.length ? ' · 일정 ' + items.length + '개' : ''}">` +
+        `<span class="d-calnum">${dnum}</span>` +
+        `<span class="d-calshifts">${badges}</span>` +
+        `<span class="d-caldots">${dots}</span>${evs}</button>`;
+    }
+    return `<div class="d-calview" id="d-calview">
+      <div class="d-sec-head"><h2>📅 월간 공유 캘린더</h2><span class="sub">약속 · 근무 · 기념일 · 기록</span></div>
+      ${shiftBannerHTML()}
+      <section class="d-calcard" id="cal-card" aria-label="${esc(monthLabel(ym))} 달력">
+        <div class="d-calbar">
+          <div class="d-calnav" role="group" aria-label="월 이동">
+            <button type="button" class="d-calnavbtn" data-act="cal-prev" id="cal-prev" aria-label="이전 달">‹</button>
+            <b class="d-callabel" id="cal-month-label">${esc(monthLabel(ym))}</b>
+            <button type="button" class="d-calnavbtn" data-act="cal-next" id="cal-next" aria-label="다음 달">›</button>
+            <button type="button" class="d-calbtn d-caltoday" data-act="cal-today" id="cal-today-btn">오늘</button>
+          </div>
+          <div class="d-calactions">
+            <button type="button" class="d-calbtn d-calbtn-shift" data-act="shift-bulk-open" id="cal-shift-btn">🗓️ 근무표 입력</button>
+            <button type="button" class="d-calbtn" data-act="cal-ics" id="cal-ics-btn" aria-label="이 달의 약속 일정과 근무표를 .ics 파일로 내보내기" title="폰 기본 캘린더로 내보내기 (.ics)">📆 .ics</button>
+            <button type="button" class="btn btn-primary btn-sm d-caladd-btn" data-act="sched-add" id="cal-add-btn">+ 일정 추가</button>
+          </div>
+        </div>
+        <div class="d-callegend" id="cal-legend" aria-label="범례">
+          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#3182f6"></i><i class="d-cal-dot" style="background:#8b5cf6"></i>약속 일정</span>
+          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#10b981"></i><i class="d-cal-dot" style="background:#ff7a59"></i>기록</span>
+          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#ff6b9a"></i><i class="d-cal-dot" style="background:#f6b73c"></i>기념일</span>
+        </div>
+        <div class="d-caldow" aria-hidden="true"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
+        <div class="d-calgrid" id="cal-grid" role="grid" aria-label="${esc(monthLabel(ym))} 달력">${cells}</div>
+      </section>
+      ${calDayPanelHTML(sel, byDay.get(sel) || [])}
+    </div>`;
+  }
+
+  function calDayPanelHTML(ds, items) {
+    const today = todayKST();
+    const title = ds.slice(0, 4) === today.slice(0, 4) ? shortDate(ds) : fullDateLabel(ds);
+    const list = items.length ? items.map(it => calPanelItemHTML(it, ds, today)).join('')
+      : `<div class="d-cal-empty" id="cal-day-empty"><span class="big">🗓️</span>이 날짜에는 아직 일정이나 기록이 없어요<div>약속·근무·기념일·기록이 여기에 모여요</div></div>`;
+    return `<section class="d-calpanel" id="cal-day-panel" aria-label="선택한 날짜">
+      <div class="d-calpanel-head">
+        <h3 id="cal-day-title">${esc(title)}</h3>
+        <button type="button" class="btn btn-primary btn-sm d-caladd-day" data-act="sched-add-day" id="cal-add-day-btn">+ 이 날짜에 일정 추가</button>
+      </div>
+      <div class="d-cal-list" id="cal-day-list">${list}</div>
+    </section>`;
+  }
+
+  function calPanelItemHTML(it, ds, today) {
+    if (it.kind === 'shift') {
+      const inf = it.info; const who = String(it.m.author_label || '').trim();
+      const meta = [inf.time, inf.place].filter(Boolean).join(' · ');
+      return `<div class="d-calev d-calev-shift" id="cal-item-shift-${esc(it.m.id)}">
+        ${shiftBadgeHTML(it.m, true)}
+        <div class="d-calev-body">
+          <div class="d-calev-title">${esc(it.m.title || '근무')}${who ? `<span class="d-calev-who">👤 ${esc(shownAuthor(who))}</span>` : ''}</div>
+          <div class="d-calev-meta">${meta ? esc(meta) : '시간·근무지 없음'}${it.m.memo ? ` · ${esc(it.m.memo)}` : ''}</div>
+        </div>
+        <div class="d-calev-btns">
+          <button type="button" class="d-calev-btn" data-act="shift-edit" data-id="${esc(it.m.id)}" id="cal-shift-edit-${esc(it.m.id)}">수정</button>
+          <button type="button" class="d-calev-btn danger" data-act="shift-delete" data-id="${esc(it.m.id)}" id="cal-shift-del-${esc(it.m.id)}">삭제</button>
+        </div>
+      </div>`;
+    }
+    if (it.kind === 'schedule') {
+      const s = it.sched;
+      const isMulti = it.range.e > it.range.s;
+      const isPast = it.range.e < today;
+      const meta = [s.type, (it.m.author_label ? '✍️ ' + shownAuthor(it.m.author_label) : ''), (isMulti ? rangeLabel(it.m) : ''), (it.m.memo ? '📍 ' + it.m.memo : '')].filter(Boolean).join(' · ');
+      return `<div class="d-calev d-calev-schedule" id="cal-item-sched-${esc(it.m.id)}">
+        <button type="button" class="d-calev-main" data-act="sched-open" data-id="${esc(it.m.id)}" id="cal-sched-open-${esc(it.m.id)}">
+          <i class="d-cal-dot" style="background:${SCHED_TYPE_COLOR[s.type]}"></i>
+          <span class="d-calev-body">
+            <span class="d-calev-title">${s.time ? `<b class="d-calev-time">${esc(s.time)}</b> ` : ''}${esc(it.m.title || '일정')}</span>
+            <span class="d-calev-meta">${esc(meta)}</span>
+          </span>
+          <span class="d-calev-arr" aria-hidden="true">›</span>
+        </button>
+        ${isPast ? `<button type="button" class="d-calev-tomem" data-act="sched-to-memory" data-id="${esc(it.m.id)}" id="cal-tomem-${esc(it.m.id)}">기록으로 남기기</button>` : ''}
+      </div>`;
+    }
+    if (it.kind === 'dday') {
+      const st = ddayStatusFor(it.m, today);
+      const b = badgeInfo(st.diff);
+      return `<button type="button" class="d-calev d-calev-dday" data-act="cal-dday-open" data-id="${esc(it.m.id)}" id="cal-dday-open-${esc(it.m.id)}">
+        <i class="d-cal-dot" style="background:${calItemColor(it)}"></i>
+        <span class="d-calev-body">
+          <span class="d-calev-title">${esc(it.m.title || '기념일')}</span>
+          <span class="d-calev-meta">기념일 · ${ddayRepeat(it.m) === DD_ANNUAL ? '매년 반복' : '한 번만'} · ${esc(fullDateLabel(st.date))}</span>
+        </span>
+        <span class="d-badge ${b.cls}">${b.text}</span>
+      </button>`;
+    }
+    const m = it.m;
+    return `<button type="button" class="d-calev d-calev-memory" data-act="mem-open" data-id="${esc(m.id)}" id="cal-mem-open-${esc(m.id)}">
+      <span class="d-calev-ico" aria-hidden="true">${tagEmoji(m.tag)}</span>
+      <span class="d-calev-body">
+        <span class="d-calev-title">${esc(m.title || '기록')}</span>
+        <span class="d-calev-meta">${esc([rangeLabel(m), regionLine(m), m.author_label ? '✍️ ' + shownAuthor(m.author_label) : ''].filter(Boolean).join(' · '))}</span>
+      </span>
+      <span class="d-calev-arr" aria-hidden="true">›</span>
+    </button>`;
+  }
+
+  function openCalDday(id) {
+    S.modal = null; S.memView = 'dday';
+    pushHist('view:dday');
+    render(); window.scrollTo(0, 0);
+    if (id) setTimeout(() => {
+      const m = S.data.ddays.find(x => x.id === id);
+      const sel = (m && ddayRepeat(m) === DD_MAIN) ? '#dday-hero' : ('#dday-item-' + id);
+      const el = $(sel);
+      if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } }
+    }, 80);
+  }
+
+  /* ── 📅 일정 등록/수정 모달 ── */
+  function openSchedEdit(id, opts) {
+    const m = id ? S.data.schedules.find(x => x.id === id) : null;
+    if (id && !m) return;
+    const o = opts || {};
+    const p = m ? schedParse(m) : { type: '약속', time: '' };
+    S.schedDraft = {
+      id: m ? m.id : null,
+      title: m ? (m.title || '') : (o.title || ''),
+      start_date: m ? (m.start_date || todayKST()) : (o.start_date || S.calSel || todayKST()),
+      end_date: m ? (m.end_date || '') : (o.end_date || ''),
+      time: p.time,
+      memo: m ? (m.memo || '') : '',
+      type: p.type,
+      author_label: (m && m.author_label) || currentAuthor(),
+      busy: false,
+    };
+    S.modal = { type: 'sched-edit' };
+    pushHist('modal:sched');
+    renderModal();
+    setTimeout(() => {
+      const el = $('#sc-title'); if (!el || el.disabled) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.closest && ae.closest('#sched-edit-modal')) return;
+      el.focus();
+    }, 30);
+  }
+  function schedEditModalHTML() {
+    const d = S.schedDraft;
+    if (!d) return '';
+    const isNew = !d.id;
+    const past = !isNew && (d.end_date && d.end_date >= d.start_date ? d.end_date : d.start_date) < todayKST();
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="sched-edit-modal" role="dialog" aria-label="${isNew ? '일정 추가' : '일정 수정'}">
+      <div class="modal-head"><h3 class="modal-title">${isNew ? '📅 일정 추가' : '📅 일정 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="sc-title">제목</label><input class="input" id="sc-title" data-sc="title" maxlength="80" placeholder="예: 강화도 1박 2일 · 저녁 약속" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
+        <div class="field-row">
+          <div class="field"><label for="sc-start">시작일</label><input class="input" id="sc-start" type="date" data-sc="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
+          <div class="field"><label for="sc-end">종료일 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><input class="input" id="sc-end" type="date" data-sc="end_date" value="${esc(d.end_date || '')}" ${d.busy ? 'disabled' : ''}></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="sc-time">시간 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><input class="input" id="sc-time" type="time" data-sc="time" value="${esc(d.time || '')}" ${d.busy ? 'disabled' : ''}></div>
+          <div class="field"><label for="sc-memo">장소 / 메모 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><input class="input" id="sc-memo" data-sc="memo" maxlength="140" placeholder="예: 강화 877 스테이" value="${esc(d.memo || '')}" ${d.busy ? 'disabled' : ''}></div>
+        </div>
+        <div class="field"><label>색상 / 유형</label>
+          <div class="d-sched-types" role="group" aria-label="일정 유형">
+            ${SCHED_TYPES.map((tp, i) => `<button type="button" class="d-sched-type${d.type === tp.v ? ' on' : ''}" data-act="sched-type" data-val="${esc(tp.v)}" id="sc-type-${i}" aria-pressed="${d.type === tp.v}" ${d.busy ? 'disabled' : ''}><i class="dot" style="background:${tp.color}"></i>${esc(tp.v)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="field"><label>작성자</label>
+          <div class="d-author-ro" id="sc-author-ro"><span class="chip author">✍️ ${esc(shownAuthor(d.author_label || currentAuthor()))}</span><small>${isNew ? '로그인한 계정으로 자동 기록돼요' : '기존 작성자 그대로 유지돼요'}</small></div>
+        </div>
+        ${past ? `<div class="d-hint d-sched-past" id="sc-past-box">지난 일정이에요. 실제로 다녀온 기록으로 남길 수 있어요.<div style="margin-top:6px"><button type="button" class="btn btn-sm d-sched-tomem" data-act="sched-to-memory" data-id="${esc(d.id)}" id="sc-to-memory-btn" ${d.busy ? 'disabled' : ''}>📸 기록으로 남기기</button></div></div>` : ''}
+        <div class="modal-foot">
+          ${!isNew ? `<button class="btn btn-danger" data-act="sched-delete" data-id="${esc(d.id)}" id="sc-delete-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
+          <button class="btn" data-act="modal-close" ${d.busy ? 'disabled' : ''}>취소</button>
+          <button class="btn btn-primary" data-act="sched-save" id="sc-save-btn" ${d.busy ? 'disabled' : ''}>${d.busy ? '저장 중…' : isNew ? '추가' : '저장'}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+  async function saveSchedDraft() {
+    const d = S.schedDraft; if (!d || d.busy) return;
+    const title = String(d.title || '').trim();
+    if (!title) { toast('제목을 입력해 주세요', true); const el = $('#sc-title'); if (el) el.focus(); return; }
+    if (!d.start_date) { toast('시작일을 선택해 주세요', true); return; }
+    if (d.end_date && d.end_date < d.start_date) { toast('종료일이 시작일보다 빨라요', true); return; }
+    const type = SCHED_TYPE_SET.has(d.type) ? d.type : '약속';
+    const time = /^\d{2}:\d{2}$/.test(String(d.time || '')) ? d.time : '';
+    const loc = 'sched:type=' + type + (time ? ';time=' + time : '');
+    const wasEdit = !!d.id;
+    d.busy = true; renderModal();
+    try {
+      const payload = {
+        title,
+        start_date: d.start_date,
+        end_date: d.end_date || null,
+        location: loc,
+        tag: SCHED_TAG,
+        author_label: d.author_label || currentAuthor(),
+        memo: String(d.memo || '').trim() || null,
+        sido: null,
+        sigungu: null,
+      };
+      if (d.id) payload.id = d.id;
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'title' ? '제목을 확인해 주세요' : r && r.error === 'date_range' ? '종료일이 시작일보다 빨라요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '일정을 저장하지 못했어요');
+      d.busy = false;
+      S.modal = null; S.schedDraft = null; histLastKey = '';
+      S.calYm = d.start_date.slice(0, 7); S.calSel = d.start_date;
+      await loadData();
+      keepScrollRender();
+      toast(wasEdit ? '일정을 수정했어요' : '일정을 추가했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      d.busy = false;
+      try { await loadData(); } catch (e2) { }
+      if (S.schedDraft === d) render();
+      toast(e && e.message ? e.message : '일정을 저장하지 못했어요', true);
+    }
+  }
+  async function deleteSched(id) {
+    if (!id) return;
+    const m = S.data.schedules.find(x => x.id === id);
+    if (!confirm(`일정${m && m.title ? ` ‘${m.title}’` : ''}을 삭제할까요?`)) return;
+    try {
+      const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+      if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('일정을 삭제하지 못했어요');
+      S.modal = null; S.schedDraft = null; histLastKey = '';
+      await loadData();
+      keepScrollRender();
+      toast('일정을 삭제했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '일정을 삭제하지 못했어요', true);
+    }
+  }
+  /* 지난 약속 일정 → 날짜·제목·장소를 채운 ‘새 기록’ 모달 열기 */
+  function schedToMemory(id) {
+    const m = id ? S.data.schedules.find(x => x.id === id) : null;
+    if (!m) return;
+    S.schedDraft = null;
+    const place = String(m.memo || '').trim();
+    openMemoryEdit(null, {
+      title: m.title || '',
+      start_date: m.start_date || todayKST(),
+      end_date: m.end_date || '',
+      location: place,
+      memo: '',
+    });
+  }
+
+  /* ── 🗓️ 근무표 일괄 등록 모달 (A. 빠른 텍스트 · B. 패턴 반복) ── */
+  function openShiftBulk() {
+    const today = todayKST();
+    S.shiftBulk = {
+      mode: 'text', text: '', pattern: '', start: (S.calSel || today), days: 30, end: '',
+      target: currentAuthor(), overwrite: true, preview: null, busy: false,
+    };
+    S.modal = { type: 'shift-bulk' };
+    pushHist('modal:shiftbulk');
+    renderModal();
+  }
+  function shiftBulkModalHTML() {
+    const b = S.shiftBulk;
+    if (!b) return '';
+    const target = b.target === '교영' ? '교영' : '승민';
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="shift-bulk-modal" role="dialog" aria-label="근무표 입력">
+      <div class="modal-head"><h3 class="modal-title">🗓️ 근무표 입력</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${b.busy ? 'disabled' : ''}>✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label>대상자 <span style="font-weight:600;color:var(--muted)">(누구의 근무표인가요?)</span></label>
+          <div class="d-usertoggle" role="group" aria-label="근무 대상자">
+            <button type="button" class="d-usertoggle-btn${target === '승민' ? ' on' : ''}" data-act="shift-target" data-val="승민" id="sh-target-seungmin" aria-pressed="${target === '승민'}" ${b.busy ? 'disabled' : ''}><span class="ico" aria-hidden="true">💙</span><b>승민</b></button>
+            <button type="button" class="d-usertoggle-btn${target === '교영' ? ' on' : ''}" data-act="shift-target" data-val="교영" id="sh-target-gyoyeong" aria-pressed="${target === '교영'}" ${b.busy ? 'disabled' : ''}><span class="ico" aria-hidden="true">💗</span><b>교영</b></button>
+          </div>
+        </div>
+        <div class="d-shift-modes" role="tablist" aria-label="입력 방법">
+          <button type="button" class="d-shift-mode${b.mode === 'text' ? ' on' : ''}" data-act="shift-mode" data-val="text" id="sh-mode-text" role="tab" aria-selected="${b.mode === 'text'}" ${b.busy ? 'disabled' : ''}>A. 빠른 텍스트</button>
+          <button type="button" class="d-shift-mode${b.mode === 'pattern' ? ' on' : ''}" data-act="shift-mode" data-val="pattern" id="sh-mode-pattern" role="tab" aria-selected="${b.mode === 'pattern'}" ${b.busy ? 'disabled' : ''}>B. 패턴 반복</button>
+        </div>
+        ${b.mode === 'pattern' ? `
+        <div class="field-row">
+          <div class="field"><label for="sh-pat-start">시작일</label><input class="input" id="sh-pat-start" type="date" data-shb="start" value="${esc(b.start || '')}" ${b.busy ? 'disabled' : ''}></div>
+          <div class="field"><label for="sh-pat-days">일수</label><input class="input" id="sh-pat-days" type="number" inputmode="numeric" min="1" max="180" data-shb="days" value="${esc(String(b.days ?? 30))}" ${b.busy ? 'disabled' : ''}></div>
+        </div>
+        <div class="field"><label for="sh-pat-text">패턴 <span style="font-weight:600;color:var(--muted)">(쉼표로 구분 · 예: 주,주,야,야,비,휴)</span></label>
+          <input class="input" id="sh-pat-text" data-shb="pattern" maxlength="200" placeholder="주,주,야,야,비,휴" value="${esc(b.pattern || '')}" ${b.busy ? 'disabled' : ''}>
+          <div class="d-shift-presets" aria-label="패턴 프리셋">
+            <span class="lbl">패턴 프리셋</span>
+            ${SHIFT_PATTERN_PRESETS.map((pp, i) => `<button type="button" class="d-shiftchip pv" data-act="shift-pattern-preset" data-val="${esc(pp.val)}" id="sh-pat-preset-${i}" ${b.busy ? 'disabled' : ''}>${esc(pp.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="field"><label for="sh-pat-end">종료일 <span style="font-weight:600;color:var(--muted)">(선택 · 비우면 ‘일수’만큼 반복)</span></label><input class="input" id="sh-pat-end" type="date" data-shb="end" value="${esc(b.end || '')}" ${b.busy ? 'disabled' : ''}></div>
+        <div class="d-hint">시작일부터 하루씩 패턴이 순서대로 반복돼요. 예) 시작일 12/23 · 패턴 주,주,야,야,비,휴 · 일수 6 → 12/23 주, 12/24 주, 12/25 야, 12/26 야, 12/27 비, 12/28 휴</div>
+        ` : `
+        <div class="field"><label for="sh-bulk-text">한 줄에 하나씩 붙여넣기</label>
+          <textarea class="input" id="sh-bulk-text" data-shb="text" rows="6" placeholder="2026-12-23 주4 06:30~19:30 T2 1출&#10;12/24 비번&#10;25 휴무" ${b.busy ? 'disabled' : ''}>${esc(b.text || '')}</textarea>
+          <div class="d-hint">날짜(2026-12-23 · 12/24 · 25) + 근무 코드(주4·야2·비번·휴무·연차) + 시간(06:30~19:30, 선택) + 근무지(선택) 순서로 적어 주세요.</div>
+        </div>
+        `}
+        <div class="field"><label>근무 코드 프리셋 <span style="font-weight:600;color:var(--muted)">(누르면 ${b.mode === 'pattern' ? '패턴' : '텍스트'}에 추가)</span></label>
+          <div class="d-shift-presets" id="sh-preset-chips">
+            ${SHIFT_PRESETS.map(p => { const c = shiftColor(p); return `<button type="button" class="d-shiftchip" style="background:${c.bg};color:${c.fg};border-color:${c.bd}" data-act="shift-preset-insert" data-val="${esc(p)}" ${b.busy ? 'disabled' : ''}>${esc(p)}</button>`; }).join('')}
+          </div>
+        </div>
+        <label class="check d-shift-overwrite"><input type="checkbox" id="sh-overwrite" data-shb="overwrite" ${b.overwrite ? 'checked' : ''} ${b.busy ? 'disabled' : ''}><span>같은 날짜·같은 사람의 기존 근무는 덮어쓰기</span></label>
+        <div class="d-shift-preview" id="sh-bulk-preview">${shiftBulkPreviewHTML(b)}</div>
+        <div class="modal-foot">
+          <button type="button" class="btn" data-act="shift-preview" id="sh-preview-btn" ${b.busy ? 'disabled' : ''}>미리보기</button><span class="spacer"></span>
+          <button type="button" class="btn" data-act="modal-close" ${b.busy ? 'disabled' : ''}>취소</button>
+          <button type="button" class="btn btn-primary" data-act="shift-bulk-save" id="sh-save-btn" ${(!b.preview || !b.preview.items.length || b.busy) ? 'disabled' : ''}>${b.busy ? '저장 중…' : (b.preview && b.preview.items.length ? `근무표 ${b.preview.items.length}건 저장` : '저장')}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+  function parseShiftLine(line, ym) {
+    let s = String(line || '').trim().replace(/\s+/g, ' ');
+    if (!s) return { ok: false, error: '빈 줄이에요' };
+    const baseYm = (ym || S.calYm || todayKST().slice(0, 7));
+    const baseY = Number(baseYm.slice(0, 4)), baseM = Number(baseYm.slice(5, 7));
+    const wd = '(?:\\s*[\\(（]\\s*[일월화수목금토]\\s*[\\)）])?';
+    let y = 0, mo = 0, da = 0, rest = '', m;
+    if ((m = s.match(new RegExp('^(\\d{4})[.\\-\\/](\\d{1,2})[.\\-\\/](\\d{1,2})\\.?' + wd + '\\s*(.*)$')))) { y = +m[1]; mo = +m[2]; da = +m[3]; rest = m[4]; }
+    else if ((m = s.match(new RegExp('^(\\d{1,2})월\\s*(\\d{1,2})일' + wd + '\\s*(.*)$')))) { y = baseY; mo = +m[1]; da = +m[2]; rest = m[3]; }
+    else if ((m = s.match(new RegExp('^(\\d{1,2})[.\\-\\/](\\d{1,2})\\.?' + wd + '\\s*(.*)$')))) { y = baseY; mo = +m[1]; da = +m[2]; rest = m[3]; }
+    else if ((m = s.match(new RegExp('^(\\d{1,2})일?(?:\\s*[\\(（]\\s*[일월화수목금토]\\s*[\\)）])?[,·\\s]+(.*)$')))) { y = baseY; mo = baseM; da = +m[1]; rest = m[2]; }
+    else return { ok: false, error: '날짜를 찾지 못했어요 (예: 2026-12-23 또는 12/23)' };
+    if (mo < 1 || mo > 12 || da < 1 || da > daysInMonth(y, mo)) return { ok: false, error: '날짜가 올바르지 않아요' };
+    const date = `${y}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+    rest = String(rest || '').replace(/^[,·:\-]\s*/, '').trim();
+    if (!rest) return { ok: false, error: '근무 코드가 없어요' };
+    const tokens = rest.split(/[\s,]+/).filter(Boolean);
+    let time = '', title = '';
+    const placeToks = [];
+    for (const tk of tokens) {
+      if (!time && /^\d{1,2}:\d{2}(\s*[~\-–]\s*\d{1,2}:\d{2})?$/.test(tk)) { time = normalizeTimeRange(tk); continue; }
+      if (!title) { title = tk; continue; }
+      placeToks.push(tk);
+    }
+    if (!title) return { ok: false, error: '근무 코드가 없어요' };
+    const place = placeToks.join(' ').trim();
+    const location = [time, place].filter(Boolean).join(' · ');
+    return { ok: true, item: { date, title, location, memo: '' } };
+  }
+  function computeShiftBulkPreview(b) {
+    const items = [], errors = [];
+    if (b.mode === 'text') {
+      const lines = String(b.text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (!lines.length) errors.push('입력한 줄이 없어요 (한 줄에 하나씩 붙여넣어 주세요)');
+      lines.forEach((line, i) => {
+        const r = parseShiftLine(line, S.calYm);
+        if (r.ok) items.push(r.item);
+        else errors.push(`${i + 1}번째 줄: ${r.error} — “${String(line).slice(0, 40)}”`);
+      });
+    } else {
+      const start = String(b.start || '').trim();
+      let pat = String(b.pattern || '').split(/[,\s\/]+/).map(s => s.trim()).filter(Boolean);
+      if (pat.length === 1 && pat[0].length > 2 && /^[주야비휴연]+$/.test(pat[0])) pat = pat[0].split('');
+      if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start)) errors.push('시작일을 선택해 주세요');
+      if (!pat.length) errors.push('패턴을 입력해 주세요 (예: 주,주,야,야,비,휴)');
+      let count = parseInt(b.days, 10) || 0;
+      if (b.end) count = diffDaysDs(b.end, start) + 1;
+      if (start && pat.length) {
+        if (count < 1) errors.push('종료일이 시작일보다 빨라요 (또는 일수를 1 이상 입력해 주세요)');
+        else if (count > 180) errors.push('한 번에 최대 180일까지 입력할 수 있어요');
+        else for (let i = 0; i < count; i++) items.push({ date: addDaysDs(start, i), title: pat[i % pat.length], location: '', memo: '' });
+      }
+    }
+    const target = (b.target === '교영' || b.target === '승민') ? b.target : currentAuthor();
+    const existing = new Map();
+    for (const sh of S.data.shifts) {
+      if (sh.start_date && String(sh.author_label || '').trim() === target) existing.set(sh.start_date, sh);
+    }
+    const byDate = new Map();
+    items.forEach(it => byDate.set(it.date, it)); // 같은 날짜가 여러 번이면 마지막 줄 우선
+    const out = []; let skipped = 0, replaced = 0;
+    for (const it of [...byDate.values()].sort((a, c) => a.date.localeCompare(c.date))) {
+      const ex = existing.get(it.date);
+      if (ex && !b.overwrite) { skipped++; continue; }
+      out.push(Object.assign({}, it, { existingId: ex ? ex.id : null }));
+      if (ex) replaced++;
+    }
+    return { items: out, skipped, replaced, errors };
+  }
+  function shiftBulkPreviewHTML(b) {
+    if (!b.preview) return `<div class="d-hint" id="sh-preview-hint">입력한 뒤 <b>미리보기</b>를 누르면 저장될 근무가 여기에 표시돼요.</div>`;
+    const pv = b.preview;
+    const errs = (pv.errors && pv.errors.length)
+      ? `<div class="d-shift-errs" id="sh-preview-errors">${pv.errors.slice(0, 5).map(e => `<div>⚠️ ${esc(e)}</div>`).join('')}${pv.errors.length > 5 ? `<div>… 외 ${pv.errors.length - 5}건</div>` : ''}</div>` : '';
+    if (!pv.items.length) return `${errs}<div class="d-hint" id="sh-preview-hint">저장할 근무가 없어요.</div>`;
+    const sum = `<div class="d-shift-pvsum" id="sh-preview-sum">총 <b>${pv.items.length}</b>건${pv.replaced ? ` · 덮어쓰기 <b>${pv.replaced}</b>건` : ''}${pv.skipped ? ` · 건너뜀 ${pv.skipped}건` : ''}</div>`;
+    const rows = pv.items.slice(0, 40).map(it => {
+      const c = shiftColor(it.title);
+      const inf = splitShiftLocation(it.location);
+      return `<div class="d-shift-pvrow"><span class="d-shift-pvdate">${esc(shortDate(it.date))}</span><span class="d-shiftbadge" style="background:${c.bg};color:${c.fg};border-color:${c.bd}">${esc(it.title)}</span><span class="d-shift-pvloc">${esc([inf.time, inf.place].filter(Boolean).join(' · ') || '—')}</span>${it.existingId ? '<span class="d-shift-pvow">덮어쓰기</span>' : ''}</div>`;
+    }).join('');
+    return `${sum}<div class="d-shift-pvlist" id="sh-preview-list">${rows}</div>${errs}`;
+  }
+  function refreshShiftBulkPreviewUI() {
+    const b = S.shiftBulk; if (!b) return;
+    const box = $('#sh-bulk-preview'); if (box) box.innerHTML = shiftBulkPreviewHTML(b);
+    const btn = $('#sh-save-btn');
+    if (btn) {
+      const n = b.preview && b.preview.items ? b.preview.items.length : 0;
+      btn.disabled = !n || b.busy;
+      btn.textContent = b.busy ? '저장 중…' : (n ? `근무표 ${n}건 저장` : '저장');
+    }
+  }
+  async function saveShiftBulk() {
+    const b = S.shiftBulk; if (!b || b.busy) return;
+    if (!b.preview || !b.preview.items.length) { toast('먼저 미리보기를 눌러 주세요', true); return; }
+    const target = (b.target === '교영' || b.target === '승민') ? b.target : currentAuthor();
+    const items = b.preview.items.slice();
+    b.busy = true; refreshShiftBulkPreviewUI();
+    let done = 0, failed = 0;
+    try {
+      for (const it of items) {
+        const payload = {
+          title: it.title, start_date: it.date, end_date: null,
+          location: it.location || null, tag: SHIFT_TAG, author_label: target,
+          memo: (it.memo || '').trim() || null, sido: null, sigungu: null,
+        };
+        if (it.existingId) payload.id = it.existingId;
+        try {
+          const r = await saveDateMemory(payload, { author: target });
+          if (r && r.ok) done++; else failed++;
+        } catch (e) {
+          if (e instanceof AuthError) throw e;
+          failed++;
+        }
+        const btn = $('#sh-save-btn'); if (btn) btn.textContent = `저장 중… ${done + failed}/${items.length}`;
+      }
+      b.busy = false;
+      if (done) {
+        const firstDs = items[0].date;
+        S.calYm = firstDs.slice(0, 7); S.calSel = firstDs;
+        S.modal = null; S.shiftBulk = null; histLastKey = '';
+        await loadData();
+        keepScrollRender();
+        toast(failed ? `근무표 ${done}건을 저장했어요 (${failed}건 실패)` : `근무표 ${done}건을 저장했어요`);
+      } else {
+        b.busy = false; refreshShiftBulkPreviewUI();
+        toast('근무표를 저장하지 못했어요', true);
+      }
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      b.busy = false;
+      try { await loadData(); } catch (e2) { }
+      if (S.shiftBulk === b) refreshShiftBulkPreviewUI();
+      toast(e && e.message ? e.message : '근무표를 저장하지 못했어요', true);
+    }
+  }
+
+  /* ── 🗓️ 근무 한 건 수정/삭제 모달 ── */
+  function openShiftEdit(id) {
+    const sh = id ? S.data.shifts.find(x => x.id === id) : null;
+    if (id && !sh) return;
+    S.shiftDraft = {
+      id: sh ? sh.id : null,
+      start_date: sh ? (sh.start_date || todayKST()) : (S.calSel || todayKST()),
+      title: sh ? (sh.title || '') : '',
+      location: sh ? (sh.location || '') : '',
+      memo: sh ? (sh.memo || '') : '',
+      author_label: (sh && sh.author_label) || currentAuthor(),
+      busy: false,
+    };
+    S.modal = { type: 'shift-edit' };
+    pushHist('modal:shift');
+    renderModal();
+  }
+  function shiftEditModalHTML() {
+    const d = S.shiftDraft; if (!d) return '';
+    const isNew = !d.id;
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="shift-edit-modal" role="dialog" aria-label="${isNew ? '근무 추가' : '근무 수정'}">
+      <div class="modal-head"><h3 class="modal-title">${isNew ? '🗓️ 근무 추가' : '🗓️ 근무 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
+      <div class="modal-body">
+        <div class="field-row">
+          <div class="field"><label for="sh-date">날짜</label><input class="input" id="sh-date" type="date" data-she="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
+          <div class="field"><label for="sh-code">근무 코드</label><input class="input" id="sh-code" data-she="title" maxlength="30" placeholder="예: 주4 · 야2 · 비번" value="${esc(d.title || '')}" ${d.busy ? 'disabled' : ''}></div>
+        </div>
+        <div class="d-shift-presets" role="group" aria-label="근무 코드 프리셋">
+          ${SHIFT_PRESETS.map(p => { const c = shiftColor(p); return `<button type="button" class="d-shiftchip" style="background:${c.bg};color:${c.fg};border-color:${c.bd}" data-act="shift-edit-code" data-val="${esc(p)}" ${d.busy ? 'disabled' : ''}>${esc(p)}</button>`; }).join('')}
+        </div>
+        <div class="field" style="margin-top:10px"><label for="sh-loc">시간 · 근무지 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><input class="input" id="sh-loc" data-she="location" maxlength="120" placeholder="예: 06:30~19:30 · T2 1출" value="${esc(d.location || '')}" ${d.busy ? 'disabled' : ''}></div>
+        <div class="field"><label for="sh-memo">메모 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><input class="input" id="sh-memo" data-she="memo" maxlength="200" placeholder="세부 메모" value="${esc(d.memo || '')}" ${d.busy ? 'disabled' : ''}></div>
+        <div class="field"><label>대상자</label>
+          <div class="d-usertoggle" role="group" aria-label="근무 대상자">
+            <button type="button" class="d-usertoggle-btn${d.author_label === '승민' ? ' on' : ''}" data-act="shift-edit-target" data-val="승민" id="she-target-seungmin" aria-pressed="${d.author_label === '승민'}" ${d.busy ? 'disabled' : ''}><span class="ico" aria-hidden="true">💙</span><b>승민</b></button>
+            <button type="button" class="d-usertoggle-btn${d.author_label === '교영' ? ' on' : ''}" data-act="shift-edit-target" data-val="교영" id="she-target-gyoyeong" aria-pressed="${d.author_label === '교영'}" ${d.busy ? 'disabled' : ''}><span class="ico" aria-hidden="true">💗</span><b>교영</b></button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          ${!isNew ? `<button class="btn btn-danger" data-act="shift-delete" data-id="${esc(d.id)}" id="sh-del-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
+          <button class="btn" data-act="modal-close" ${d.busy ? 'disabled' : ''}>취소</button>
+          <button class="btn btn-primary" data-act="shift-save" id="sh-save-one-btn" ${d.busy ? 'disabled' : ''}>${d.busy ? '저장 중…' : isNew ? '추가' : '저장'}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+  async function saveShiftDraft() {
+    const d = S.shiftDraft; if (!d || d.busy) return;
+    const title = String(d.title || '').trim();
+    if (!title) { toast('근무 코드를 입력해 주세요', true); const el = $('#sh-code'); if (el) el.focus(); return; }
+    if (!d.start_date) { toast('날짜를 선택해 주세요', true); return; }
+    const target = (d.author_label === '교영' || d.author_label === '승민') ? d.author_label : currentAuthor();
+    const conflict = S.data.shifts.find(s => s.id !== d.id && s.start_date === d.start_date && String(s.author_label || '').trim() === target);
+    if (conflict) { if (!confirm('같은 날짜·같은 사람의 근무가 이미 있어요. 이 내용으로 덮어쓸까요?')) return; }
+    const wasEdit = !!d.id;
+    d.busy = true; renderModal();
+    try {
+      if (conflict) {
+        const rr = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: conflict.id });
+        if (!rr || (!rr.ok && rr.error !== 'not_found')) throw new Error('기존 근무를 정리하지 못했어요');
+      }
+      const payload = {
+        title, start_date: d.start_date, end_date: null,
+        location: String(d.location || '').trim() || null, tag: SHIFT_TAG, author_label: target,
+        memo: String(d.memo || '').trim() || null, sido: null, sigungu: null,
+      };
+      if (d.id) payload.id = d.id;
+      const r = await saveDateMemory(payload, { author: target });
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '근무를 저장하지 못했어요');
+      d.busy = false; S.modal = null; S.shiftDraft = null; histLastKey = '';
+      S.calYm = d.start_date.slice(0, 7); S.calSel = d.start_date;
+      await loadData();
+      keepScrollRender();
+      toast(wasEdit ? '근무를 수정했어요' : '근무를 추가했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      d.busy = false;
+      try { await loadData(); } catch (e2) { }
+      if (S.shiftDraft === d) render();
+      toast(e && e.message ? e.message : '근무를 저장하지 못했어요', true);
+    }
+  }
+  async function deleteShift(id) {
+    if (!id) return;
+    const sh = S.data.shifts.find(x => x.id === id);
+    if (!sh) return;
+    if (!confirm(`근무(${sh.title || '근무'} · ${sh.start_date || ''})를 삭제할까요?`)) return;
+    try {
+      const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+      if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('근무를 삭제하지 못했어요');
+      if (S.modal && S.modal.type === 'shift-edit') { S.modal = null; S.shiftDraft = null; histLastKey = ''; }
+      await loadData();
+      keepScrollRender();
+      toast('근무를 삭제했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '근무를 삭제하지 못했어요', true);
+    }
+  }
+
+  /* ── 📆 .ics 폰 기본 캘린더 내보내기 (100% 브라우저 로컬 생성 · 외부 전송 0) ──
+     보고 있는 달의 약속 일정(__schedule__) + 근무표(__shift__)를 표준 RFC 5545 VEVENT 로 만든다.
+     각 이벤트에 VALARM(알림)을 넣어 폰 기본 캘린더에서 바로 알림을 받을 수 있다. */
+  function icsEscape(s) {
+    return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  }
+  function icsUtf8Len(ch) {
+    const c = ch.charCodeAt(0);
+    if (c < 0x80) return 1; if (c < 0x800) return 2; if (c >= 0xD800 && c <= 0xDBFF) return 4; return 3;
+  }
+  function icsFold(line) {
+    const s = String(line);
+    if (s.length < 60) return s; // 짧은 ASCII 줄은 그대로
+    const out = []; let cur = '', curBytes = 0, limit = 75;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      const bl = icsUtf8Len(ch) + ((ch >= '\uD800' && ch <= '\uDFFF' && i + 1 < s.length) ? icsUtf8Len(s[i + 1]) - 1 : 0);
+      if (curBytes + bl > limit) { out.push(cur); cur = ' ' + ch; curBytes = 1 + bl; limit = 75; }
+      else { cur += ch; curBytes += bl; }
+      if (ch >= '\uD800' && ch <= '\uDBFF') { i++; cur += s[i]; }
+    }
+    if (cur) out.push(cur);
+    return out.join('\r\n');
+  }
+  function icsPad2(n) { return String(n).padStart(2, '0'); }
+  function icsLocalDT(ds, hh, mm) { return ds.replace(/-/g, '') + 'T' + icsPad2(hh) + icsPad2(mm) + '00'; }
+  function icsAddHours(ds, hh, mm, addH) {
+    let total = hh * 60 + mm + addH * 60; let d = ds;
+    while (total >= 1440) { total -= 1440; d = addDaysDs(d, 1); }
+    while (total < 0) { total += 1440; d = addDaysDs(d, -1); }
+    return { ds: d, hh: Math.floor(total / 60), mm: total % 60 };
+  }
+  function icsStampUTC() { return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z'); }
+  function buildIcsForMonth(ym) {
+    const [y, mo] = ym.split('-').map(Number);
+    const monthStart = ym + '-01', monthEnd = ym + '-' + icsPad2(daysInMonth(y, mo));
+    const stamp = icsStampUTC();
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WOORI LOG//Our Log Calendar//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'X-WR-CALNAME:' + icsEscape('우리, 기록 — ' + monthLabel(ym)), 'X-WR-TIMEZONE:Asia/Seoul',
+      'BEGIN:VTIMEZONE', 'TZID:Asia/Seoul', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0900', 'TZOFFSETTO:+0900', 'TZNAME:KST', 'END:STANDARD', 'END:VTIMEZONE'];
+    let n = 0;
+    for (const sc of S.data.schedules) {
+      if (!sc.start_date) continue;
+      const endIncl = (sc.end_date && sc.end_date >= sc.start_date) ? sc.end_date : sc.start_date;
+      if (endIncl < monthStart || sc.start_date > monthEnd) continue; // 달과 겹치는 일정만
+      const p = schedParse(sc);
+      L.push('BEGIN:VEVENT', `UID:ourlog-schedule-${sc.id}@our-log`, `DTSTAMP:${stamp}`);
+      if (p.time) {
+        const [hh, mm] = p.time.split(':').map(Number);
+        const st = icsAddHours(sc.start_date, hh, mm, 0);
+        const en = icsAddHours(endIncl, hh, mm, 1);
+        L.push(`DTSTART;TZID=Asia/Seoul:${icsLocalDT(st.ds, st.hh, st.mm)}`, `DTEND;TZID=Asia/Seoul:${icsLocalDT(en.ds, en.hh, en.mm)}`);
+      } else {
+        L.push(`DTSTART;VALUE=DATE:${sc.start_date.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDaysDs(endIncl, 1).replace(/-/g, '')}`);
+      }
+      const desc = ['유형: ' + p.type, sc.author_label ? '작성자: ' + sc.author_label : '', p.time ? '시간: ' + p.time : '', sc.memo ? '장소/메모: ' + sc.memo : ''].filter(Boolean).join('\n');
+      L.push(`SUMMARY:${icsEscape(sc.title || '일정')}`, `DESCRIPTION:${icsEscape(desc)}`);
+      if (sc.memo) L.push(`LOCATION:${icsEscape(sc.memo)}`);
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(sc.title || '일정')}`, 'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT');
+      n++;
+    }
+    for (const sh of S.data.shifts) {
+      if (!sh.start_date || sh.start_date.slice(0, 7) !== ym) continue;
+      const inf = calShiftInfo(sh);
+      const target = String(sh.author_label || '').trim();
+      L.push('BEGIN:VEVENT', `UID:ourlog-shift-${sh.id}@our-log`, `DTSTAMP:${stamp}`);
+      const tm = inf.time ? inf.time.match(/^(\d{1,2}):(\d{2})(?:~(\d{1,2}):(\d{2}))?$/) : null;
+      if (tm) {
+        const shh = Number(tm[1]), smm = Number(tm[2]);
+        let ehh = tm[3] != null ? Number(tm[3]) : shh + 1;
+        let emm = tm[4] != null ? Number(tm[4]) : smm;
+        let endDs = sh.start_date;
+        if (tm[3] == null) { if (ehh >= 24) { ehh -= 24; endDs = addDaysDs(endDs, 1); } }
+        else if (ehh * 60 + emm <= shh * 60 + smm) endDs = addDaysDs(endDs, 1); // 야간(익일 종료)
+        L.push(`DTSTART;TZID=Asia/Seoul:${icsLocalDT(sh.start_date, shh, smm)}`, `DTEND;TZID=Asia/Seoul:${icsLocalDT(endDs, ehh, emm)}`);
+      } else {
+        L.push(`DTSTART;VALUE=DATE:${sh.start_date.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDaysDs(sh.start_date, 1).replace(/-/g, '')}`);
+      }
+      const sum = target ? `근무(${target}) ${sh.title || '근무'}` : `근무 ${sh.title || '근무'}`;
+      const desc = [target ? '근무 대상: ' + target : '', inf.time ? '시간: ' + inf.time : '', inf.place ? '근무지: ' + inf.place : '', sh.memo || ''].filter(Boolean).join('\n');
+      L.push(`SUMMARY:${icsEscape(sum)}`, `DESCRIPTION:${icsEscape(desc)}`);
+      if (inf.place) L.push(`LOCATION:${icsEscape(inf.place)}`);
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(sum)}`, 'TRIGGER:-PT60M', 'END:VALARM', 'END:VEVENT');
+      n++;
+    }
+    L.push('END:VCALENDAR');
+    return { ics: L.map(icsFold).join('\r\n') + '\r\n', count: n };
+  }
+  function exportCalendarIcs() {
+    const ym = S.calYm || todayKST().slice(0, 7);
+    const res = buildIcsForMonth(ym);
+    if (!res.count) { toast('이 달에 내보낼 약속 일정이나 근무가 없어요', true); return; }
+    const blob = new Blob([res.ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `우리기록-캘린더-${ym}.ics`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { } }, 1500);
+    toast(`${res.count}건을 .ics 파일로 내보냈어요 · 폰 기본 캘린더에서 열어 추가하세요`);
+  }
+
   /* ═══════════════ ⚙️ 설정 ═══════════════ */
   function settingsHTML() {
     const me = currentAuthor();
@@ -1546,7 +2440,9 @@
     const isMap = S.memView === 'map';
     if (S.memView === 'settings') return settingsHTML();
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
+    if (S.memView === 'calendar') return calendarViewHTML();
     const banners = isMap ? '' : homeBannersHTML();
+    const shiftBanner = isMap ? '' : shiftBannerHTML();
 
     let body;
     if (!memories.length && !isMap) {
@@ -1580,7 +2476,7 @@
     const exifInput = `<input type="file" id="mem-photo-exif-input" class="d-exif-input" multiple data-change="photo-exif" tabindex="-1" aria-hidden="true">`;
     // 📸 바로 찍어 기록하기 버튼이 여는 숨은 카메라 input — 촬영 후 파일이 오면 그 자리에서 GPS를 함께 요청한다
     const cameraInput = `<input type="file" id="mem-photo-camera-input" class="d-exif-input" accept="image/*" capture="environment" data-change="photo-camera" tabindex="-1" aria-hidden="true">`;
-    return `${heroHTML()}${banners}${exifInput}${cameraInput}${body}`;
+    return `${heroHTML()}${shiftBanner}${banners}${exifInput}${cameraInput}${body}`;
   }
 
   /* ═══════════════ modals ═══════════════ */
@@ -1597,8 +2493,14 @@
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
     if (S.modal && S.modal.type === 'mem-edit' && S.draft && S.draft.busy) return;
     if (S.modal && S.modal.type === 'dday-edit' && S.ddayDraft && S.ddayDraft.busy) return;
+    if (S.modal && S.modal.type === 'sched-edit' && S.schedDraft && S.schedDraft.busy) return;
+    if (S.modal && S.modal.type === 'shift-edit' && S.shiftDraft && S.shiftDraft.busy) return;
+    if (S.modal && S.modal.type === 'shift-bulk' && S.shiftBulk && S.shiftBulk.busy) return;
     closeDraftCleanup();
     S.ddayDraft = null;
+    S.schedDraft = null;
+    S.shiftDraft = null;
+    S.shiftBulk = null;
     S.modal = null;
     histLastKey = '';
     renderModal();
@@ -1645,6 +2547,12 @@
         html = memEditModalHTML();
       } else if (S.modal.type === 'dday-edit') {
         html = ddayEditModalHTML();
+      } else if (S.modal.type === 'sched-edit') {
+        html = schedEditModalHTML();
+      } else if (S.modal.type === 'shift-edit') {
+        html = shiftEditModalHTML();
+      } else if (S.modal.type === 'shift-bulk') {
+        html = shiftBulkModalHTML();
       } else if (S.modal.type === 'notif') {
         html = notifModalHTML();
       } else if (S.modal.type === 'user-select') {
@@ -1963,7 +2871,7 @@
     const o = opts || {};
     const d = {
       id: mem ? mem.id : null,
-      title: mem ? mem.title : '',
+      title: mem ? mem.title : (o.title || ''),
       start_date: mem ? (mem.start_date || todayKST()) : (o.start_date || todayKST()),
       end_date: mem ? (mem.end_date || '') : (o.end_date || ''),
       sido: mem ? (mem.sido || '') : (o.sido || ''),
@@ -2949,7 +3857,7 @@
 
   /* ═══════════════ events ═══════════════ */
   let acting = false;
-  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete']);
+  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save']);
 
   async function handleAct(act, el) {
     if (acting && GUARDED.has(act)) return;
@@ -2961,10 +3869,11 @@
         localStorage.removeItem(DATE_TOKEN_KEY);
         localStorage.removeItem(USER_CACHE_KEY);
         clearPhotoCache(); closeDraftCleanup();
-        S.token = null; S.modal = null; S.ddayDraft = null; S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
+        S.token = null; S.modal = null; S.ddayDraft = null; S.schedDraft = null; S.shiftDraft = null; S.shiftBulk = null; S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
+        S.calYm = null; S.calSel = null;
         S.userKey = null; S.userName = null; S.users = null;
-        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [] };
+        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [] };
         exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
         break;
@@ -3017,15 +3926,94 @@
         break;
       }
       case 'mem-view': {
-        const v = (el.dataset.val === 'map' || el.dataset.val === 'dday' || el.dataset.val === 'settings') ? el.dataset.val : 'timeline';
+        const v = (el.dataset.val === 'map' || el.dataset.val === 'dday' || el.dataset.val === 'settings' || el.dataset.val === 'calendar') ? el.dataset.val : 'timeline';
         if (S.memView === v) break;
         S.memView = v;
         if (v === 'map') ensureMapSelection();
+        if (v === 'calendar') { const today = todayKST(); if (!S.calYm) S.calYm = today.slice(0, 7); if (!S.calSel) S.calSel = today; }
         pushHist('view:' + v);
         render();
         if (v === 'map') scrollToMap(); else window.scrollTo(0, 0);
         break;
       }
+      case 'cal-prev': shiftCalMonth(-1); break;
+      case 'cal-next': shiftCalMonth(1); break;
+      case 'cal-today': { const today = todayKST(); S.calYm = today.slice(0, 7); S.calSel = today; keepScrollRender(); break; }
+      case 'cal-day': {
+        const ds = el.dataset.date;
+        if (!ds || !/^\d{4}-\d{2}-\d{2}$/.test(ds)) break;
+        S.calSel = ds; S.calYm = ds.slice(0, 7); keepScrollRender();
+        break;
+      }
+      case 'cal-ics': { exportCalendarIcs(); break; }
+      case 'cal-dday-open': { openCalDday(el.dataset.id); break; }
+      case 'sched-add': openSchedEdit(null, { start_date: S.calSel || todayKST() }); break;
+      case 'sched-add-day': openSchedEdit(null, { start_date: S.calSel || todayKST() }); break;
+      case 'sched-open': openSchedEdit(el.dataset.id); break;
+      case 'sched-type': {
+        if (!S.schedDraft) break;
+        const v = el.dataset.val;
+        if (!SCHED_TYPE_SET.has(v)) break;
+        S.schedDraft.type = v; renderModalKeepScroll();
+        break;
+      }
+      case 'sched-save': acting = true; try { await saveSchedDraft(); } finally { acting = false; } break;
+      case 'sched-delete': acting = true; try { await deleteSched(el.dataset.id); } finally { acting = false; } break;
+      case 'sched-to-memory': schedToMemory(el.dataset.id); break;
+      case 'shift-bulk-open': openShiftBulk(); break;
+      case 'shift-mode': {
+        if (!S.shiftBulk) break;
+        const v = el.dataset.val === 'pattern' ? 'pattern' : 'text';
+        S.shiftBulk.mode = v; S.shiftBulk.preview = null; renderModalKeepScroll();
+        break;
+      }
+      case 'shift-target': {
+        if (!S.shiftBulk) break;
+        const v = el.dataset.val === '교영' ? '교영' : '승민';
+        S.shiftBulk.target = v; S.shiftBulk.preview = null; renderModalKeepScroll();
+        break;
+      }
+      case 'shift-pattern-preset': {
+        if (!S.shiftBulk) break;
+        S.shiftBulk.pattern = el.dataset.val || '';
+        S.shiftBulk.mode = 'pattern';
+        S.shiftBulk.preview = null; renderModalKeepScroll();
+        break;
+      }
+      case 'shift-preset-insert': {
+        if (!S.shiftBulk) break;
+        const val = el.dataset.val || '';
+        if (S.shiftBulk.mode === 'pattern') {
+          const cur = String(S.shiftBulk.pattern || '').trim();
+          S.shiftBulk.pattern = cur ? (cur.replace(/[,\s]+$/, '') + ',' + val) : val;
+        } else {
+          const cur = String(S.shiftBulk.text || '');
+          S.shiftBulk.text = cur ? (cur.replace(/\s+$/, '') + ' ' + val) : val;
+        }
+        S.shiftBulk.preview = null; renderModalKeepScroll();
+        break;
+      }
+      case 'shift-preview': {
+        const b = S.shiftBulk; if (!b) break;
+        b.preview = computeShiftBulkPreview(b);
+        refreshShiftBulkPreviewUI();
+        break;
+      }
+      case 'shift-bulk-save': acting = true; try { await saveShiftBulk(); } finally { acting = false; } break;
+      case 'shift-edit': openShiftEdit(el.dataset.id); break;
+      case 'shift-edit-target': {
+        if (!S.shiftDraft) break;
+        const v = el.dataset.val === '교영' ? '교영' : '승민';
+        S.shiftDraft.author_label = v; renderModalKeepScroll();
+        break;
+      }
+      case 'shift-edit-code': {
+        if (!S.shiftDraft) break;
+        S.shiftDraft.title = el.dataset.val || ''; renderModalKeepScroll();
+        break;
+      }
+      case 'shift-save': acting = true; try { await saveShiftDraft(); } finally { acting = false; } break;
+      case 'shift-delete': acting = true; try { await deleteShift(el.dataset.id); } finally { acting = false; } break;
       case 'save-nickname': {
         const input = $('#set-nickname-input');
         const raw = input ? input.value.trim() : '';
@@ -3219,6 +4207,19 @@
   });
 
   document.addEventListener('change', async ev => {
+    const tgt = ev.target;
+    if (tgt && tgt.matches) {
+      if (tgt.matches('[data-sc]')) { if (S.schedDraft) S.schedDraft[tgt.dataset.sc] = tgt.value; return; }
+      if (tgt.matches('[data-she]')) { if (S.shiftDraft) S.shiftDraft[tgt.dataset.she] = tgt.value; return; }
+      if (tgt.matches('[data-shb]')) {
+        if (S.shiftBulk) {
+          const k = tgt.dataset.shb;
+          S.shiftBulk[k] = (tgt.type === 'checkbox') ? tgt.checked : tgt.value;
+          S.shiftBulk.preview = null; refreshShiftBulkPreviewUI();
+        }
+        return;
+      }
+    }
     const el = ev.target.closest('[data-change]');
     if (!el) return;
     const k = el.dataset.change;
@@ -3284,6 +4285,19 @@
     const ddEl = ev.target.closest('[data-dd]');
     if (ddEl) {
       if (S.ddayDraft) S.ddayDraft[ddEl.dataset.dd] = ddEl.value;
+      return;
+    }
+    const scEl = ev.target.closest('[data-sc]');
+    if (scEl) { if (S.schedDraft) S.schedDraft[scEl.dataset.sc] = scEl.value; return; }
+    const sheEl = ev.target.closest('[data-she]');
+    if (sheEl) { if (S.shiftDraft) S.shiftDraft[sheEl.dataset.she] = sheEl.value; return; }
+    const shbEl = ev.target.closest('[data-shb]');
+    if (shbEl) {
+      if (S.shiftBulk) {
+        const k = shbEl.dataset.shb;
+        S.shiftBulk[k] = (shbEl.type === 'checkbox') ? shbEl.checked : shbEl.value;
+        S.shiftBulk.preview = null; refreshShiftBulkPreviewUI();
+      }
       return;
     }
     const el = ev.target.closest('[data-input]');
