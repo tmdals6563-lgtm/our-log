@@ -1126,6 +1126,7 @@
           <div style="margin-top:4px;font-size:12.5px">여행·데이트를 사진과 함께 남겨 보세요</div>
           <div class="d-empty-btns">
             <button class="btn btn-primary" data-act="mem-add" id="btn-mem-add-empty">+ 첫 기록 추가</button>
+            <button class="btn" data-act="mem-camera-add" id="btn-mem-camera-add-empty">📸 바로 찍어 기록하기</button>
             <button class="btn" data-act="mem-photo-add" id="btn-mem-photo-add-empty">📷 사진으로 등록하기</button>
             <button class="btn" data-act="mem-view" data-val="map" id="btn-mem-map-empty">🗺️ 전국 지도에서 기록하기</button>
           </div>
@@ -1148,6 +1149,7 @@
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
         <div class="d-head-actions">
+          <button class="btn btn-sm d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
           <button class="btn btn-sm" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
           <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
         </div>
@@ -1159,7 +1161,9 @@
     // accept="image/*" 는 안드로이드 Chrome에서 시스템 Photo Picker를 강제 호출해 EXIF GPS를 지우고 넘기므로
     // accept 를 두지 않아 「내 파일/찾아보기」 원본 파일 선택기를 연다. 이미지 여부는 JS(isImageFile)에서 검증.
     const exifInput = `<input type="file" id="mem-photo-exif-input" class="d-exif-input" multiple data-change="photo-exif" tabindex="-1" aria-hidden="true">`;
-    return `${heroHTML()}${exifInput}${body}`;
+    // 📸 바로 찍어 기록하기 버튼이 여는 숨은 카메라 input — 촬영 후 파일이 오면 그 자리에서 GPS를 함께 요청한다
+    const cameraInput = `<input type="file" id="mem-photo-camera-input" class="d-exif-input" accept="image/*" capture="environment" data-change="photo-camera" tabindex="-1" aria-hidden="true">`;
+    return `${heroHTML()}${exifInput}${cameraInput}${body}`;
   }
 
   /* ═══════════════ modals ═══════════════ */
@@ -1213,6 +1217,12 @@
     root.innerHTML = html;
     document.body.style.overflow = html ? 'hidden' : '';
     if (html && !exitConfirmOpen) hydratePhotos(root);
+  }
+
+  function renderModalKeepScroll() {
+    const bg = document.querySelector('.modal-backdrop'); const st = bg ? bg.scrollTop : 0;
+    renderModal();
+    const bg2 = document.querySelector('.modal-backdrop'); if (bg2) bg2.scrollTop = st;
   }
 
   function memViewModalHTML(m) {
@@ -1274,12 +1284,13 @@
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-edit-modal" role="dialog" aria-label="${isNew ? '새 기록' : '기록 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '새 기록' : '기록 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
-        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span>${photoNotice.kind === 'nogps' ? `<button type="button" class="d-exif-repick" data-act="photo-exif-repick" id="photo-exif-repick-btn" ${d.busy ? 'disabled' : ''}>📂 원본 파일로 다시 고르기</button>` : ''}<small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small>${photoNotice.kind === 'nogps' && photoNotice.diag ? `<small class="d-exif-diag" id="photo-exif-diag">${esc(photoNotice.diag)}</small>` : ''}</div>` : ''}
+        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span>${(photoNotice.kind === 'nogps' && photoNotice.repick !== false) ? `<button type="button" class="d-exif-repick" data-act="photo-exif-repick" id="photo-exif-repick-btn" ${d.busy ? 'disabled' : ''}>📂 원본 파일로 다시 고르기</button>` : ''}<small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small>${photoNotice.kind === 'nogps' && photoNotice.diag ? `<small class="d-exif-diag" id="photo-exif-diag">${esc(photoNotice.diag)}</small>` : ''}</div>` : ''}
         <div class="field"><label for="mem-title">제목</label><input class="input" id="mem-title" data-input="title" maxlength="200" placeholder="예: 강화도 1박 2일" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
         <div class="field-row">
           <div class="field"><label for="mem-start">시작일</label><input class="input" id="mem-start" type="date" data-input="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
           <div class="field"><label for="mem-end">종료일 (여러 날이면)</label><input class="input" id="mem-end" type="date" data-input="end_date" value="${esc(d.end_date || '')}" ${d.busy ? 'disabled' : ''}></div>
         </div>
+        ${d.geoNotice ? `<div class="d-exif-notice ${esc(d.geoNotice.kind || 'gps')}" id="geo-locate-notice" role="status"><span>${esc(d.geoNotice.text)}</span></div>` : ''}
         <div class="field-row">
           <div class="field"><label for="mem-sido">시·도</label>
             <select class="select" id="mem-sido" data-change="draft-sido" ${d.busy ? 'disabled' : ''}>
@@ -1297,6 +1308,9 @@
                   ${sigunguNamesOf(d.sido).map(gn => `<option value="${esc(gn)}" ${d.sigungu === gn ? 'selected' : ''}>${esc(gn)}</option>`).join('')}
                 </select>`}
           </div>
+        </div>
+        <div class="d-geo-row">
+          <button type="button" class="btn btn-sm d-geo-btn" data-act="locate-now" id="btn-locate-now" ${(d.busy || d.locating) ? 'disabled' : ''}>${d.locating ? '📍 위치 찾는 중…' : '📍 지금 위치로 채우기'}</button>
         </div>
         <div class="field">
           <label for="mem-location">세부 장소명</label>
@@ -1493,6 +1507,8 @@
       newPhotos: [],
       busy: false, compressing: false, progress: '',
       photoNotice: mem ? null : (o.photoNotice || null),
+      geoNotice: mem ? null : (o.geoNotice || null),
+      locating: false,
     };
     S.draft = d;
     S.modal = { type: 'mem-edit' };
@@ -1599,7 +1615,7 @@
     const bytes = (file && file.size) || 0;
     let fmt = '기타';
     try {
-      if (!file || !file.size) return { date: '', lat: null, lng: null, diag: { format: '기타', bytes: 0, hasExif: false, hasGpsTag: false, tiffBad: false } };
+      if (!file || !file.size) return { date: '', lat: null, lng: null, diag: { format: '기타', bytes: 0, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } };
       let head = new Uint8Array(await file.slice(0, Math.min(file.size, 384 * 1024)).arrayBuffer());
       fmt = sniffImageFormat(head, file);
       if (fmt === 'JPEG') {
@@ -1609,25 +1625,30 @@
           scan = new Uint8Array(await file.slice(0, Math.min(file.size, 16 * 1024 * 1024)).arrayBuffer());
           r = parseExifFromJpeg(scan);
         }
-        return { date: r.date || '', lat: r.lat, lng: r.lng, diag: { format: 'JPEG', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, tiffBad: !!r.tiffBad } };
+        return { date: r.date || '', lat: r.lat, lng: r.lng, diag: { format: 'JPEG', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, gpsZero: !!r.gpsZero, tiffBad: !!r.tiffBad } };
       }
       if (fmt === 'HEIC') {
         const full = new Uint8Array(await file.arrayBuffer());
         const r = parseExifFromHeic(full);
-        return { date: r.date || '', lat: r.lat, lng: r.lng, diag: { format: 'HEIC', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, tiffBad: !!r.tiffBad } };
+        return { date: r.date || '', lat: r.lat, lng: r.lng, diag: { format: 'HEIC', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, gpsZero: !!r.gpsZero, tiffBad: !!r.tiffBad } };
       }
       // PNG · WEBP · 기타 — EXIF 미지원 → 우아하게 폴백(위치·날짜 없음, 진단에 포맷·크기만 표시)
-      return { date: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, tiffBad: false } };
+      return { date: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } };
     } catch (e) {
-      return { date: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, tiffBad: false } };
+      return { date: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } };
     }
   }
 
   /* JPEG(SOI 0xFFD8) — SOS(0xDA) 전까지 모든 마커를 경계 검사하며 건너뛰고, Exif\0\0 가 있는 APP1 을 끝까지 모두 시도한다.
      (다중 APP1 · XMP · ICC · MPF · Motion Photo · 삼성 메타 대응. 오류 시 throw 하지 않고 안전 반환) */
   function parseExifFromJpeg(buf) {
-    const out = { date: null, lat: null, lng: null, hasExif: false, hasGpsTag: false, tiffBad: false, parseFailed: false, truncated: false, diag: null };
-    const done = () => { out.diag = { format: 'JPEG', hasExif: out.hasExif, hasGpsTag: out.hasGpsTag, tiffBad: out.tiffBad, parseFailed: out.parseFailed }; return out; };
+    const out = { date: null, lat: null, lng: null, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false, parseFailed: false, truncated: false, diag: null };
+    const done = () => {
+      if (out.lat != null) out.gpsZero = false;
+      out.parseFailed = !!(out.hasGpsTag && out.lat == null && !out.gpsZero);
+      out.diag = { format: 'JPEG', hasExif: out.hasExif, hasGpsTag: out.hasGpsTag, gpsZero: out.gpsZero, tiffBad: out.tiffBad, parseFailed: out.parseFailed };
+      return out;
+    };
     try {
       if (!buf || buf.length < 4 || buf[0] !== 0xFF || buf[1] !== 0xD8) return done();
       let off = 2, tiffOk = false;
@@ -1659,6 +1680,7 @@
           if (r) {
             tiffOk = true;
             if (r.hasGpsTag) out.hasGpsTag = true;
+            if (r.gpsZero) out.gpsZero = true;
             if (!out.date && r.date) out.date = r.date;
             if (out.lat == null && r.lat != null && r.lng != null) { out.lat = r.lat; out.lng = r.lng; }
             if (out.date && out.lat != null) break;
@@ -1667,7 +1689,6 @@
         off = dataEnd;
       }
       if (out.hasExif && !tiffOk) out.tiffBad = true;
-      if (out.hasGpsTag && out.lat == null) out.parseFailed = true;
       return done();
     } catch (e) { return done(); }
   }
@@ -1677,8 +1698,13 @@
      · iloc v0/1/2 · offset_size·length_size·base_offset_size·index_size(0/4/8) · construction_method 0(파일 오프셋)/1(idat)
      · 실패 시 throw 하지 않고 안전하게 {date: null, lat: null, lng: null, diag} 반환 */
   function parseExifFromHeic(buf) {
-    const out = { date: null, lat: null, lng: null, hasExif: false, hasGpsTag: false, tiffBad: false, parseFailed: false, diag: null };
-    const done = () => { out.diag = { format: 'HEIC', hasExif: out.hasExif, hasGpsTag: out.hasGpsTag, tiffBad: out.tiffBad, parseFailed: out.parseFailed }; return out; };
+    const out = { date: null, lat: null, lng: null, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false, parseFailed: false, diag: null };
+    const done = () => {
+      if (out.lat != null) out.gpsZero = false;
+      out.parseFailed = !!(out.hasGpsTag && out.lat == null && !out.gpsZero);
+      out.diag = { format: 'HEIC', hasExif: out.hasExif, hasGpsTag: out.hasGpsTag, gpsZero: out.gpsZero, tiffBad: out.tiffBad, parseFailed: out.parseFailed };
+      return out;
+    };
     try {
       if (!buf || buf.length < 16) return done();
       const len = buf.length;
@@ -1824,12 +1850,12 @@
         if (!r) continue;
         tiffOk = true;
         if (r.hasGpsTag) out.hasGpsTag = true;
+        if (r.gpsZero) out.gpsZero = true;
         if (!out.date && r.date) out.date = r.date;
         if (out.lat == null && r.lat != null && r.lng != null) { out.lat = r.lat; out.lng = r.lng; }
         if (out.date && out.lat != null) break;
       }
       if (!tiffOk) out.tiffBad = true;
-      if (out.hasGpsTag && out.lat == null) out.parseFailed = true;
       return done();
     } catch (e) { return done(); }
   }
@@ -1879,6 +1905,7 @@
       for (let i = 0; i < ent.count; i++) { const c = buf[p + i]; if (!c) break; s += String.fromCharCode(c); }
       return s.trim();
     }
+    let zeroDen = false, allNumZero = true; // GPS 좌표 원값 추적 — 분모 0 등장 여부 · 모든 분자(값)가 0 인지 (0,0 마스킹 vs 깨진 값 구분)
     function nums(ent) { // RATIONAL · SRATIONAL · LONG · SHORT · BYTE 배열
       if (!ent) return null;
       const ts = TS[ent.type] || 0;
@@ -1891,11 +1918,11 @@
       const out = [];
       for (let i = 0; i < ent.count; i++) {
         const o = p + i * ts;
-        if (ent.type === 5) { const num = i32(o) >>> 0, den = i32(o + 4) >>> 0; out.push(den ? num / den : 0); } // 분모 0 → 0 (NaN 방지)
-        else if (ent.type === 10) { const num = i32(o), den = i32(o + 4); out.push(den ? num / den : 0); } // SRATIONAL 분모 0 방어
-        else if (ent.type === 4) out.push(i32(o) >>> 0);
-        else if (ent.type === 3) out.push(u16(o));
-        else if (ent.type === 1) out.push(buf[o]);
+        if (ent.type === 5) { const num = i32(o) >>> 0, den = i32(o + 4) >>> 0; if (!den) zeroDen = true; if (num !== 0) allNumZero = false; out.push(den ? num / den : 0); } // 분모 0 → 0 (NaN 방지)
+        else if (ent.type === 10) { const num = i32(o), den = i32(o + 4); if (!den) zeroDen = true; if (num !== 0) allNumZero = false; out.push(den ? num / den : 0); } // SRATIONAL 분모 0 방어
+        else if (ent.type === 4) { const v = i32(o) >>> 0; if (v !== 0) allNumZero = false; out.push(v); }
+        else if (ent.type === 3) { const v = u16(o); if (v !== 0) allNumZero = false; out.push(v); }
+        else if (ent.type === 1) { const v = buf[o]; if (v !== 0) allNumZero = false; out.push(v); }
         else return null;
       }
       return out;
@@ -1941,23 +1968,30 @@
     };
     const date = ymd(str(ex[0x9003])) || ymd(str(ex[0x9004])) || ymd(str(d0[0x0132]));
     const hasGpsTag = !!(gp[2] || gp[4]);
-    let lat = null, lng = null;
-    const la = nums(gp[2]), lo = nums(gp[4]);
+    let lat = null, lng = null, gpsZero = false;
+    zeroDen = false; allNumZero = true; const la = nums(gp[2]); const laRawZero = allNumZero;
+    zeroDen = false; allNumZero = true; const lo = nums(gp[4]); const loRawZero = allNumZero;
+    const allZeroCoord = a => !!a && a.length >= 2 && a.every(v => Math.abs(Number(v) || 0) < 1e-6);
     if (la && lo && la.length >= 2 && lo.length >= 2 && (la.some(v => v) || lo.some(v => v))) {
       const dms = a => (Number(a[0]) || 0) + (Number(a[1]) || 0) / 60 + (Number(a[2]) || 0) / 3600;
       let y2 = dms(la), x2 = dms(lo);
       if (/^S/i.test(str(gp[1]))) y2 = -Math.abs(y2);
       if (/^W/i.test(str(gp[3]))) x2 = -Math.abs(x2);
       if (isFinite(y2) && isFinite(x2) && Math.abs(y2) <= 90 && Math.abs(x2) <= 180 && !(Math.abs(y2) < 1e-6 && Math.abs(x2) < 1e-6)) { lat = y2; lng = x2; }
+    } else if (hasGpsTag && laRawZero && loRawZero && allZeroCoord(la) && allZeroCoord(lo)) {
+      // 안드로이드 Chrome(권한 없는 Photo Picker 등)이 GPS 태그 구조는 남기고 좌표 숫자만 0,0으로 덮어써 가림(redacted) → 파싱 실패가 아니다
+      // 실제 기기에서는 [0/0, 0/0, 0/0] 처럼 분모까지 0 으로 오므로, 분자만 0 이면(0/1 도, 0/0 도) 0,0 마스킹으로 본다
+      gpsZero = true;
     }
-    return { date: date || null, lat, lng, hasGpsTag };
+    return { date: date || null, lat, lng, hasGpsTag, gpsZero };
   }
 
   /* accept 없는 파일 선택기에서 고른 파일이 이미지인지 JS에서 검증 (Android 「내 파일」 등은 file.type 이 빈 값일 수 있어 확장자도 허용) */
   function isImageFile(f) {
     return !!f && (/^image\//.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || ''));
   }
-  const NOGPS_NOTICE_TEXT = '사진에 위치 정보가 없어요. 안드로이드는 갤러리에서 고르면 위치를 지우니 「내 파일/찾아보기」로 원본 사진을 골라 보세요 (카톡 사진은 위치가 원래 없어요).';
+  const NOGPS_NOTICE_TEXT = '사진에서 위치를 읽지 못했어요. 안드로이드 웹은 보안상 기존 사진 좌표를 가릴 수 있어요. 「📍 지금 위치」를 누르거나 아래에서 지역을 골라 주세요.';
+  const CAMERA_NOLOC_TEXT = '📸 사진을 붙였어요. 현재 위치를 가져오지 못했어요. 위치 권한을 허용하거나 아래에서 지역을 직접 골라 주세요.';
 
   function fmtFileSize(bytes) {
     const n = Number(bytes) || 0;
@@ -1966,12 +2000,13 @@
     return Math.max(0, Math.round(n)) + 'B';
   }
   /* GPS 를 못 찾았을 때만 보여 주는 로컬 진단 한 줄 (외부 전송 0) —
-     예: '진단: JPEG · 3.8MB · EXIF 있음 · GPS 태그 없음' / '진단: HEIC · 2.4MB · EXIF 없음 · GPS 태그 없음' */
+     예: '진단: JPEG · 3.8MB · EXIF 있음 · GPS 태그 없음' / '진단: JPEG · 2.9MB · EXIF 있음 · GPS 좌표 0,0(브라우저 가림)' */
   function diagLineText(diag) {
     if (!diag) return '';
     const parts = [diag.format || '기타', fmtFileSize(diag.bytes)];
     if (!diag.hasExif) parts.push('EXIF 없음', 'GPS 태그 없음');
     else if (diag.tiffBad) parts.push('EXIF 있음', '파싱 실패');
+    else if (diag.gpsZero) parts.push('EXIF 있음', 'GPS 좌표 0,0(브라우저 가림)');
     else if (diag.hasGpsTag) parts.push('EXIF 있음', 'GPS 태그 있음', '파싱 실패');
     else parts.push('EXIF 있음', 'GPS 태그 없음');
     return '진단: ' + parts.join(' · ');
@@ -2041,6 +2076,87 @@
     d.newPhotos = [];
     renderModal();
     await addPhotoFiles(list);
+  }
+
+  /* ═══════════════ 📍 지금 위치(Geolocation) — 위치 권한 → 로컬 역지오코딩(외부 전송 0) ═══════════════ */
+  const GEO_OPTS = { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 };
+  function geoPositionOnce(opts) {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
+        const err = new Error('unsupported'); err.code = 'unsupported'; reject(err); return;
+      }
+      try {
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+          err => { const e = new Error('geo'); e.code = (err && err.code != null) ? err.code : 2; reject(e); },
+          opts || GEO_OPTS
+        );
+      } catch (e) { const err = new Error('unsupported'); err.code = 'unsupported'; reject(err); }
+    });
+  }
+  function geoErrText(err) {
+    const c = err && err.code;
+    if (c === 'unsupported') return '이 브라우저에서는 위치 기능을 쓸 수 없어요. 지도에서 직접 골라 주세요';
+    if (c === 1) return '위치 권한이 거부됐어요. 위치 권한을 허용하거나 지도에서 직접 골라 주세요';
+    if (c === 3) return '위치를 찾는 데 시간이 걸려요. 다시 눌러 보거나 지도에서 직접 골라 주세요';
+    return '지금 위치를 확인할 수 없어요. 위치 권한을 허용하거나 지도에서 직접 골라 주세요';
+  }
+  /* 위경도 → 초안에 채울 sido/sigungu + 안내 배너 (한국 밖이면 해외) */
+  function geoDraftRegion(lat, lng) {
+    const geo = reverseGeocodeKR(lat, lng);
+    if (geo) {
+      const label = [geo.sido, geo.sigungu].filter(Boolean).join(' ');
+      return { sido: geo.sido, sigungu: geo.sigungu, notice: { kind: 'gps', text: `📍 지금 위치로 「${label}」를 찾았어요!` } };
+    }
+    return { sido: OVERSEAS, sigungu: '', notice: { kind: 'overseas', text: '✈️ 지금 위치가 한국 밖이에요 · 「해외」로 자동 설정했어요. 국가·도시를 직접 적어 주세요' } };
+  }
+
+  /* 새 기록 모달의 「📍 지금 위치로 채우기」 */
+  async function locateNowForDraft() {
+    const d = S.draft; if (!d || d.busy || d.locating) return;
+    d.locating = true;
+    renderModalKeepScroll();
+    let pos = null, err = null;
+    try { pos = await geoPositionOnce(GEO_OPTS); } catch (e) { err = e; }
+    if (S.draft !== d) return; // 그 사이 모달이 닫혔으면 아무것도 바꾸지 않는다
+    d.locating = false;
+    if (pos) {
+      const reg = geoDraftRegion(pos.lat, pos.lng);
+      d.sido = reg.sido; d.sigungu = reg.sigungu; d.geoNotice = reg.notice;
+      if (!d.start_date) d.start_date = todayKST(); // 시작일이 비어 있으면 오늘 날짜 채움
+      renderModalKeepScroll();
+    } else {
+      renderModalKeepScroll();
+      toast(geoErrText(err), true);
+    }
+  }
+
+  /* 📸 바로 찍어 기록하기: 카메라로 방금 찍은 사진을 첨부하면서 동시에 현재 GPS를 요청한다(Promise.allSettled).
+     위치 권한이 거부돼도 사진+오늘 날짜로 모달을 열고 안내 배너를 표시한다. 외부 전송 0. */
+  async function importCameraPhotos(files) {
+    const list = Array.from(files || []).filter(isImageFile);
+    if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    const [geoRes, exifRes] = await Promise.allSettled([geoPositionOnce(GEO_OPTS), analyzePhotoFiles(list)]);
+    const a = (exifRes.status === 'fulfilled' && exifRes.value) ? exifRes.value : { sido: '', sigungu: '', startDate: '', endDate: '', notice: null, hasGps: false };
+    let sido = a.sido, sigungu = a.sigungu, notice = a.notice;
+    if (geoRes.status === 'fulfilled' && geoRes.value) {
+      const reg = geoDraftRegion(geoRes.value.lat, geoRes.value.lng);
+      sido = reg.sido; sigungu = reg.sigungu; notice = reg.notice; // 현재 GPS 우선(사진 EXIF보다)
+    } else if (a.hasGps) {
+      // 위치 권한은 거부됐지만 사진 EXIF에 위치가 있으면 그대로 사용 (a.notice 유지)
+    } else {
+      notice = { kind: 'nogps', text: CAMERA_NOLOC_TEXT, diag: (a.notice && a.notice.diag) || '', repick: false };
+    }
+    openMemoryEdit(null, { sido, sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, photoNotice: notice });
+    await addPhotoFiles(list);
+    // 사진 첨부가 끝난 뒤 제목 입력란으로 포커스(이미 다른 곳을 입력 중이면 유지)
+    setTimeout(() => {
+      if (!S.draft || !S.modal) return;
+      const el = $('#mem-title'); if (!el || el.disabled) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.closest && ae.closest('#mem-edit-modal')) return;
+      el.focus();
+    }, 30);
   }
 
   async function saveMemoryDraft() {
@@ -2174,6 +2290,16 @@
       case 'mem-photo-add': {
         const inp = $('#mem-photo-exif-input');
         if (inp) { try { inp.value = ''; } catch (e) { } inp.click(); }
+        break;
+      }
+      case 'mem-camera-add': {
+        // 📸 바로 찍어 기록하기 — 숨은 카메라 input(capture="environment") 을 연다
+        const inp = $('#mem-photo-camera-input');
+        if (inp) { try { inp.value = ''; } catch (e) { } inp.click(); }
+        break;
+      }
+      case 'locate-now': {
+        await locateNowForDraft();
         break;
       }
       case 'photo-exif-repick': {
@@ -2394,6 +2520,14 @@
         if (files.length) {
           if (S.modal && S.modal.type === 'mem-edit' && S.draft && !S.draft.id) await reanalyzePhotosForDraft(files);
           else await importPhotosWithExif(files);
+        }
+      }
+      else if (k === 'photo-camera') {
+        const files = Array.from(el.files || []);
+        try { el.value = ''; } catch (e) { }
+        if (files.length) {
+          if (S.modal && S.modal.type === 'mem-edit' && S.draft && !S.draft.id) await reanalyzePhotosForDraft(files);
+          else await importCameraPhotos(files);
         }
       }
       else if (k === 'map-sido') {
