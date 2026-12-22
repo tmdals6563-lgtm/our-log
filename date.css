@@ -348,7 +348,7 @@ body.date-body{background:var(--date-bg)}
 }
 
 /* ═══════════════════════════════════════════
-   상단(PC)·하단(모바일) 고정 내비게이션 — 타임라인 · 전국 지도 · 기념일
+   상단(PC)·하단(모바일) 고정 내비게이션 — 타임라인 · 전국 지도 · 기념일 · 설정
    ═══════════════════════════════════════════ */
 button.d-brand{border:0;background:transparent;padding:0;color:inherit;font-family:inherit;cursor:pointer;text-align:left}
 button.d-brand:hover .logo{filter:brightness(1.04)}
@@ -370,4 +370,24 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 }
 @media (max-width:420px){
   .d-head-actions{width:auto;justify-content:flex-end}
+}
+
+/* ═══════════════════════════════════════════
+   ⚙️ 설정 화면
+   ═══════════════════════════════════════════ */
+.d-settings .d-sec-head{margin-top:6px}
+.d-set-card{padding:20px 22px}
+.d-set-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.d-set-head h3{font-size:16px;font-weight:800;letter-spacing:-.02em}
+.d-set-desc{font-size:12.5px;color:var(--sub);line-height:1.6;margin-bottom:14px}
+.d-set-row{display:flex;gap:8px;align-items:center}
+.d-set-row .input{flex:1;min-width:0}
+.d-set-row .btn{flex:none}
+.d-set-card .auth-err{margin:2px 0 8px}
+.d-set-card .field:last-of-type{margin-bottom:6px}
+.d-set-card #pin-change-btn{height:46px;border-radius:14px;font-size:15px;margin-top:2px}
+@media (max-width:760px){
+  .d-set-card{padding:16px}
+  .d-set-head h3{font-size:15px}
+  .d-set-card .input{height:46px;border-radius:13px}
 }

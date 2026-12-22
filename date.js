@@ -305,6 +305,7 @@
     { v: 'timeline', label: '타임라인', icon: '🕒' },
     { v: 'map', label: '전국 지도', icon: '🗺️' },
     { v: 'dday', label: '기념일', icon: '🎉' },
+    { v: 'settings', label: '설정', icon: '⚙️' },
   ];
 
   function shellHTML() {
@@ -836,6 +837,76 @@
       </div>`;
   }
 
+  /* ═══════════════ ⚙️ 설정 ═══════════════ */
+  function settingsHTML() {
+    const author = (localStorage.getItem(AUTHOR_KEY) || '').trim();
+    return `<div class="d-settings" id="settings-view">
+      <div class="d-sec-head"><h2>⚙️ 설정</h2></div>
+      <section class="card d-set-card" id="set-pin-card">
+        <div class="d-set-head"><h3>🔒 비밀번호(PIN) 변경</h3></div>
+        <p class="d-set-desc">우리, 기록을 열 때 쓰는 공유 PIN을 바꿔요. 새 PIN은 숫자 6~8자리를 권장해요(4~12자리 가능).</p>
+        <form id="pin-change-form" novalidate>
+          <div class="field"><label for="pin-change-cur">현재 PIN</label><input class="input" id="pin-change-cur" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="현재 PIN"></div>
+          <div class="field"><label for="pin-change-new">새 PIN (6~8자리 권장)</label><input class="input" id="pin-change-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="숫자 4~12자리"></div>
+          <div class="field"><label for="pin-change-new2">새 PIN 확인</label><input class="input" id="pin-change-new2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="새 PIN 다시 입력"></div>
+          <div class="auth-err" id="pin-change-err" role="alert"></div>
+          <button class="btn btn-primary btn-block" type="submit" id="pin-change-btn">PIN 변경</button>
+        </form>
+      </section>
+      <section class="card d-set-card" id="set-author-card">
+        <div class="d-set-head"><h3>👤 기본 작성자 이름</h3></div>
+        <p class="d-set-desc">새 기록을 추가할 때 기본으로 선택되는 작성자 이름이에요.</p>
+        <div class="d-set-row">
+          <input class="input" id="set-author-input" type="text" maxlength="20" value="${esc(author)}" placeholder="예: 승민" aria-label="기본 작성자 이름" autocomplete="off">
+          <button class="btn btn-primary btn-sm" type="button" data-act="save-author" id="set-author-save">저장</button>
+        </div>
+      </section>
+      <section class="card d-set-card" id="set-logout-card">
+        <div class="d-set-head"><h3>🚪 로그아웃</h3></div>
+        <p class="d-set-desc">이 기기에서 로그아웃해요. 다시 들어올 때 공유 PIN을 물어요.</p>
+        <button class="btn btn-danger btn-sm" type="button" data-act="logout" id="settings-logout-btn">로그아웃</button>
+      </section>
+    </div>`;
+  }
+
+  let pinChanging = false;
+  async function submitPinChange() {
+    if (pinChanging) return;
+    const curEl = $('#pin-change-cur'), newEl = $('#pin-change-new'), new2El = $('#pin-change-new2');
+    const errEl = $('#pin-change-err'), btn = $('#pin-change-btn');
+    if (!curEl || !newEl || !new2El) return;
+    const cur = curEl.value.trim(), np = newEl.value.trim(), np2 = new2El.value.trim();
+    const say = msg => { if (errEl) errEl.textContent = msg || ''; if (msg) toast(msg, true); };
+    if (!cur) { say('현재 PIN을 입력해 주세요'); curEl.focus(); return; }
+    if (!/^\d{4,12}$/.test(np)) { say('새 PIN은 숫자 4~12자리로 정해 주세요'); newEl.focus(); return; }
+    if (np !== np2) { say('새 PIN이 서로 달라요'); new2El.focus(); return; }
+    pinChanging = true;
+    if (errEl) errEl.textContent = '';
+    if (btn) { btn.disabled = true; btn.textContent = '변경 중…'; }
+    try {
+      const r = await rpc('ledger_date_change_pin', { p_token: S.token, p_current_pin: cur, p_new_pin: np });
+      if (r && r.ok) {
+        pinChanging = false;
+        toast('PIN을 변경했어요');
+        render();
+        smoothScrollToY(0);
+        return;
+      }
+      const e = r && r.error;
+      if (e === 'locked') say(lockedMsg(r.locked_until));
+      else if (e === 'bad_pin') say('현재 PIN이 맞지 않아요');
+      else if (e === 'bad_pin_format') say('새 PIN은 숫자 4~12자리로 정해 주세요');
+      else if (e === 'date_locked') say('아직 공유 PIN이 설정되지 않았어요');
+      else say('PIN을 변경하지 못했어요');
+    } catch (err) {
+      if (err instanceof AuthError) { pinChanging = false; authLost(); return; }
+      say(err && err.message ? err.message : 'PIN을 변경하지 못했어요');
+    } finally {
+      pinChanging = false;
+      const b = $('#pin-change-btn'); if (b) { b.disabled = false; b.textContent = 'PIN 변경'; }
+    }
+  }
+
   function memoriesHTML() {
     const memories = S.data.memories;
     const photoCount = sum(memories.map(m => (m.photos || []).length));
@@ -844,6 +915,7 @@
     const months = memoryMonths();
     const list = filteredMemories();
     const isMap = S.memView === 'map';
+    if (S.memView === 'settings') return settingsHTML();
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
 
     let body;
@@ -1012,7 +1084,7 @@
           </div>
           <div class="field"><label>작성자</label>
             <div class="chips" id="author-chips">
-              ${['승민', '교영'].map(a => `<button type="button" class="chip ${d.author_label === a ? 'on' : ''}" data-act="pick-author" data-val="${a}" ${d.busy ? 'disabled' : ''}>${a}</button>`).join('')}
+              ${[...new Set(['승민', '교영', ...(d.author_label ? [d.author_label] : [])])].map(a => `<button type="button" class="chip ${d.author_label === a ? 'on' : ''}" data-act="pick-author" data-val="${esc(a)}" ${d.busy ? 'disabled' : ''}>${esc(a)}</button>`).join('')}
             </div>
           </div>
         </div>
@@ -1188,7 +1260,7 @@
       sigungu: mem ? (mem.sigungu || '') : (o.sigungu || ''),
       location: mem ? (mem.location || '') : (o.location || ''),
       tag: mem ? (mem.tag || '') : '',
-      author_label: (mem && mem.author_label) || (lastAuthor === '교영' || lastAuthor === '승민' ? lastAuthor : '승민'),
+      author_label: (mem && mem.author_label) || ((lastAuthor && lastAuthor.trim()) || '승민'),
       memo: mem ? (mem.memo || '') : '',
       existingPhotos: mem ? (mem.photos || []).slice() : [],
       removedPhotoIds: new Set(),
@@ -1395,12 +1467,22 @@
         break;
       }
       case 'mem-view': {
-        const v = (el.dataset.val === 'map' || el.dataset.val === 'dday') ? el.dataset.val : 'timeline';
+        const v = (el.dataset.val === 'map' || el.dataset.val === 'dday' || el.dataset.val === 'settings') ? el.dataset.val : 'timeline';
         if (S.memView === v) break;
         S.memView = v;
         if (v === 'map') ensureMapSelection();
         render();
         if (v === 'map') scrollToMap(); else window.scrollTo(0, 0);
+        break;
+      }
+      case 'save-author': {
+        const input = $('#set-author-input');
+        const val = input ? input.value.trim() : '';
+        if (!val) { toast('기본 작성자 이름을 입력해 주세요', true); if (input) input.focus(); break; }
+        if (val.length > 20) { toast('이름은 20자 이하로 입력해 주세요', true); break; }
+        localStorage.setItem(AUTHOR_KEY, val);
+        if (input) input.value = val;
+        toast('기본 작성자 이름을 저장했어요');
         break;
       }
       case 'home': {
@@ -1429,11 +1511,14 @@
       case 'map-sido-pick': {
         const sido = el.dataset.sido;
         if (!sido || !SIDO_SET.has(sido)) break;
-        if (S.mapSido !== sido) { S.mapSido = sido; S.mapSigungu = null; }
+        // 시·도를 고르면 '다음' 버튼을 기다리지 않고 바로 시·군·구 지도(2단계)로 자동 전환 + 부드럽게 스크롤
+        S.mapSido = sido;
+        S.mapSigungu = null;
         S.mapSidoPrev = sido;
-        S.mapStep = 1; S.mapFocusMem = null;
-        keepScrollRender();
-        revealStep1Bar();
+        S.mapStep = 2;
+        S.mapFocusMem = null;
+        render();
+        scrollElTop($('#map-step-2'), 10);
         break;
       }
       case 'map-next': {
@@ -1550,6 +1635,7 @@
   });
 
   document.addEventListener('submit', async ev => {
+    if (ev.target.id === 'pin-change-form') { ev.preventDefault(); await submitPinChange(); return; }
     if (ev.target.id !== 'date-login-form') return;
     ev.preventDefault();
     if (S.loginBusy) return;
@@ -1583,10 +1669,15 @@
       else if (k === 'map-sido') {
         const v = el.value || null;
         if (v && !SIDO_SET.has(v)) return;
-        if (v !== S.mapSido) { S.mapSido = v; S.mapSigungu = null; }
-        if (v) S.mapSidoPrev = v;
-        S.mapStep = 1; S.mapFocusMem = null; keepScrollRender();
-        if (v) revealStep1Bar();
+        S.mapSido = v; S.mapSigungu = null; S.mapFocusMem = null;
+        if (v) {
+          S.mapSidoPrev = v;
+          S.mapStep = 2;
+          render();
+          scrollElTop($('#map-step-2'), 10);
+        } else {
+          S.mapStep = 1; keepScrollRender();
+        }
       }
       else if (k === 'map-sigungu') {
         S.mapSigungu = el.value || null; S.mapFocusMem = null; keepScrollRender();
