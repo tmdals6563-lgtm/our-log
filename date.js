@@ -1155,8 +1155,10 @@
       ${filterHTML}
       ${isMap ? mapViewHTML() : `<div id="mem-timeline">${timelineHTML(list)}</div>`}`;
     }
-    // 📷 사진으로 등록하기 버튼이 여는 숨은 파일 input (여러 장 선택 가능 · accept image/*)
-    const exifInput = `<input type="file" id="mem-photo-exif-input" class="d-exif-input" accept="image/*" multiple data-change="photo-exif" tabindex="-1" aria-hidden="true">`;
+    // 📷 사진으로 등록하기 버튼이 여는 숨은 파일 input (여러 장 선택 가능 · accept 없음)
+    // accept="image/*" 는 안드로이드 Chrome에서 시스템 Photo Picker를 강제 호출해 EXIF GPS를 지우고 넘기므로
+    // accept 를 두지 않아 「내 파일/찾아보기」 원본 파일 선택기를 연다. 이미지 여부는 JS(isImageFile)에서 검증.
+    const exifInput = `<input type="file" id="mem-photo-exif-input" class="d-exif-input" multiple data-change="photo-exif" tabindex="-1" aria-hidden="true">`;
     return `${heroHTML()}${exifInput}${body}`;
   }
 
@@ -1272,7 +1274,7 @@
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-edit-modal" role="dialog" aria-label="${isNew ? '새 기록' : '기록 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '새 기록' : '기록 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
-        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span><small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small></div>` : ''}
+        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span>${photoNotice.kind === 'nogps' ? `<button type="button" class="d-exif-repick" data-act="photo-exif-repick" id="photo-exif-repick-btn" ${d.busy ? 'disabled' : ''}>📂 원본 파일로 다시 고르기</button>` : ''}<small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small></div>` : ''}
         <div class="field"><label for="mem-title">제목</label><input class="input" id="mem-title" data-input="title" maxlength="200" placeholder="예: 강화도 1박 2일" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
         <div class="field-row">
           <div class="field"><label for="mem-start">시작일</label><input class="input" id="mem-start" type="date" data-input="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
@@ -1678,11 +1680,14 @@
     return { date, lat, lng };
   }
 
-  /* 📷 사진으로 등록하기: 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)을 자동 채우고
-     사진을 첨부한 채 «새 기록» 모달을 연다. 외부 요청 0 — 전부 이 기기 안에서 처리. */
-  async function importPhotosWithExif(files) {
-    const list = Array.from(files || []).filter(f => f && (/^image\//.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '')));
-    if (!list.length) { toast('사진 파일을 선택해 주세요', true); return; }
+  /* accept 없는 파일 선택기에서 고른 파일이 이미지인지 JS에서 검증 (Android 「내 파일」 등은 file.type 이 빈 값일 수 있어 확장자도 허용) */
+  function isImageFile(f) {
+    return !!f && (/^image\//.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || ''));
+  }
+  const NOGPS_NOTICE_TEXT = '사진에 위치 정보가 없어요. 안드로이드는 갤러리에서 고르면 위치를 지우니 「내 파일/찾아보기」로 원본 사진을 골라 보세요 (카톡 사진은 위치가 원래 없어요).';
+
+  /* 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)·안내 배너를 계산한다. */
+  async function analyzePhotoFiles(list) {
     const metas = [];
     for (const file of list) {
       let ex = null;
@@ -1704,9 +1709,18 @@
         notice = { kind: 'overseas', text: '✈️ 사진 위치가 한국 밖이에요 · 「해외」로 자동 설정했어요. 국가·도시를 직접 적어 주세요' };
       }
     } else {
-      notice = { kind: 'nogps', text: '사진에 위치 정보가 없어요 · 지역을 직접 선택해 주세요' };
+      notice = { kind: 'nogps', text: NOGPS_NOTICE_TEXT };
     }
-    openMemoryEdit(null, { sido, sigungu, start_date: startDate || todayKST(), end_date: endDate, photoNotice: notice });
+    return { sido, sigungu, startDate, endDate, notice, hasGps: !!gps };
+  }
+
+  /* 📷 사진으로 등록하기: 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)을 자동 채우고
+     사진을 첨부한 채 «새 기록» 모달을 연다. 외부 요청 0 — 전부 이 기기 안에서 처리. */
+  async function importPhotosWithExif(files) {
+    const list = Array.from(files || []).filter(isImageFile);
+    if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    const a = await analyzePhotoFiles(list);
+    openMemoryEdit(null, { sido: a.sido, sigungu: a.sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, photoNotice: a.notice });
     await addPhotoFiles(list);
     // 사진 첨부가 끝난 뒤 제목 입력란으로 포커스(이미 다른 곳을 입력 중이면 유지)
     setTimeout(() => {
@@ -1716,6 +1730,23 @@
       if (ae && ae !== document.body && ae.closest && ae.closest('#mem-edit-modal')) return;
       el.focus();
     }, 30);
+  }
+
+  /* 새 기록 모달이 열린 상태에서 「📂 원본 파일로 다시 고르기」 → 원본 사진을 다시 분석해 첨부 사진을 교체하고
+     위치·날짜·안내 배너를 갱신한다(제목·메모 등 이미 입력한 값은 유지). */
+  async function reanalyzePhotosForDraft(files) {
+    const d = S.draft; if (!d || d.busy) return;
+    const list = Array.from(files || []).filter(isImageFile);
+    if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    const a = await analyzePhotoFiles(list);
+    if (S.draft !== d) return;
+    if (a.startDate) { d.start_date = a.startDate; d.end_date = a.endDate; }
+    if (a.hasGps) { d.sido = a.sido; d.sigungu = a.sigungu; }
+    d.photoNotice = a.notice;
+    for (const p of d.newPhotos || []) { try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { } }
+    d.newPhotos = [];
+    renderModal();
+    await addPhotoFiles(list);
   }
 
   async function saveMemoryDraft() {
@@ -1847,6 +1878,12 @@
         break;
       }
       case 'mem-photo-add': {
+        const inp = $('#mem-photo-exif-input');
+        if (inp) { try { inp.value = ''; } catch (e) { } inp.click(); }
+        break;
+      }
+      case 'photo-exif-repick': {
+        // 새 기록 모달의 「📂 원본 파일로 다시 고르기」 — 같은 accept 없는 원본 파일 input 을 연다
         const inp = $('#mem-photo-exif-input');
         if (inp) { try { inp.value = ''; } catch (e) { } inp.click(); }
         break;
@@ -2060,7 +2097,10 @@
       else if (k === 'photo-exif') {
         const files = Array.from(el.files || []);
         try { el.value = ''; } catch (e) { }
-        if (files.length) await importPhotosWithExif(files);
+        if (files.length) {
+          if (S.modal && S.modal.type === 'mem-edit' && S.draft && !S.draft.id) await reanalyzePhotosForDraft(files);
+          else await importPhotosWithExif(files);
+        }
       }
       else if (k === 'map-sido') {
         const v = el.value || null;

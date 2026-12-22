@@ -404,7 +404,11 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-exif-notice.gps{background:var(--rose-weak);border-color:#ffc9d4;color:#c92a4c}
 .d-exif-notice.nogps{background:#fff7e0;border-color:#ffe08a;color:#8a5a00}
 .d-exif-notice.overseas{background:#eef5ff;border-color:#c9deff;color:#1f5fa8}
+.d-exif-repick{align-self:flex-start;margin-top:6px;border:1px solid #e6c36a;border-radius:11px;background:#fff;color:#6b4600;font-size:12.5px;font-weight:800;line-height:1.3;padding:7px 11px;cursor:pointer}
+.d-exif-repick:active{transform:scale(.98)}
+.d-exif-repick:disabled{opacity:.55;cursor:default}
 @media (max-width:760px){
   .d-exif-notice{font-size:12.5px;padding:10px 12px}
   .d-exif-notice small{font-size:11px}
+  .d-exif-repick{font-size:12px;padding:7px 10px}
 }
