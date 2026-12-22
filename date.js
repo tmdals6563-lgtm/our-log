@@ -3081,6 +3081,13 @@
     if (S.modal && S.modal.type === 'sched-edit' && S.schedDraft && S.schedDraft.busy) return;
     if (S.modal && S.modal.type === 'shift-edit' && S.shiftDraft && S.shiftDraft.busy) return;
     if (S.modal && S.modal.type === 'shift-bulk' && S.shiftBulk && S.shiftBulk.busy) return;
+    // 🗺️ 카카오 검색 결과 상세 미리보기 → 닫기·뒤로가기(popstate) 시 검색어·결과·폼 입력 그대로 추가/수정 폼으로 복귀
+    if (S.modal && S.modal.type === 'place-kdetail') {
+      S.modal = { type: 'place-edit' };
+      histLastKey = '';
+      renderModal();
+      return;
+    }
     // 🍽️ 맛집 추가/수정 폼에서 뒤로가기·취소 → 수첩 목록으로 한 단계만 돌아간다
     if (S.modal && S.modal.type === 'place-edit') {
       if (S.placeDraft && S.placeDraft.busy) return;
@@ -3160,11 +3167,17 @@
         html = placeModalHTML();
       } else if (S.modal.type === 'place-edit') {
         html = placeEditModalHTML();
+      } else if (S.modal.type === 'place-kdetail') {
+        const kp = PLACE_KS.results[S.modal.idx];
+        if (kp) html = renderPlacePreviewModal(kp, S.modal.idx);
+        else { S.modal = { type: 'place-edit' }; html = placeEditModalHTML(); }
       }
     }
+    clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
     root.innerHTML = html;
     document.body.style.overflow = html ? 'hidden' : '';
     if (html && !exitConfirmOpen) hydratePhotos(root);
+    if (S.modal && S.modal.type === 'place-kdetail' && root.querySelector('#place-kdetail-modal')) mountPlaceKdetailMap();
   }
 
   function renderModalKeepScroll() {
@@ -3616,14 +3629,13 @@
       const addr = placeKakaoAddr(p);
       const cat = placeKakaoCatLast(p);
       const phone = placeKakaoPhone(p);
-      const detailUrl = placeSafeUrl(p.place_url); // https:// · http:// 만 허용
       return `<div class="d-kcard" role="button" tabindex="0" data-act="place-kpick" data-idx="${i}" id="place-kpick-${i}" aria-label="${esc(name)} 정보 자동 입력">
         <span class="d-kcard-body">
           <span class="d-kcard-top"><span class="d-kcard-name">${esc(name)}</span>${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
           ${addr ? `<span class="d-kcard-addr">${esc(addr)}</span>` : ''}
           ${phone ? `<span class="d-kcard-phone" id="place-kphone-${i}">☎ ${esc(phone)}</span>` : ''}
         </span>
-        ${detailUrl ? `<a class="d-kcard-detail" id="place-kdetail-${i}" href="${esc(detailUrl)}" target="_blank" rel="noopener noreferrer" data-act="noop" aria-label="${esc(name)} 카카오맵 상세 보기(새 탭)" onclick="event.stopPropagation()">상세 ↗</a>` : ''}
+        <button type="button" class="d-kcard-detail" id="place-kdetail-${i}" data-act="place-kdetail" data-idx="${i}" aria-label="${esc(name)} 상세 정보 보기" onclick="event.stopPropagation()">상세</button>
       </div>`;
     }).join('') + `</div>`;
   }
@@ -3688,6 +3700,123 @@
     if (!String(d.memo || '').trim() && addr) d.memo = addr.slice(0, 200); // 이미 쓴 메모는 유지
     renderModalKeepScroll();
     toast(`「${name || '가게'}」 정보를 채웠어요!`);
+  }
+
+  /* ── 🗺️ 카카오 검색 결과 「상세」 미리보기 모달 (v31) ──
+     · 상단에 kakao.maps.Map + Marker 실시간 미니 지도(높이 200px · level 3)를 띄우고
+     · 도로명/지번 주소·전화(tel:)·2026 지역 매핑을 보여 준 뒤 「이 가게로 선택」으로 기존 자동 입력을 호출한다.
+     · 닫기·뒤로가기(popstate)는 상세 모달만 닫고 검색어·결과·폼 입력(PLACE_KS · S.placeDraft)은 그대로 유지한다. */
+  let placeKdetailMap = null, placeKdetailMarker = null;
+  function clearPlaceKdetailMap() {
+    if (placeKdetailMarker) { try { placeKdetailMarker.setMap(null); } catch (e) { } placeKdetailMarker = null; }
+    placeKdetailMap = null;
+  }
+  function placeKdetailCoords(p) {
+    const lat = Number(p && p.y), lng = Number(p && p.x);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+    return { lat, lng };
+  }
+  function placeKdetailMapFallbackHTML(msg) {
+    return `<div class="d-kdetail-map-fb"><span aria-hidden="true">🗺️</span><b>${esc(msg)}</b><small>아래 주소·지도 링크로 확인해 주세요</small></div>`;
+  }
+  function renderPlacePreviewModal(p, idx) { // 🗺️ 카카오 검색 결과 상세 미리보기 모달 HTML
+    if (!p) return '';
+    const name = String(p.place_name || '').trim();
+    const catFull = String(p.category_name || '').trim();
+    const road = String(p.road_address_name || '').trim();
+    const jibun = String(p.address_name || '').trim();
+    const phone = placeKakaoPhone(p);
+    const dial = String(phone || '').replace(/[^\d+]/g, '');
+    const hasCoord = !!placeKdetailCoords(p);
+    const reg = placeKakaoRegion(p);
+    const regText = [reg.sido, reg.sigungu].filter(Boolean).join(' ');
+    const placeUrl = placeSafeUrl(p.place_url);
+    const naverUrl = `https://map.naver.com/p/search/${encodeURIComponent(name)}`;
+    const addrRows =
+      (road ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">도로명</span><span class="d-kdetail-val" id="place-kdetail-road">${esc(road)}</span></div>` : '') +
+      ((jibun && jibun !== road) ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">${road ? '지번' : '주소'}</span><span class="d-kdetail-val" id="place-kdetail-jibun">${esc(jibun)}</span></div>` : '');
+    const mapHTML = hasCoord
+      ? `<div class="d-kdetail-map" id="place-kdetail-map" role="img" aria-label="${esc(name || '가게')} 위치 미니 지도"></div>`
+      : `<div class="d-kdetail-map fallback" id="place-kdetail-map">${placeKdetailMapFallbackHTML('지도로 표시할 위치 좌표가 없어요')}</div>`;
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-kdetail-modal" id="place-kdetail-modal" role="dialog" aria-modal="true" aria-labelledby="place-kdetail-title">
+      <div class="d-kdetail-mapwrap">
+        ${mapHTML}
+        <button type="button" class="icon-btn d-kdetail-close" data-act="place-kdetail-close" id="place-kdetail-close" aria-label="상세 닫기">✕</button>
+      </div>
+      <div class="modal-body d-kdetail-body">
+        <div class="d-kdetail-head">
+          <h3 class="d-kdetail-title" id="place-kdetail-title">${esc(name || '가게')}</h3>
+          ${catFull ? `<span class="d-kdetail-cat" id="place-kdetail-cat">${esc(catFull)}</span>` : ''}
+        </div>
+        <div class="d-kdetail-info">
+          ${addrRows}
+          ${phone ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">전화</span><a class="d-kdetail-tel" id="place-kdetail-tel" href="tel:${esc(dial)}">☎ ${esc(phone)}</a></div>` : ''}
+          <div class="d-kdetail-row"><span class="d-kdetail-lbl">2026 지역 매핑</span><span class="d-kdetail-val d-kdetail-region" id="place-kdetail-region">${esc(regText || '매핑되는 지역 없음')}</span></div>
+        </div>
+        <div class="d-kdetail-acts">
+          <button type="button" class="btn btn-primary d-kdetail-select" data-act="place-kselect" data-idx="${Number(idx) || 0}" id="place-kdetail-select">이 가게로 선택</button>
+          <div class="d-kdetail-links">
+            ${placeUrl ? `<a class="d-kdetail-link kakao" id="place-kdetail-kakaomap" href="${esc(placeUrl)}" target="_blank" rel="noopener noreferrer">카카오맵 크게 보기 ↗</a>` : ''}
+            <a class="d-kdetail-link naver" id="place-kdetail-naver" href="${esc(naverUrl)}" target="_blank" rel="noopener noreferrer">네이버지도 검색 ↗</a>
+          </div>
+        </div>
+      </div>
+    </div></div>`;
+  }
+  function mountPlaceKdetailMap() { // 모달 DOM 마운트 직후 실시간 카카오 미니 지도 생성 + relayout
+    const k = S.modal;
+    if (!k || k.type !== 'place-kdetail') return;
+    const p = PLACE_KS.results[k.idx]; if (!p) return;
+    const el = $('#place-kdetail-map'); if (!el) return;
+    if (el.classList.contains('fallback')) return;
+    const co = placeKdetailCoords(p);
+    if (!co) { el.classList.add('fallback'); el.innerHTML = placeKdetailMapFallbackHTML('지도로 표시할 위치 좌표가 없어요'); return; }
+    const km = window.kakao && window.kakao.maps;
+    if (!(km && typeof km.Map === 'function' && typeof km.Marker === 'function' && typeof km.LatLng === 'function')) {
+      el.innerHTML = `<div class="d-kdetail-map-fb"><span aria-hidden="true">🗺️</span><b>지도 불러오는 중…</b></div>`;
+      loadKakaoMaps().then(ok => {
+        if (!S.modal || S.modal.type !== 'place-kdetail' || S.modal.idx !== k.idx) return;
+        const el2 = $('#place-kdetail-map');
+        if (!ok) { if (el2) { el2.classList.add('fallback'); el2.innerHTML = placeKdetailMapFallbackHTML('지도를 불러오지 못했어요'); } return; }
+        if (el2) el2.innerHTML = '';
+        mountPlaceKdetailMap();
+      });
+      return;
+    }
+    try {
+      clearPlaceKdetailMap();
+      const pos = new km.LatLng(co.lat, co.lng);
+      const map = new km.Map(el, { center: pos, level: 3 });
+      const marker = new km.Marker({ position: pos, map });
+      placeKdetailMap = map; placeKdetailMarker = marker;
+      el.classList.add('ready');
+      el.setAttribute('data-level', '3');
+      el.setAttribute('data-lat', String(co.lat));
+      el.setAttribute('data-lng', String(co.lng));
+      // 모달 DOM 마운트 직후 레이아웃이 잡힌 다음에도 한 번 더 relayout — 지도 타일이 0px 로 계산되는 것 방지
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { try { map.relayout(); } catch (e) { } });
+      setTimeout(() => { try { map.relayout(); } catch (e) { } }, 120);
+    } catch (e) {
+      el.classList.add('fallback');
+      el.innerHTML = placeKdetailMapFallbackHTML('지도를 표시하지 못했어요');
+    }
+  }
+  function openPlaceKdetail(idx) {
+    if (!S.modal || S.modal.type !== 'place-edit') return;
+    const i = Number(idx);
+    if (!PLACE_KS.results[i]) return;
+    S.modal = { type: 'place-kdetail', idx: i };
+    pushHist('modal:place-kdetail');
+    renderModal();
+  }
+  function selectPlaceKdetail(idx) { // 「이 가게로 선택」 — 기존 자동 입력 함수 그대로 호출하고 상세 모달만 닫는다
+    if (!S.modal || S.modal.type !== 'place-kdetail') return;
+    if (!S.placeDraft || S.placeDraft.busy) return;
+    const i = Number(idx);
+    if (!PLACE_KS.results[i]) return;
+    S.modal = { type: 'place-edit' };
+    histLastKey = '';
+    pickPlaceKakaoResult(i); // 가게명·유형·지역·링크·메모 자동 입력 + renderModalKeepScroll()
   }
 
   function openPlaceModal() {
@@ -5188,6 +5317,9 @@
       case 'place-cancel': closeModal(); break;
       case 'place-ksearch-run': runPlaceKakaoSearch().catch(handleErr); break;
       case 'place-kpick': pickPlaceKakaoResult(Number(el.dataset.idx)); break;
+      case 'place-kdetail': openPlaceKdetail(Number(el.dataset.idx)); break;
+      case 'place-kselect': selectPlaceKdetail(Number(el.dataset.idx)); break;
+      case 'place-kdetail-close': closeModal(); break;
       case 'place-draft-cat': {
         if (!S.placeDraft || S.placeDraft.busy) break;
         const v = el.dataset.val; if (!PLACE_CAT_MAP[v]) break;
@@ -5484,8 +5616,18 @@
     }
   }
 
+  // 검색 결과 카드의 「상세」 버튼 — 카드 자동 입력(place-kpick)으로 번지지 않게 캡처 단계에서 먼저 가로채 상세 미리보기 모달을 연다
+  document.addEventListener('click', ev => {
+    const kd = ev.target && ev.target.closest && ev.target.closest('.d-kcard-detail');
+    if (!kd) return;
+    ev.stopPropagation();
+    if (kd.tagName !== 'BUTTON' || kd.disabled) return; // 기존 새 탭 앵커는 기본 동작 유지
+    ev.preventDefault();
+    try { Promise.resolve(handleAct(kd.dataset.act || 'place-kdetail', kd)).catch(handleErr); } catch (e) { handleErr(e); }
+  }, true);
+
   document.addEventListener('click', async ev => {
-    // 검색 결과 카드의 「상세 ↗」는 새 탭으로 카카오맵만 열고 자동 입력과 분리 (인라인 stopPropagation 백업 가드)
+    // 검색 결과 카드의 「상세」 버튼은 위 캡처 핸들러에서 처리(자동 입력과 분리) — 버블 단계 백업 가드
     if (ev.target && ev.target.closest && ev.target.closest('.d-kcard-detail')) return;
     const el = ev.target.closest('[data-act]');
     if (!el) return;
