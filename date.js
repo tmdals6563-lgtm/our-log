@@ -301,15 +301,26 @@
   }
 
   /* ═══════════════ shell ═══════════════ */
+  const NAV_ITEMS = [
+    { v: 'timeline', label: '타임라인', icon: '🕒' },
+    { v: 'map', label: '전국 지도', icon: '🗺️' },
+    { v: 'dday', label: '기념일', icon: '🎉' },
+  ];
+
   function shellHTML() {
+    const cur = S.memView;
+    const topNav = NAV_ITEMS.map(it => `<button type="button" class="${cur === it.v ? 'on' : ''}" data-act="mem-view" data-val="${it.v}" id="mem-view-${it.v}" aria-pressed="${cur === it.v}">${it.label}</button>`).join('');
+    const bottomNav = NAV_ITEMS.map(it => `<button type="button" class="d-bottom-btn${cur === it.v ? ' on' : ''}" data-act="mem-view" data-val="${it.v}" id="bnav-${it.v}"${cur === it.v ? ' aria-current="page"' : ''}><span class="ico" aria-hidden="true">${it.icon}</span><span>${it.label}</span></button>`).join('');
     return `<div class="d-wrap">
       <header class="d-top">
         <div class="d-top-in">
-          <div class="d-brand"><span class="logo">💑</span><span>우리, 기록</span></div>
+          <button type="button" class="d-brand" data-act="home" id="brand-home-btn" aria-label="우리, 기록 — 첫 화면으로 이동"><span class="logo">💑</span><span>우리, 기록</span></button>
+          <nav class="d-nav d-viewtoggle" aria-label="화면 전환">${topNav}</nav>
           <button class="btn btn-sm btn-ghost" data-act="logout" id="logout-btn">나가기</button>
         </div>
       </header>
       <main class="d-main" id="view"></main>
+      <nav class="d-bottom" aria-label="화면 전환">${bottomNav}</nav>
     </div>`;
   }
 
@@ -708,14 +719,6 @@
   });
 
   /* ═══════════════ 디데이 · 기념일 UI ═══════════════ */
-  function viewToggleHTML() {
-    const cur = S.memView;
-    return `<div class="d-viewtoggle" role="group" aria-label="기록 보기 방식">
-        <button type="button" class="${cur === 'timeline' ? 'on' : ''}" data-act="mem-view" data-val="timeline" id="mem-view-timeline" aria-pressed="${cur === 'timeline'}">타임라인</button>
-        <button type="button" class="${cur === 'map' ? 'on' : ''}" data-act="mem-view" data-val="map" id="mem-view-map" aria-pressed="${cur === 'map'}">🗺️ 전국 지도</button>
-        <button type="button" class="${cur === 'dday' ? 'on' : ''}" data-act="mem-view" data-val="dday" id="mem-view-dday" aria-pressed="${cur === 'dday'}">🎉 기념일</button>
-      </div>`;
-  }
 
   function heroStatsRowHTML() {
     const memories = S.data.memories;
@@ -823,7 +826,6 @@
         <div class="d-sec-head">
           <h2>🎉 기념일 · 디데이</h2>
           <div class="d-head-actions">
-            ${viewToggleHTML()}
             <button class="btn btn-primary btn-sm" data-act="dday-add" id="btn-dday-add">+ 기념일 추가</button>
           </div>
         </div>
@@ -843,8 +845,6 @@
     const list = filteredMemories();
     const isMap = S.memView === 'map';
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
-
-    const toggleHTML = viewToggleHTML();
 
     let body;
     if (!memories.length && !isMap) {
@@ -874,7 +874,6 @@
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
         <div class="d-head-actions">
-          ${toggleHTML}
           <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
         </div>
       </div>
@@ -1402,6 +1401,15 @@
         if (v === 'map') ensureMapSelection();
         render();
         if (v === 'map') scrollToMap(); else window.scrollTo(0, 0);
+        break;
+      }
+      case 'home': {
+        // 상단 로고 클릭: 타임라인 첫 화면으로 전환 + 필터 초기화 + 맨 위로 부드럽게 스크롤
+        S.memView = 'timeline';
+        S.memQuery = ''; S.memMonth = 'all'; S.memTag = 'all';
+        S.mapFocusMem = null;
+        render();
+        smoothScrollToY(0);
         break;
       }
       case 'dday-main-edit': openMainEdit(); break;

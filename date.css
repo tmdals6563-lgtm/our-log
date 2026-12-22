@@ -346,3 +346,28 @@ body.date-body{background:var(--date-bg)}
   .d-dday-big{font-size:38px}
   .d-viewtoggle button{padding:7px 6px;font-size:11px}
 }
+
+/* ═══════════════════════════════════════════
+   상단(PC)·하단(모바일) 고정 내비게이션 — 타임라인 · 전국 지도 · 기념일
+   ═══════════════════════════════════════════ */
+button.d-brand{border:0;background:transparent;padding:0;color:inherit;font-family:inherit;cursor:pointer;text-align:left}
+button.d-brand:hover .logo{filter:brightness(1.04)}
+@media (min-width:761px){
+  .d-top-in .d-nav{margin-left:auto}
+  .d-top-in > .btn.btn-ghost{margin-left:10px}
+}
+.d-bottom{display:none}
+.d-bottom-btn{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;background:transparent;color:var(--muted);font-family:inherit;font-size:11px;font-weight:800;letter-spacing:-.01em;line-height:1.2;padding:6px 4px 4px;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-bottom-btn .ico{font-size:19px;line-height:1.1;filter:grayscale(1);opacity:.5;transition:filter .12s,opacity .12s}
+.d-bottom-btn.on{color:var(--rose-d)}
+.d-bottom-btn.on .ico{filter:none;opacity:1}
+.d-bottom-btn:active{background:var(--rose-bg)}
+@media (max-width:760px){
+  .d-nav{display:none}
+  .d-bottom{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:45;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:5px 8px calc(5px + env(safe-area-inset-bottom));gap:4px}
+  .d-main{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+  .date-body #toast-root{bottom:calc(82px + env(safe-area-inset-bottom))}
+}
+@media (max-width:420px){
+  .d-head-actions{width:auto;justify-content:flex-end}
+}
