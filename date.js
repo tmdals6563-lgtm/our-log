@@ -54,7 +54,14 @@
                         location='06:30~19:30 · T2 1출'(시간·근무지), memo=세부 메모, author_label=대상자(교영/승민) */
   const CM_TAG = '__comment__', HEART_TAG = '__heart__', WISH_TAG = '__wish__';
   const SCHED_TAG = '__schedule__', SHIFT_TAG = '__shift__';
-  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG];
+  /* v27 내부 보조 레코드(같은 테이블 재활용 · 일반 기록/지도/통계에서 완전 제외)
+     · '__check__' : 📝 같이 쓰는 체크리스트 — title=항목 내용, memo=짧은 메모(선택), start_date=등록일, author_label=등록한 사람,
+                     location='chk:cat={여행|장보기|버킷|기타};done={0|1};by={체크한사람}'
+     · '__place__' : 🍽️ 우리 맛집·카페 수첩 — title=가게 이름, sido/sigungu=지역(선택), memo=한 줄 평/추천 메뉴,
+                     start_date=등록일, author_label=작성자,
+                     location='plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}' */
+  const CHECK_TAG = '__check__', PLACE_TAG = '__place__';
+  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG];
   function tagOf(m) { return String((m && m.tag) || ''); }
   function isDday(m) { return tagOf(m).startsWith(DD_TAG); }
   function isComment(m) { return tagOf(m).startsWith(CM_TAG); }
@@ -62,8 +69,73 @@
   function isWish(m) { return tagOf(m).startsWith(WISH_TAG); }
   function isSchedule(m) { return tagOf(m).startsWith(SCHED_TAG); }
   function isShift(m) { return tagOf(m).startsWith(SHIFT_TAG); }
+  function isCheck(m) { return tagOf(m).startsWith(CHECK_TAG); }
+  function isPlace(m) { return tagOf(m).startsWith(PLACE_TAG); }
   function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
   function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
+
+  /* ── 📝 체크리스트 · 🍽️ 맛집 수첩 메타 파싱 헬퍼 (location 문자열을 유연하게 읽는다) ── */
+  const CHECK_CATS = [
+    { v: '여행', label: '여행 짐', icon: '🧳', key: 'travel' },
+    { v: '장보기', label: '장보기', icon: '🛒', key: 'grocery' },
+    { v: '버킷', label: '버킷리스트', icon: '🌟', key: 'bucket' },
+    { v: '기타', label: '기타', icon: '📌', key: 'etc' },
+  ];
+  const CHECK_CAT_MAP = Object.fromEntries(CHECK_CATS.map(c => [c.v, c]));
+  function checkCatLabel(v) { return (CHECK_CAT_MAP[v] || CHECK_CAT_MAP['기타']).label; }
+  function checkParse(m) {
+    const loc = String((m && m.location) || '');
+    let cat = '기타', done = false, by = '';
+    if (loc.indexOf('chk:') === 0) {
+      loc.slice(4).split(';').forEach(seg => {
+        const i = seg.indexOf('='); if (i < 0) return;
+        const k = seg.slice(0, i).trim(), v = seg.slice(i + 1).trim();
+        if (k === 'cat') cat = CHECK_CAT_MAP[v] ? v : '기타';
+        else if (k === 'done') done = (v === '1' || v === 'true');
+        else if (k === 'by') by = v;
+      });
+    }
+    return { cat, done, by };
+  }
+  function checkLocation(cat, done, by) {
+    const c = CHECK_CAT_MAP[cat] ? cat : '기타';
+    const who = String(by || '').replace(/[;=]/g, ' ').trim();
+    return `chk:cat=${c};done=${done ? 1 : 0};by=${who}`;
+  }
+
+  const PLACE_CATS = [
+    { v: '맛집', label: '맛집', icon: '🍽️', key: 'food' },
+    { v: '카페', label: '카페', icon: '☕', key: 'cafe' },
+    { v: '술집', label: '술집', icon: '🍶', key: 'bar' },
+    { v: '기타', label: '기타', icon: '📍', key: 'etc' },
+  ];
+  const PLACE_CAT_MAP = Object.fromEntries(PLACE_CATS.map(c => [c.v, c]));
+  const PLACE_STATUS = { visited: '다녀옴', want: '가볼 곳' };
+  const PLACE_REVISIT = { yes: '또 갈래요', maybe: '보통', no: '패스' };
+  function placeCatLabel(v) { return (PLACE_CAT_MAP[v] || PLACE_CAT_MAP['기타']).label; }
+  function placeCatIcon(v) { return (PLACE_CAT_MAP[v] || PLACE_CAT_MAP['기타']).icon; }
+  function placeParse(m) {
+    const loc = String((m && m.location) || '');
+    let cat = '맛집', rating = 0, status = 'visited', revisit = '';
+    if (loc.indexOf('plc:') === 0) {
+      loc.slice(4).split(';').forEach(seg => {
+        const i = seg.indexOf('='); if (i < 0) return;
+        const k = seg.slice(0, i).trim(), v = seg.slice(i + 1).trim();
+        if (k === 'cat') cat = PLACE_CAT_MAP[v] ? v : '기타';
+        else if (k === 'rating') { const n = Math.round(Number(v)); rating = isFinite(n) ? Math.max(0, Math.min(5, n)) : 0; }
+        else if (k === 'status') status = (v === 'want') ? 'want' : 'visited';
+        else if (k === 'revisit') revisit = PLACE_REVISIT[v] ? v : '';
+      });
+    }
+    return { cat, rating, status, revisit };
+  }
+  function placeLocation(cat, rating, status, revisit) {
+    const c = PLACE_CAT_MAP[cat] ? cat : '기타';
+    const n = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    return `plc:cat=${c};rating=${n};status=${status === 'want' ? 'want' : 'visited'};revisit=${PLACE_REVISIT[revisit] ? revisit : ''}`;
+  }
+  function placeRegionText(p) { return [p && p.sido, p && p.sigungu].filter(Boolean).join(' '); }
+  function starsText(n) { const k = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(k) + '☆'.repeat(5 - k); }
   function ddayRepeat(m) { const l = String((m && m.location) || ''); return l === DD_MAIN || l === DD_ANNUAL ? l : DD_ONCE; }
   function ymdUTC(ds) { const p = String(ds).split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
   function ymdFromUTC(ms) { const d = new Date(ms); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; }
@@ -225,7 +297,7 @@
   /* ═══════════════ state ═══════════════ */
   const S = {
     ready: false, status: null, token: null,
-    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [] },
+    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [] },
     memYear: 'all', memAuthor: 'all', memTag: 'all', memQuery: '',
     memView: 'timeline',          // 보기 방식: 'timeline' | 'calendar' | 'map' | 'dday' | 'settings'
     calYm: null, calSel: null,   // 📅 캘린더: 보고 있는 달(YYYY-MM) · 선택한 날짜(YYYY-MM-DD)
@@ -238,6 +310,8 @@
     userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
+    checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
+    placeStatus: 'all', placeCat: 'all', placeQuery: '', placeDraft: null, // 🍽️ 맛집·카페 수첩 필터 · 검색어 · 작성/수정 초안
     memMonth: 'all',              // 월별 막대 클릭 시 임시 월 필터(YYYY-MM) — 기본 전체
     statsYear: null,              // 📊 통계 모달에서 보고 있는 연도('all' 또는 'YYYY')
     random: null,                 // 🎲 어디 갈까? 랜덤 뽑기 상태 { mode, sido, result, rolling, runId }
@@ -414,6 +488,17 @@
       add({ id: 's:' + sc.id, kind: 'schedule', icon: '📅', ts: sc.created_at || '', author: a,
         title: '새 일정', text: `${a}님이 새 일정을 등록했어요: ${sc.title || '일정'} (${schedDateLabel(sc)})`, target: { type: 'schedule', id: sc.id } });
     }
+    for (const ck of S.data.checks) {
+      const cp = checkParse(ck);
+      add({ id: 'k:' + ck.id, kind: 'check', icon: '📝', ts: ck.created_at || '', author: notifItemAuthor(ck, 'check'),
+        title: '체크리스트', text: `${checkCatLabel(cp.cat)} · ‘${ck.title || '항목'}’ 항목을 추가했어요`, target: { type: 'check', id: ck.id } });
+    }
+    for (const pl of S.data.places) {
+      const pp = placeParse(pl);
+      const rg = placeRegionText(pl);
+      add({ id: 'p:' + pl.id, kind: 'place', icon: '🍽️', ts: pl.created_at || '', author: notifItemAuthor(pl, 'place'),
+        title: '맛집 수첩', text: `‘${pl.title || '가게'}’ 추가 · ${pp.status === 'want' ? '가볼 곳' : '다녀옴'} · ${placeCatLabel(pp.cat)}${rg ? ' · ' + rg : ''}`, target: { type: 'place', id: pl.id } });
+    }
     out.sort((a, b) => ((Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0)) || String(b.id).localeCompare(String(a.id)));
     return out;
   }
@@ -459,7 +544,7 @@
         </span>
         <span class="d-notif-arr" aria-hidden="true">›</span>
       </button>`;
-    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정을 남기면 여기에 모여요</div></div>`;
+    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집을 남기면 여기에 모여요</div></div>`;
     return `<div class="modal-backdrop d-notif-backdrop" data-act="modal-backdrop"><div class="modal d-notif-modal" id="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
       <div class="modal-head">
         <h3 class="modal-title" id="notif-modal-title">🔔 알림함${unread ? ` <span class="d-notif-count">${unread}</span>` : ''}</h3>
@@ -516,6 +601,18 @@
       }
       return;
     }
+    if (t.type === 'check') {
+      S.checkCat = 'all'; S.modal = { type: 'check' }; histLastKey = ''; pushHist('modal:check');
+      renderModal();
+      if (t.id) setTimeout(() => { const el = $('#check-item-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
+      return;
+    }
+    if (t.type === 'place') {
+      S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.modal = { type: 'place' }; histLastKey = ''; pushHist('modal:place');
+      renderModal();
+      if (t.id) setTimeout(() => { const el = $('#place-card-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
+      return;
+    }
     S.modal = null; render();
   }
 
@@ -537,6 +634,8 @@
       wishes: all.filter(isWish),
       schedules: all.filter(isSchedule),
       shifts: all.filter(isShift),
+      checks: all.filter(isCheck),
+      places: all.filter(isPlace),
     };
     const yrs = memoryYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
@@ -1725,6 +1824,7 @@
             <button type="button" class="d-calbtn d-caltoday" data-act="cal-today" id="cal-today-btn">오늘</button>
           </div>
           <div class="d-calactions">
+            <button type="button" class="d-calbtn d-calbtn-check" data-act="check-open" id="cal-check-btn">📝 체크</button>
             <button type="button" class="d-calbtn d-calbtn-shift" data-act="shift-bulk-open" id="cal-shift-btn">🗓️ 근무표 입력</button>
             <button type="button" class="d-calbtn" data-act="cal-ics" id="cal-ics-btn" aria-label="이 달의 약속 일정과 근무표를 .ics 파일로 내보내기" title="폰 기본 캘린더로 내보내기 (.ics)">📆 .ics</button>
             <button type="button" class="btn btn-primary btn-sm d-caladd-btn" data-act="sched-add" id="cal-add-btn">+ 일정 추가</button>
@@ -2472,10 +2572,16 @@
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
         <div class="d-head-actions">
-          <button class="btn btn-sm d-stats-btn" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기">📊 통계</button>
-          <button class="btn btn-sm d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
-          <button class="btn btn-sm" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
-          <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
+          <div class="d-head-tools" role="group" aria-label="도구">
+            <button class="btn btn-sm d-stats-btn" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기">📊 통계</button>
+            ${isMap ? '' : '<button class="btn btn-sm d-check-btn" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기">📝 체크</button>'}
+            <button class="btn btn-sm d-place-btn" data-act="place-open" id="btn-place-open" aria-label="우리 맛집·카페 수첩 열기">🍽️ 맛집</button>
+          </div>
+          <div class="d-head-main" role="group" aria-label="기록 추가">
+            <button class="btn btn-sm d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
+            <button class="btn btn-sm" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
+            <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
+          </div>
         </div>
       </div>
       ${filterBar}
@@ -2930,11 +3036,19 @@
     if (S.modal && S.modal.type === 'sched-edit' && S.schedDraft && S.schedDraft.busy) return;
     if (S.modal && S.modal.type === 'shift-edit' && S.shiftDraft && S.shiftDraft.busy) return;
     if (S.modal && S.modal.type === 'shift-bulk' && S.shiftBulk && S.shiftBulk.busy) return;
+    // 🍽️ 맛집 추가/수정 폼에서 뒤로가기·취소 → 수첩 목록으로 한 단계만 돌아간다
+    if (S.modal && S.modal.type === 'place-edit') {
+      if (S.placeDraft && S.placeDraft.busy) return;
+      S.placeDraft = null; S.modal = { type: 'place' }; histLastKey = '';
+      renderModal();
+      return;
+    }
     closeDraftCleanup();
     S.ddayDraft = null;
     S.schedDraft = null;
     S.shiftDraft = null;
     S.shiftBulk = null;
+    S.placeDraft = null;
     S.modal = null;
     histLastKey = '';
     renderModal();
@@ -2995,6 +3109,12 @@
         html = statsModalHTML();
       } else if (S.modal.type === 'random') {
         html = randomModalHTML();
+      } else if (S.modal.type === 'check') {
+        html = checkModalHTML();
+      } else if (S.modal.type === 'place') {
+        html = placeModalHTML();
+      } else if (S.modal.type === 'place-edit') {
+        html = placeEditModalHTML();
       }
     }
     root.innerHTML = html;
@@ -3006,6 +3126,388 @@
     const bg = document.querySelector('.modal-backdrop'); const st = bg ? bg.scrollTop : 0;
     renderModal();
     const bg2 = document.querySelector('.modal-backdrop'); if (bg2) bg2.scrollTop = st;
+  }
+
+  /* ═══════════════ 📝 같이 쓰는 체크리스트 (tag='__check__') ═══════════════
+     DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그 '__check__' 로 재활용한다.
+       · title = 항목 내용, memo = 짧은 메모(선택), start_date = 등록일, author_label = 등록한 사람
+       · location = 'chk:cat={여행|장보기|버킷|기타};done={0|1};by={체크한사람}'
+     둘 다 같은 목록을 보고, 항목 체크는 누른 사람 기준으로 즉시 DB 에 저장한다. */
+  let checkBusy = false, placeBusy = false;
+
+  function checkEntries() { return S.data.checks.map(m => ({ m, p: checkParse(m) })); }
+  function checkFiltered() {
+    const all = checkEntries();
+    const list = S.checkCat === 'all' ? all : all.filter(x => x.p.cat === S.checkCat);
+    const und = list.filter(x => !x.p.done).sort((a, b) => String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')) || String(b.m.id).localeCompare(String(a.m.id)));
+    const dn = list.filter(x => x.p.done).sort((a, b) => String(b.m.updated_at || b.m.created_at || '').localeCompare(String(a.m.updated_at || a.m.created_at || '')) || String(b.m.id).localeCompare(String(a.m.id)));
+    return { all, list, und, dn };
+  }
+  function checkProgressHTML(fp) {
+    const total = fp.list.length, done = fp.dn.length;
+    const pc = total ? Math.round(done / total * 100) : 0;
+    return `<div class="d-check-prog" id="check-progress">
+      <div class="d-check-prog-top"><b id="check-progress-text">완료 ${done} / ${total}</b><span>${pc}%</span></div>
+      <div class="d-check-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="체크리스트 진행률"><i id="check-progress-fill" style="width:${pc}%"></i></div>
+    </div>`;
+  }
+  function checkItemHTML(x) {
+    const m = x.m, p = x.p;
+    const by = p.by ? (p.by === currentAuthor() ? myDisplayName() : p.by) : '';
+    return `<div class="d-check-item${p.done ? ' done' : ''}" id="check-item-${esc(m.id)}" data-check-id="${esc(m.id)}">
+      <button type="button" class="d-check-box${p.done ? ' on' : ''}" data-act="check-toggle" data-id="${esc(m.id)}" id="check-toggle-${esc(m.id)}" role="checkbox" aria-checked="${p.done}" aria-label="${esc(m.title)} ${p.done ? '완료 취소' : '완료 체크'}">${p.done ? '✓' : ''}</button>
+      <div class="d-check-body">
+        <div class="d-check-title">${esc(m.title)}</div>
+        ${m.memo ? `<div class="d-check-memo">${esc(m.memo)}</div>` : ''}
+        <div class="d-check-meta"><span class="d-check-cat">${esc(checkCatLabel(p.cat))}</span>${p.done && by ? `<span class="d-check-by">✓ ${esc(by)} 확인</span>` : ''}<span class="d-check-author">✍️ ${esc(shownAuthor(m.author_label))}</span></div>
+      </div>
+      <button type="button" class="d-check-del" data-act="check-delete" data-id="${esc(m.id)}" id="check-del-${esc(m.id)}" aria-label="${esc(m.title)} 삭제">✕</button>
+    </div>`;
+  }
+  function checkModalHTML() {
+    const fp = checkFiltered();
+    const cats = [{ v: 'all', label: '전체', key: 'all' }].concat(CHECK_CATS);
+    const curAddCat = CHECK_CAT_MAP[S.checkAddCat] ? S.checkAddCat : '기타';
+    const rows = fp.und.concat(fp.dn).map(checkItemHTML).join('');
+    const body = fp.list.length
+      ? `<div class="d-check-list" id="check-list">${rows}</div>`
+      : `<div class="d-check-empty" id="check-empty"><span class="big">📝</span>${S.checkCat === 'all' ? '아직 체크리스트 항목이 없어요' : `‘${esc(checkCatLabel(S.checkCat))}’ 분류엔 아직 항목이 없어요`}<div>위에 할 일을 적고 추가하면 둘 다 함께 볼 수 있어요</div></div>`;
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-check-modal" id="check-modal" role="dialog" aria-modal="true" aria-labelledby="check-modal-title">
+      <div class="modal-head">
+        <h3 class="modal-title" id="check-modal-title">📝 같이 쓰는 체크리스트</h3>
+        <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        ${checkProgressHTML(fp)}
+        <div class="chips d-check-chips" id="check-cat-chips" role="group" aria-label="체크리스트 분류">${cats.map(c => `<button type="button" class="chip${S.checkCat === c.v ? ' on' : ''}" data-act="check-cat" data-val="${esc(c.v)}" id="chk-cat-${esc(c.key)}" aria-pressed="${S.checkCat === c.v}">${esc(c.label)}</button>`).join('')}</div>
+        <div class="d-check-addrow">
+          <input class="input d-check-input" id="check-add-input" type="text" maxlength="80" placeholder="항목 입력 (예: 충전기 · 칫솔)" autocomplete="off" aria-label="체크리스트 항목 입력">
+          <select class="select d-check-sel" id="check-add-cat" aria-label="분류 선택">${CHECK_CATS.map(c => `<option value="${esc(c.v)}" ${curAddCat === c.v ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>
+          <button type="button" class="btn btn-primary btn-sm d-check-addbtn" data-act="check-add" id="check-add-btn">추가</button>
+        </div>
+        ${body}
+        <div class="modal-foot d-check-foot">
+          <span class="d-check-foot-txt">완료한 항목은 맨 아래로 모아 보여 줘요</span>
+          <button type="button" class="btn btn-sm d-check-clear" data-act="check-clear-done" id="check-clear-done-btn" ${fp.dn.length ? '' : 'disabled'}>완료 항목 정리${fp.dn.length ? ` (${fp.dn.length})` : ''}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+
+  function openCheckModal() {
+    S.modal = { type: 'check' };
+    pushHist('modal:check');
+    renderModal();
+  }
+  async function addCheckItem() {
+    if (checkBusy) return;
+    const inp = $('#check-add-input'); if (!inp) return;
+    const title = String(inp.value || '').trim();
+    if (!title) { toast('항목을 입력해 주세요', true); try { inp.focus(); } catch (e) { } return; }
+    if (title.length > 80) { toast('항목은 80자 이하로 입력해 주세요', true); return; }
+    const sel = $('#check-add-cat');
+    const cat = sel && CHECK_CAT_MAP[sel.value] ? sel.value : '기타';
+    S.checkAddCat = cat;
+    checkBusy = true;
+    try {
+      const me = currentAuthor();
+      const payload = {
+        title, start_date: todayKST(), end_date: null, sido: null, sigungu: null,
+        location: checkLocation(cat, false, ''), tag: CHECK_TAG, author_label: me, memo: null,
+      };
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '항목이 너무 길어요' : '항목을 추가하지 못했어요');
+      await loadData();
+      renderModalKeepScroll();
+      const i2 = $('#check-add-input'); if (i2) { try { i2.focus(); } catch (e) { } }
+      toast('체크리스트에 추가했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { checkBusy = false; authLost(); return; }
+      toast(e && e.message ? e.message : '항목을 추가하지 못했어요', true);
+    } finally { checkBusy = false; }
+  }
+  async function toggleCheckItem(id) {
+    if (!id || checkBusy) return;
+    const m = S.data.checks.find(x => x.id === id); if (!m) return;
+    const p = checkParse(m);
+    const me = currentAuthor();
+    const nextDone = !p.done;
+    checkBusy = true;
+    try {
+      const payload = {
+        id: m.id, title: m.title || '', start_date: m.start_date || todayKST(), end_date: null,
+        sido: null, sigungu: null,
+        location: checkLocation(p.cat, nextDone, nextDone ? me : ''),
+        tag: CHECK_TAG, author_label: m.author_label || me, memo: m.memo || null,
+      };
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error('체크 상태를 저장하지 못했어요');
+      await loadData();
+      renderModalKeepScroll();
+      toast(nextDone ? '완료! 맨 아래로 모았어요' : '체크를 풀었어요');
+    } catch (e) {
+      if (e instanceof AuthError) { checkBusy = false; authLost(); return; }
+      toast(e && e.message ? e.message : '체크 상태를 저장하지 못했어요', true);
+    } finally { checkBusy = false; }
+  }
+  async function deleteCheckItem(id) {
+    if (!id || checkBusy) return;
+    checkBusy = true;
+    try {
+      const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+      if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('항목을 삭제하지 못했어요');
+      await loadData();
+      renderModalKeepScroll();
+      toast('항목을 삭제했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { checkBusy = false; authLost(); return; }
+      toast(e && e.message ? e.message : '항목을 삭제하지 못했어요', true);
+    } finally { checkBusy = false; }
+  }
+  async function clearDoneChecks() {
+    if (checkBusy) return;
+    const fp = checkFiltered();
+    const ids = fp.dn.map(x => x.m.id);
+    if (!ids.length) { toast('정리할 완료 항목이 없어요'); return; }
+    if (!confirm(`완료된 항목 ${ids.length}개를 정리할까요?\n정리한 항목은 되돌릴 수 없어요.`)) return;
+    checkBusy = true;
+    try {
+      for (const id of ids) {
+        const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+        if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('완료 항목을 정리하지 못했어요');
+      }
+      await loadData();
+      renderModalKeepScroll();
+      toast(`완료 항목 ${ids.length}개를 정리했어요`);
+    } catch (e) {
+      if (e instanceof AuthError) { checkBusy = false; authLost(); return; }
+      toast(e && e.message ? e.message : '완료 항목을 정리하지 못했어요', true);
+    } finally { checkBusy = false; }
+  }
+
+  /* ═══════════════ 🍽️ 우리 맛집·카페 수첩 (tag='__place__') ═══════════════
+     DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그 '__place__' 로 재활용한다.
+       · title = 가게 이름, sido/sigungu = 지역(선택), memo = 한 줄 평/추천 메뉴, start_date = 등록일, author_label = 작성자
+       · location = 'plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}' */
+  function placeEntries() {
+    return S.data.places.map(m => ({ m, p: placeParse(m) }))
+      .sort((a, b) => String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')) || String(b.m.id).localeCompare(String(a.m.id)));
+  }
+  function placeFiltered() {
+    let list = placeEntries();
+    if (S.placeStatus === 'visited') list = list.filter(x => x.p.status === 'visited');
+    else if (S.placeStatus === 'want') list = list.filter(x => x.p.status === 'want');
+    else if (S.placeStatus === 'revisit') list = list.filter(x => x.p.revisit === 'yes');
+    if (S.placeCat !== 'all') list = list.filter(x => x.p.cat === S.placeCat);
+    const q = String(S.placeQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(x => [x.m.title, x.m.memo, x.m.sido, x.m.sigungu, placeCatLabel(x.p.cat), PLACE_STATUS[x.p.status], PLACE_REVISIT[x.p.revisit]]
+        .filter(Boolean).join(' ').toLowerCase().includes(q));
+    }
+    return list;
+  }
+  function placeCardHTML(x) {
+    const m = x.m, p = x.p;
+    const region = placeRegionText(m);
+    const canMap = !!(m.sido && SIDO_SET.has(m.sido));
+    const want = p.status === 'want';
+    return `<div class="d-place-card" id="place-card-${esc(m.id)}" data-place-id="${esc(m.id)}">
+      <div class="d-place-top">
+        <span class="d-place-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
+        <div class="d-place-main">
+          <div class="d-place-name">${esc(m.title)}</div>
+          <div class="d-place-badges">
+            <span class="d-place-badge cat">${esc(placeCatLabel(p.cat))}</span>
+            <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
+            ${p.rating ? `<span class="d-place-stars" id="place-stars-${esc(m.id)}" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : ''}
+            ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
+          </div>
+          ${region ? `<div class="d-place-region">📍 ${esc(region)}</div>` : ''}
+          ${m.memo ? `<div class="d-place-memo">${esc(m.memo)}</div>` : ''}
+          <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
+        </div>
+      </div>
+      <div class="d-place-acts">
+        ${canMap ? `<button type="button" class="d-place-act map" data-act="place-to-map" data-id="${esc(m.id)}" id="place-map-${esc(m.id)}">🗺️ 지도에서 보기</button>` : ''}
+        <button type="button" class="d-place-act" data-act="place-edit" data-id="${esc(m.id)}" id="place-edit-${esc(m.id)}">수정</button>
+        <button type="button" class="d-place-act danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-del-${esc(m.id)}">삭제</button>
+      </div>
+    </div>`;
+  }
+  function placeListInnerHTML() {
+    const all = placeEntries();
+    const list = placeFiltered();
+    if (list.length) return list.map(placeCardHTML).join('');
+    return `<div class="d-place-empty" id="place-empty"><span class="big">🍽️</span>${all.length ? '조건에 맞는 곳이 없어요' : '아직 기록한 맛집·카페가 없어요'}<div>${all.length ? '필터나 검색어를 바꿔 보세요' : '+ 추가 로 가게를 적어 두면 둘 다 함께 볼 수 있어요'}</div></div>`;
+  }
+  function placeModalHTML() {
+    const all = placeEntries();
+    const statusChips = [{ v: 'all', label: '전체' }, { v: 'visited', label: '다녀옴' }, { v: 'want', label: '가볼 곳' }, { v: 'revisit', label: '⭐ 재방문' }];
+    const catChips = [{ v: 'all', label: '전체' }].concat(PLACE_CATS.map(c => ({ v: c.v, label: `${c.icon} ${c.label}` })));
+    const q = String(S.placeQuery || '');
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-modal" id="place-modal" role="dialog" aria-modal="true" aria-labelledby="place-modal-title">
+      <div class="modal-head d-place-modal-head">
+        <h3 class="modal-title" id="place-modal-title">🍽️ 우리 맛집·카페 수첩 <span class="d-place-count" id="place-count">${all.length}</span></h3>
+        <div class="d-place-headbtns">
+          <button type="button" class="btn btn-primary btn-sm d-place-addbtn" data-act="place-add" id="place-add-btn">+ 추가</button>
+          <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
+        </div>
+      </div>
+      <div class="modal-body d-place-body">
+        <div class="d-search d-place-search">
+          <input id="place-search" type="search" data-input="place-search" placeholder="가게명 · 지역 · 메모 검색" value="${esc(q)}" autocomplete="off" aria-label="맛집 수첩 검색">
+          <button type="button" class="d-search-clear" data-act="place-search-clear" id="place-search-clear" aria-label="검색어 지우기"${q.trim() ? '' : ' hidden'}>✕</button>
+        </div>
+        <div class="d-place-filters">
+          <div class="chips d-place-frow" id="place-status-chips" role="group" aria-label="방문 상태 필터">${statusChips.map(c => `<button type="button" class="chip${S.placeStatus === c.v ? ' on' : ''}" data-act="place-status" data-val="${c.v}" id="place-st-${c.v}" aria-pressed="${S.placeStatus === c.v}">${esc(c.label)}</button>`).join('')}</div>
+          <div class="chips d-place-frow" id="place-cat-chips" role="group" aria-label="유형 필터">${catChips.map(c => `<button type="button" class="chip${S.placeCat === c.v ? ' on' : ''}" data-act="place-cat" data-val="${esc(c.v)}" id="place-cat-${c.v === 'all' ? 'all' : (PLACE_CAT_MAP[c.v] || {}).key || 'etc'}" aria-pressed="${S.placeCat === c.v}">${esc(c.label)}</button>`).join('')}</div>
+        </div>
+        <div class="d-place-list" id="place-list">${placeListInnerHTML()}</div>
+      </div>
+    </div></div>`;
+  }
+  function placeEditModalHTML() {
+    const d = S.placeDraft; if (!d) return '';
+    const isNew = !d.id;
+    const sgs = d.sido && SIDO_SET.has(d.sido) ? sigunguNamesOf(d.sido) : [];
+    const catBtns = PLACE_CATS.map(c => `<button type="button" class="d-place-opt${d.cat === c.v ? ' on' : ''}" data-act="place-draft-cat" data-val="${esc(c.v)}" id="place-draft-cat-${esc(c.key)}" aria-pressed="${d.cat === c.v}" ${d.busy ? 'disabled' : ''}>${c.icon} ${esc(c.label)}</button>`).join('');
+    const statusBtns = [{ v: 'want', l: '가볼 곳', i: '📌' }, { v: 'visited', l: '다녀옴', i: '✅' }].map(s => `<button type="button" class="d-place-opt${d.status === s.v ? ' on' : ''}" data-act="place-draft-status" data-val="${s.v}" id="place-draft-status-${s.v}" aria-pressed="${d.status === s.v}" ${d.busy ? 'disabled' : ''}>${s.i} ${s.l}</button>`).join('');
+    const revBtns = [['yes', '또 갈래요'], ['maybe', '보통'], ['no', '패스']].map(([v, l]) => `<button type="button" class="d-place-opt${d.revisit === v ? ' on' : ''}" data-act="place-draft-revisit" data-val="${v}" id="place-draft-rev-${v}" aria-pressed="${d.revisit === v}" ${d.busy ? 'disabled' : ''}>${l}</button>`).join('');
+    const stars = [1, 2, 3, 4, 5].map(n => `<button type="button" class="d-place-star${d.rating >= n ? ' on' : ''}" data-act="place-draft-star" data-val="${n}" id="place-star-${n}" aria-label="별점 ${n}점" aria-pressed="${d.rating >= n}" ${d.busy ? 'disabled' : ''}>${d.rating >= n ? '★' : '☆'}</button>`).join('');
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-edit-modal" id="place-edit-modal" role="dialog" aria-modal="true" aria-labelledby="place-edit-title">
+      <div class="modal-head"><h3 class="modal-title" id="place-edit-title">${isNew ? '🍽️ 맛집·카페 추가' : '🍽️ 맛집·카페 수정'}</h3><button type="button" class="icon-btn" data-act="place-cancel" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="place-title">가게 이름 <span class="d-req">*</span></label><input class="input" id="place-title" data-pd="title" maxlength="60" placeholder="예: 금문도 · 콘부" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
+        <div class="field"><label>유형</label><div class="d-place-opts" role="group" aria-label="유형">${catBtns}</div></div>
+        <div class="field"><label>상태</label><div class="d-place-opts" role="group" aria-label="방문 상태">${statusBtns}</div></div>
+        <div class="field"><label>별점 <span class="d-place-star-val" id="place-star-val">${d.rating ? d.rating + '점' : '아직 없음'}</span></label><div class="d-place-stars-pick" role="group" aria-label="별점">${stars}</div></div>
+        <div class="field"><label>재방문 의사</label><div class="d-place-opts" role="group" aria-label="재방문 의사">${revBtns}</div></div>
+        <div class="field-row">
+          <div class="field"><label for="place-sido">시·도 <span class="d-opt">(선택)</span></label>
+            <select class="select" id="place-sido" data-change="place-sido" ${d.busy ? 'disabled' : ''}>
+              <option value="" ${!d.sido ? 'selected' : ''}>선택 안 함</option>
+              ${SIDO_NAMES.map(sn => `<option value="${esc(sn)}" ${d.sido === sn ? 'selected' : ''}>${esc(sn)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label for="place-sigungu">시·군·구 <span class="d-opt">(선택)</span></label>
+            <select class="select" id="place-sigungu" data-change="place-sigungu" ${(!d.sido || d.busy) ? 'disabled' : ''}>
+              <option value="" ${!d.sigungu ? 'selected' : ''}>${d.sido ? '선택 안 함' : '시·도를 먼저 선택'}</option>
+              ${sgs.map(gn => `<option value="${esc(gn)}" ${d.sigungu === gn ? 'selected' : ''}>${esc(gn)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="field"><label for="place-memo">한 줄 평 · 추천 메뉴 <span class="d-opt">(선택)</span></label><input class="input" id="place-memo" data-pd="memo" maxlength="200" placeholder="예: 흑임자 콩국수 추천 · 웨이팅 있음" value="${esc(d.memo)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
+        <div class="modal-foot">
+          ${!isNew ? `<button type="button" class="btn btn-danger" data-act="place-delete" data-id="${esc(d.id)}" id="place-form-del-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
+          <button type="button" class="btn" data-act="place-cancel" ${d.busy ? 'disabled' : ''}>취소</button>
+          <button type="button" class="btn btn-primary" data-act="place-save" id="place-save-btn" ${d.busy ? 'disabled' : ''}>${d.busy ? '저장 중…' : (isNew ? '추가' : '저장')}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+
+  function openPlaceModal() {
+    S.modal = { type: 'place' };
+    pushHist('modal:place');
+    renderModal();
+  }
+  function openPlaceEdit(id) {
+    let m = null;
+    if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
+    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '' };
+    S.placeDraft = {
+      id: m ? m.id : null,
+      title: m ? (m.title || '') : '',
+      cat: p.cat, status: p.status, rating: p.rating, revisit: p.revisit,
+      sido: m ? (m.sido || '') : '', sigungu: m ? (m.sigungu || '') : '',
+      memo: m ? (m.memo || '') : '',
+      start_date: m ? (m.start_date || todayKST()) : todayKST(),
+      author_label: (m && m.author_label) || currentAuthor(),
+      busy: false,
+    };
+    S.modal = { type: 'place-edit' };
+    pushHist('modal:place-edit');
+    renderModal();
+    setTimeout(() => {
+      const el = $('#place-title'); if (!el || el.disabled) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.closest && ae.closest('#place-edit-modal')) return;
+      el.focus();
+    }, 30);
+  }
+  async function savePlaceDraft() {
+    const d = S.placeDraft; if (!d || d.busy) return;
+    const title = String(d.title || '').trim();
+    if (!title) { toast('가게 이름을 입력해 주세요', true); const el = $('#place-title'); if (el) el.focus(); return; }
+    if (title.length > 60) { toast('가게 이름은 60자 이하로 입력해 주세요', true); return; }
+    const sido = (d.sido && SIDO_SET.has(d.sido)) ? d.sido : '';
+    const sigungu = (sido && d.sigungu && sigunguNamesOf(sido).includes(d.sigungu)) ? d.sigungu : '';
+    const cat = PLACE_CAT_MAP[d.cat] ? d.cat : '맛집';
+    const status = d.status === 'want' ? 'want' : 'visited';
+    const rating = Math.max(0, Math.min(5, Math.round(Number(d.rating) || 0)));
+    const revisit = PLACE_REVISIT[d.revisit] ? d.revisit : '';
+    const wasEdit = !!d.id;
+    d.busy = true; renderModalKeepScroll();
+    try {
+      const payload = {
+        title, start_date: d.start_date || todayKST(), end_date: null,
+        sido: sido || null, sigungu: sigungu || null,
+        location: placeLocation(cat, rating, status, revisit),
+        tag: PLACE_TAG, author_label: d.author_label || currentAuthor(),
+        memo: String(d.memo || '').trim() || null,
+      };
+      if (d.id) payload.id = d.id;
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '맛집 수첩에 저장하지 못했어요');
+      d.busy = false;
+      S.placeDraft = null;
+      S.modal = { type: 'place' };
+      histLastKey = '';
+      await loadData();
+      const y = window.scrollY;
+      render(); window.scrollTo(0, y);
+      toast(wasEdit ? '맛집 수첩을 수정했어요' : '맛집 수첩에 추가했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      d.busy = false;
+      try { await loadData(); } catch (e2) { }
+      if (S.placeDraft === d) renderModal();
+      toast(e && e.message ? e.message : '저장하지 못했어요', true);
+    }
+  }
+  async function deletePlace(id) {
+    if (!id || placeBusy) return;
+    const m = S.data.places.find(x => x.id === id);
+    if (!confirm(`‘${(m && m.title) || '가게'}’을(를) 맛집 수첩에서 삭제할까요?`)) return;
+    placeBusy = true;
+    try {
+      const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+      if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('삭제하지 못했어요');
+      if (S.placeDraft && S.placeDraft.id === id) S.placeDraft = null;
+      if (S.modal && S.modal.type === 'place-edit') { S.modal = { type: 'place' }; histLastKey = ''; }
+      await loadData();
+      const y = window.scrollY;
+      render(); window.scrollTo(0, y);
+      toast('맛집 수첩에서 삭제했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { placeBusy = false; authLost(); return; }
+      toast(e && e.message ? e.message : '삭제하지 못했어요', true);
+    } finally { placeBusy = false; }
+  }
+  function placeToMap(id) {
+    const m = S.data.places.find(x => x.id === id);
+    if (!m || !m.sido || !SIDO_SET.has(m.sido)) { toast('지역이 지정된 가게만 지도에서 볼 수 있어요', true); return; }
+    S.placeDraft = null;
+    S.modal = null;
+    S.memView = 'map';
+    S.mapSido = m.sido; S.mapSidoPrev = m.sido; S.mapStep = 2;
+    S.mapSigungu = (m.sigungu && sigunguNamesOf(m.sido).includes(m.sigungu)) ? m.sigungu : null;
+    S.mapFocusMem = null;
+    histLastKey = '';
+    pushHist('map2');
+    render();
+    scrollToMap();
+    setTimeout(() => { const el = $('#map-step-2'); if (el) scrollElTop(el, 10); }, 30);
   }
 
   function memCommentsHTML(m, cmts) {
@@ -4295,7 +4797,7 @@
 
   /* ═══════════════ events ═══════════════ */
   let acting = false;
-  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save']);
+  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save', 'place-save']);
 
   async function handleAct(act, el) {
     if (acting && GUARDED.has(act)) return;
@@ -4312,7 +4814,8 @@
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
         S.calYm = null; S.calSel = null;
         S.userKey = null; S.userName = null; S.users = null;
-        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [] };
+        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [] };
+        S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.placeDraft = null;
         exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
         break;
@@ -4366,6 +4869,70 @@
       case 'random-show-map': { randomShowOnMap(); break; }
       case 'random-wish': { await randomToggleWish(); break; }
       case 'random-to-cal': { randomToCalendar(); break; }
+      /* ── 📝 같이 쓰는 체크리스트 ── */
+      case 'check-open': { openCheckModal(); break; }
+      case 'check-cat': {
+        const v = el.dataset.val;
+        S.checkCat = (v === 'all' || CHECK_CAT_MAP[v]) ? v : 'all';
+        renderModalKeepScroll();
+        break;
+      }
+      case 'check-add': await addCheckItem(); break;
+      case 'check-toggle': await toggleCheckItem(el.dataset.id); break;
+      case 'check-delete': await deleteCheckItem(el.dataset.id); break;
+      case 'check-clear-done': await clearDoneChecks(); break;
+      /* ── 🍽️ 우리 맛집·카페 수첩 ── */
+      case 'place-open': { openPlaceModal(); break; }
+      case 'place-add': openPlaceEdit(null); break;
+      case 'place-edit': openPlaceEdit(el.dataset.id); break;
+      case 'place-cancel': closeModal(); break;
+      case 'place-draft-cat': {
+        if (!S.placeDraft || S.placeDraft.busy) break;
+        const v = el.dataset.val; if (!PLACE_CAT_MAP[v]) break;
+        S.placeDraft.cat = v; renderModalKeepScroll();
+        break;
+      }
+      case 'place-draft-status': {
+        if (!S.placeDraft || S.placeDraft.busy) break;
+        const v = el.dataset.val === 'visited' ? 'visited' : 'want';
+        S.placeDraft.status = v; renderModalKeepScroll();
+        break;
+      }
+      case 'place-draft-star': {
+        if (!S.placeDraft || S.placeDraft.busy) break;
+        const n = Math.max(1, Math.min(5, Number(el.dataset.val) || 0));
+        S.placeDraft.rating = S.placeDraft.rating === n ? 0 : n;
+        renderModalKeepScroll();
+        break;
+      }
+      case 'place-draft-revisit': {
+        if (!S.placeDraft || S.placeDraft.busy) break;
+        const v = el.dataset.val; if (!PLACE_REVISIT[v]) break;
+        S.placeDraft.revisit = S.placeDraft.revisit === v ? '' : v;
+        renderModalKeepScroll();
+        break;
+      }
+      case 'place-save': acting = true; try { await savePlaceDraft(); } finally { acting = false; } break;
+      case 'place-delete': await deletePlace(el.dataset.id); break;
+      case 'place-status': {
+        const v = el.dataset.val;
+        S.placeStatus = (v === 'visited' || v === 'want' || v === 'revisit') ? v : 'all';
+        renderModalKeepScroll();
+        break;
+      }
+      case 'place-cat': {
+        const v = el.dataset.val;
+        S.placeCat = (v === 'all' || PLACE_CAT_MAP[v]) ? v : 'all';
+        renderModalKeepScroll();
+        break;
+      }
+      case 'place-search-clear': {
+        S.placeQuery = '';
+        renderModalKeepScroll();
+        const inp = $('#place-search'); if (inp) { try { inp.focus(); } catch (e) { } }
+        break;
+      }
+      case 'place-to-map': placeToMap(el.dataset.id); break;
       case 'photo-exif-repick': {
         // 새 기록 모달의 「📂 원본 파일로 다시 고르기」 — 같은 accept 없는 원본 파일 input 을 연다
         const inp = $('#mem-photo-exif-input');
@@ -4656,6 +5223,7 @@
   document.addEventListener('change', async ev => {
     const tgt = ev.target;
     if (tgt && tgt.matches) {
+      if (tgt.id === 'check-add-cat') { S.checkAddCat = CHECK_CAT_MAP[tgt.value] ? tgt.value : '기타'; return; }
       if (tgt.matches('[data-sc]')) { if (S.schedDraft) S.schedDraft[tgt.dataset.sc] = tgt.value; return; }
       if (tgt.matches('[data-she]')) { if (S.shiftDraft) S.shiftDraft[tgt.dataset.she] = tgt.value; return; }
       if (tgt.matches('[data-shb]')) {
@@ -4733,10 +5301,27 @@
         if (!S.draft) return;
         S.draft.sigungu = el.value || '';
       }
+      else if (k === 'place-sido') {
+        if (!S.placeDraft) return;
+        const v = el.value || '';
+        S.placeDraft.sido = (v && SIDO_SET.has(v)) ? v : '';
+        if (!S.placeDraft.sido || !sigunguNamesOf(S.placeDraft.sido).includes(S.placeDraft.sigungu)) S.placeDraft.sigungu = '';
+        renderModalKeepScroll();
+      }
+      else if (k === 'place-sigungu') {
+        if (!S.placeDraft) return;
+        const v = el.value || '';
+        S.placeDraft.sigungu = (v && S.placeDraft.sido && sigunguNamesOf(S.placeDraft.sido).includes(v)) ? v : '';
+      }
     } catch (e) { handleErr(e); }
   });
 
   document.addEventListener('input', ev => {
+    const pdEl = ev.target.closest('[data-pd]');
+    if (pdEl) {
+      if (S.placeDraft) S.placeDraft[pdEl.dataset.pd] = pdEl.value;
+      return;
+    }
     const ddEl = ev.target.closest('[data-dd]');
     if (ddEl) {
       if (S.ddayDraft) S.ddayDraft[ddEl.dataset.dd] = ddEl.value;
@@ -4758,6 +5343,13 @@
     const el = ev.target.closest('[data-input]');
     if (!el) return;
     const k = el.dataset.input;
+    if (k === 'place-search') {
+      S.placeQuery = el.value;
+      const box = $('#place-list');
+      if (box) box.innerHTML = placeListInnerHTML();
+      const clr = $('#place-search-clear'); if (clr) clr.hidden = !String(el.value || '').trim();
+      return;
+    }
     if (k === 'mem-search') {
       S.memQuery = el.value;
       const list = filteredMemories();
@@ -4774,6 +5366,11 @@
   });
 
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'check-add-input') {
+      ev.preventDefault();
+      if (!checkBusy) addCheckItem().catch(handleErr);
+      return;
+    }
     if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'comment-input') {
       ev.preventDefault();
       if (S.modal && S.modal.type === 'mem-view' && !commentBusy) addComment(S.modal.id).catch(handleErr);
