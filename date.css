@@ -568,3 +568,117 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   .d-wishbar-row{gap:6px}
   .d-wish-btn{padding:0 10px;font-size:12px}
 }
+
+/* ═══════════════════════════════════════════
+   v24 — 헤더 사용자 배지 · 🔔 알림함 · 슬림 디데이 · 사용자 선택 · 설정
+   ═══════════════════════════════════════════ */
+
+/* ── 헤더 오른쪽: 사용자 배지 + 알림 종 + 나가기 ── */
+.d-top-right{display:flex;align-items:center;gap:4px;flex:none;margin-left:auto}
+.d-top-in .d-top-right .btn{margin-left:0}
+.d-top-right .btn.btn-sm{height:34px;padding:0 10px;font-size:13px;border-radius:11px}
+@media (min-width:761px){ .d-top-in .d-top-right{margin-left:12px} }
+.d-user-chip{display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 9px;border-radius:999px;background:var(--rose-weak);color:var(--rose-d);font-size:11.5px;font-weight:800;white-space:nowrap;max-width:96px;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+.d-bell{position:relative;width:36px;height:36px;border:0;border-radius:12px;background:transparent;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1;cursor:pointer;color:inherit;-webkit-tap-highlight-color:transparent}
+.d-bell:hover{background:var(--gray)}
+.d-bell:active{transform:scale(.95)}
+.d-bell-ico{line-height:1}
+.d-bell-badge{position:absolute;top:2px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#ff3b5c;color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 0 0 2px #fff;font-variant-numeric:tabular-nums}
+.d-bell-badge[hidden]{display:none}
+@media (max-width:760px){
+  .d-top-right{gap:2px}
+  .d-top-right .btn.btn-sm{height:32px;padding:0 8px;font-size:12.5px}
+  .d-user-chip{height:28px;padding:0 8px;font-size:11px;max-width:78px}
+  .d-bell{width:34px;height:34px;font-size:17px}
+}
+
+/* ── 🔔 알림함 모달/드로어 ── */
+.d-notif-modal{max-width:480px}
+.d-notif-modal .modal-head{padding:16px 14px 8px 18px;align-items:center}
+.d-notif-headbtns{display:flex;align-items:center;gap:2px;flex:none}
+.d-notif-readall{border:1px solid #ffc4cf;background:var(--rose-bg);color:var(--rose-d);border-radius:999px;height:30px;padding:0 11px;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer}
+.d-notif-readall:disabled{opacity:.45;cursor:default}
+.d-notif-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--rose);color:#fff;font-size:11px;font-weight:800;vertical-align:1px;margin-left:3px;font-variant-numeric:tabular-nums}
+.d-notif-list{padding:4px 12px 16px;display:flex;flex-direction:column;gap:6px;max-height:min(68vh,560px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.d-notif-item{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:#fff;border-radius:14px;padding:9px 10px;text-align:left;min-width:0;font-family:inherit;cursor:pointer}
+.d-notif-item:hover{background:#fffafb}
+.d-notif-item:active{transform:scale(.995)}
+.d-notif-item.read{background:#fbfbfc;border-color:#eef0f3}
+.d-notif-item.read .d-notif-text{font-weight:600;color:var(--sub)}
+.d-notif-ico{flex:none;width:36px;height:36px;border-radius:12px;background:var(--rose-weak);display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}
+.d-notif-ico.heart{background:#ffe9ee;color:#e84764}
+.d-notif-ico.comment{background:#eef5ff}
+.d-notif-ico.wish{background:#fff4d6}
+.d-notif-ico.dday{background:#fff1d6}
+.d-notif-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-notif-top{display:flex;align-items:center;gap:6px;min-width:0}
+.d-notif-title{font-size:12px;font-weight:800;color:var(--rose-d);white-space:nowrap}
+.d-notif-item.read .d-notif-title{color:var(--sub)}
+.d-notif-time{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap;margin-left:auto}
+.d-notif-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#ff3b5c}
+.d-notif-text{font-size:13.5px;font-weight:700;color:var(--text);line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.d-notif-by{font-size:11px;color:var(--muted);font-weight:600}
+.d-notif-arr{flex:none;color:#d9a1ad;font-size:16px;line-height:1}
+.d-notif-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:30px 12px 26px;text-align:center;color:var(--sub);font-size:13px;font-weight:700;line-height:1.5}
+.d-notif-empty .big{font-size:30px}
+.d-notif-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
+@media (max-width:760px){
+  .d-notif-backdrop{padding:10px 8px}
+  .d-notif-modal .modal-head{padding:14px 10px 6px 16px}
+  .d-notif-list{padding:4px 10px 14px;max-height:70vh}
+}
+
+/* ── v24 슬림 디데이 히어로 ── */
+.d-hero.d-hero-dday{padding:12px 16px 11px;border-radius:20px;margin-bottom:12px;box-shadow:0 6px 18px rgba(255,110,130,.22)}
+.d-hero-dday .d-hero-mainrow{align-items:center;gap:10px}
+.d-hero-dday .d-hero-maininfo{display:flex;flex-direction:column;min-width:0;flex:1}
+.d-hero-dday .d-hero-topline{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;min-width:0}
+.d-hero-dday .hero-label{font-size:13px;font-weight:800;opacity:.96;line-height:1.3}
+.d-hero-dday .hero-sub{font-size:11.5px;opacity:.9;line-height:1.35}
+.d-hero-dday .d-dday-big{font-size:32px;line-height:1.06;margin:2px 0 0}
+.d-hero-dday .d-dday-big small{font-size:12.5px;margin-left:3px}
+.d-hero-dday .d-hero-managebtn{padding:6px 11px;font-size:11.5px;min-height:30px;border-radius:10px}
+.d-hero-dday .d-hero-slimrow{display:flex;align-items:center;gap:8px;margin-top:7px;flex-wrap:wrap}
+.d-hero-dday .d-dday-nextrow{width:auto;flex:0 1 auto;margin-top:0;padding:5px 10px;font-size:11.5px;border-radius:10px;gap:5px;min-height:0;line-height:1.3}
+.d-hero-dday .d-dday-next-badge{padding:1px 6px;font-size:10.5px;border-radius:7px}
+.d-hero-stats{font-size:11px;font-weight:600;opacity:.94;line-height:1.4;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.d-hero-stats b{font-weight:800;font-variant-numeric:tabular-nums}
+.d-hero.d-hero-slim{padding:16px 18px 14px;border-radius:20px;margin-bottom:12px}
+.d-hero.d-hero-slim .hero-value{font-size:28px;margin:2px 0 4px}
+@media (max-width:760px){
+  .d-hero.d-hero-dday{padding:11px 14px 10px;border-radius:18px;margin-bottom:10px}
+  .d-hero-dday .d-dday-big{font-size:30px}
+  .d-hero-dday .hero-label{font-size:12.5px}
+  .d-hero-dday .hero-sub{font-size:11px}
+  .d-hero-dday .d-hero-slimrow{gap:5px 8px;margin-top:6px}
+  .d-hero-stats{font-size:10.5px;margin-left:0;flex-basis:100%}
+  .d-hero.d-hero-slim{padding:13px 16px 12px;border-radius:18px}
+  .d-hero.d-hero-slim .hero-value{font-size:25px}
+}
+
+/* ── 사용자 선택 화면 (첫 로그인 후) ── */
+.d-userselect-modal{max-width:420px;border-radius:24px}
+.d-userselect-head{padding:24px 22px 4px;text-align:center}
+.d-userselect-logo{width:58px;height:58px;margin:0 auto 10px;border-radius:18px;background:var(--rose-weak);display:flex;align-items:center;justify-content:center;font-size:28px}
+.d-userselect-head h3{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.03em}
+.d-userselect-head p{margin:0;font-size:12.5px;color:var(--sub);line-height:1.6;word-break:keep-all}
+.d-userselect-btns{display:flex;flex-direction:column;gap:10px;padding:18px 20px 22px}
+.d-userselect-btn{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;border:1.5px solid #ffd1db;border-radius:18px;background:linear-gradient(135deg,#fff7f9,#fff);padding:10px 16px;text-align:left;font-family:inherit;cursor:pointer;transition:transform .05s, border-color .12s}
+.d-userselect-btn:hover{border-color:var(--rose);box-shadow:0 6px 18px rgba(255,92,122,.16)}
+.d-userselect-btn:active{transform:scale(.985)}
+.d-userselect-btn .ico{font-size:24px;line-height:1;flex:none}
+.d-userselect-btn b{display:block;font-size:18px;font-weight:800;letter-spacing:-.02em;color:var(--text);line-height:1.25}
+.d-userselect-btn small{display:block;font-size:11.5px;color:var(--muted);font-weight:600;margin-left:auto;white-space:nowrap}
+@media (max-width:380px){ .d-userselect-btn small{display:none} }
+
+/* ── 설정: 사용자 선택 토글 · 닉네임 · 상태 배지 ── */
+.d-set-status{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:800;line-height:1.3;white-space:nowrap}
+.d-set-status.on{background:var(--rose-weak);color:var(--rose-d)}
+.d-set-status.off{background:#fff3d6;color:#a36a00}
+.d-usertoggle{display:flex;gap:8px}
+.d-usertoggle-btn{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;height:48px;border:1.5px solid var(--gray2);border-radius:14px;background:#fff;color:var(--sub);font-family:inherit;font-size:14.5px;font-weight:800;cursor:pointer;transition:border-color .12s, background .12s}
+.d-usertoggle-btn .ico{font-size:16px;line-height:1}
+.d-usertoggle-btn.on{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d);box-shadow:0 0 0 2px var(--rose-weak)}
+.d-usertoggle-btn:active{transform:scale(.985)}
+.d-author-ro{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:40px}
+.d-author-ro small{font-size:11.5px;color:var(--muted);font-weight:600}

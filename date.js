@@ -9,6 +9,10 @@
   const CFG = window.LEDGER_CONFIG;
   const DATE_TOKEN_KEY = 'ledger.date_token.v1';
   const AUTHOR_KEY = 'ledger.date_author.v1';
+  const USER_CACHE_KEY = 'ledger.date_user.v1';       // 로그인 세션 사용자 캐시 { user_key, user_name }
+  const ACTIVE_USER_KEY = 'ledger.date_active_user.v1'; // 이 기기에서 선택한 사용자('seungmin'|'gyoyeong')
+  const NOTIF_KEY_PREFIX = 'ledger.date_notif.v1.';  // 사용자별 알림 읽음 상태(마지막 읽음 시각 + 읽은 ID)
+  const USER_NAMES = { seungmin: '승민', gyoyeong: '교영' };
   const MAX_W = 1200, THUMB_W = 480, Q_FULL = 0.82, Q_THUMB = 0.72;
 
 
@@ -223,6 +227,8 @@
     mapSigungu: null,             // Step 2에서 선택한 시·군·구 이름
     mapFocusMem: null,            // 저장·상세에서 지도로 이동할 때 강조할 기록 id
     loginErr: '', loginBusy: false,
+    userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
+    activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
     modal: null, draft: null, ddayDraft: null,
   };
 
@@ -265,8 +271,9 @@
     if (S.modal && S.modal.type === 'mem-view' && S.modal.zoom) {
       S.modal.zoom = false; renderModal(); return;
     }
-    // ③ 일반 모달(상세·작성/수정·기념일 등)
+    // ③ 일반 모달(상세·작성/수정·기념일·알림함 등) — 사용자 선택은 반드시 골라야 닫는다
     if (S.modal) {
+      if (S.modal.type === 'user-select') return;
       if (S.draft && S.draft.busy) return;
       if (S.ddayDraft && S.ddayDraft.busy) return;
       closeModal();
@@ -300,7 +307,25 @@
      DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그(__comment__/__heart__/__wish__)로 재활용한다.
      · ledger_date_view 응답에는 created_by 가 없고 작성자 필드가 author_label 뿐이라, 작성자 대조는 author_label(또는 title)로 한다. */
   const AUTHOR_DEFAULT = '승민';
-  function currentAuthor() { const saved = String(localStorage.getItem(AUTHOR_KEY) || '').trim(); return saved || AUTHOR_DEFAULT; }
+  /* 선택된 사용자(승민/교영)가 최우선 — 공유 비밀번호 로그인 후 ‘누구로 기록할까요?’ 에서 고른 사용자 */
+  function currentAuthor() {
+    if (S.activeUserName) return S.activeUserName;
+    return String(localStorage.getItem(AUTHOR_KEY) || '').trim() || AUTHOR_DEFAULT;
+  }
+  function readActiveUser() {
+    try {
+      const v = localStorage.getItem(ACTIVE_USER_KEY);
+      if (v === 'seungmin' || v === 'gyoyeong') { S.activeUserKey = v; S.activeUserName = USER_NAMES[v]; }
+    } catch (e) { }
+  }
+  function setActiveUser(key) {
+    if (key !== 'seungmin' && key !== 'gyoyeong') return false;
+    S.activeUserKey = key; S.activeUserName = USER_NAMES[key];
+    try { localStorage.setItem(ACTIVE_USER_KEY, key); } catch (e) { }
+    return true;
+  }
+  function cacheUser() { try { localStorage.setItem(USER_CACHE_KEY, JSON.stringify({ user_key: S.userKey, user_name: S.userName })); } catch (e) { } }
+  function readCachedUser() { try { const o = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null'); if (o && o.user_name) { S.userKey = o.user_key || null; S.userName = o.user_name; } } catch (e) { } }
   function socialAuthor(m) { return String((m && (m.author_label || m.title)) || '').trim(); }
   function commentsFor(parentId) {
     return S.data.comments.filter(c => c.location === parentId)
@@ -315,7 +340,162 @@
   function wishTitle(w) { return String((w && (w.title || w.memo)) || '가고 싶은 곳').trim() || '가고 싶은 곳'; }
   function wishRegionName(w) { return [w && w.sido, w && w.sigungu].filter(Boolean).join(' ') || '가고 싶은 곳'; }
 
+  /* ── 🏷️ 닉네임 (이 기기에서 내 이름 표시용 · 작성자·알림 구분은 로그인 계정 기준으로 자동) ── */
+  function nicknameKey() { return 'ledger.date_nickname.v1.' + (S.activeUserKey || 'seungmin'); }
+  function myNickname() { try { return String(localStorage.getItem(nicknameKey()) || '').trim(); } catch (e) { return ''; } }
+  function myDisplayName() { return myNickname() || currentAuthor(); }
+  /* 데이터에는 승민/교영(계정명)으로 저장되지만, 내 것이면 이 기기의 닉네임으로 보여 준다 */
+  function shownAuthor(name) { const n = String(name || '').trim(); return (n && n === currentAuthor()) ? myDisplayName() : n; }
+
+  /* ═══════════════ 🔔 알림함 ═══════════════
+     상대방이 남긴 새 기록·하트·코멘트·위시리스트·기념일을 최신순으로 모아 보여 준다.
+     · 읽음 상태는 사용자(user_key)별 localStorage: { lastReadAt, readIds[] }
+     · buildNotifications() 는 화면과 무관한 순수 데이터라 추후 폰 푸시(Web Push) 발송에도 그대로 재사용할 수 있다. */
+  function notifStateKey() { return NOTIF_KEY_PREFIX + (S.activeUserKey || 'seungmin'); }
+  function notifState() {
+    try {
+      const o = JSON.parse(localStorage.getItem(notifStateKey()) || 'null');
+      if (o && typeof o === 'object') return { lastReadAt: o.lastReadAt || null, readIds: Array.isArray(o.readIds) ? o.readIds.slice() : [] };
+    } catch (e) { }
+    return { lastReadAt: null, readIds: [] };
+  }
+  function saveNotifState(st) { try { localStorage.setItem(notifStateKey(), JSON.stringify(st)); } catch (e) { } }
+  function notifItemAuthor(m, kind) {
+    const a = String((m && m.author_label) || '').trim();
+    if (a) return a;
+    if (kind === 'comment' || kind === 'heart') return String((m && m.title) || '').trim();
+    return '';
+  }
+  function buildNotifications() {
+    const me = currentAuthor();
+    const partner = me === '승민' ? '교영' : (me === '교영' ? '승민' : null);
+    if (!partner) return [];
+    const out = [];
+    const byId = new Map(S.data.memories.map(m => [m.id, m]));
+    const add = n => { if (n.author && n.author === partner) out.push(n); };
+    for (const m of S.data.memories) {
+      add({ id: 'm:' + m.id, kind: 'memory', icon: '📸', ts: m.created_at || '', author: notifItemAuthor(m, 'memory'),
+        title: '새 기록', text: `‘${m.title || '기록'}’ 기록을 남겼어요`, target: { type: 'memory', id: m.id } });
+    }
+    for (const c of S.data.comments) {
+      const p = byId.get(c.location); if (!p) continue;
+      add({ id: 'c:' + c.id, kind: 'comment', icon: '💬', ts: c.created_at || '', author: notifItemAuthor(c, 'comment'),
+        title: '코멘트', text: `‘${p.title || '기록'}’에 코멘트: ${String(c.memo || '').slice(0, 90)}`, target: { type: 'memory', id: p.id, focus: 'comment' } });
+    }
+    for (const h of S.data.hearts) {
+      const p = byId.get(h.location); if (!p) continue;
+      add({ id: 'h:' + h.id, kind: 'heart', icon: '♥', ts: h.created_at || '', author: notifItemAuthor(h, 'heart'),
+        title: '하트', text: `‘${p.title || '기록'}’에 하트를 눌렀어요`, target: { type: 'memory', id: p.id, focus: 'heart' } });
+    }
+    for (const w of S.data.wishes) {
+      add({ id: 'w:' + w.id, kind: 'wish', icon: '★', ts: w.created_at || '', author: notifItemAuthor(w, 'wish'),
+        title: '가고 싶은 곳', text: `${wishRegionName(w)} · ${wishTitle(w)}`, target: { type: 'wish', id: w.id, sido: w.sido || '', sigungu: w.sigungu || '' } });
+    }
+    for (const d of S.data.ddays) {
+      add({ id: 'd:' + d.id, kind: 'dday', icon: '🎉', ts: d.created_at || '', author: notifItemAuthor(d, 'dday'),
+        title: '기념일', text: `‘${d.title || '기념일'}’ 기념일을 추가했어요`, target: { type: 'dday', id: d.id } });
+    }
+    out.sort((a, b) => ((Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0)) || String(b.id).localeCompare(String(a.id)));
+    return out;
+  }
+  function notifIsRead(n, st) {
+    if (!n) return true;
+    if (st.readIds.indexOf(n.id) >= 0) return true;
+    if (st.lastReadAt) { const t = Date.parse(st.lastReadAt); if (isFinite(t) && (Date.parse(n.ts) || 0) <= t) return true; }
+    return false;
+  }
+  function notifUnreadList() { const st = notifState(); return buildNotifications().filter(n => !notifIsRead(n, st)); }
+  function notifUnreadCount() { return notifUnreadList().length; }
+  function notifTimeLabel(iso) {
+    const t = Date.parse(iso || ''); if (!isFinite(t)) return '';
+    const diff = Date.now() - t;
+    if (diff < 60000) return '방금 전';
+    if (diff < 3600000) return Math.floor(diff / 60000) + '분 전';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + '시간 전';
+    if (diff < 86400000 * 7) return Math.floor(diff / 86400000) + '일 전';
+    return fullDateLabel(kstDate(iso).toISOString().slice(0, 10));
+  }
+  function markNotifRead(id) {
+    const st = notifState();
+    if (st.readIds.indexOf(id) < 0) {
+      st.readIds.push(id);
+      if (st.readIds.length > 500) st.readIds = st.readIds.slice(-500);
+      saveNotifState(st);
+    }
+  }
+  function markAllNotifRead() { saveNotifState({ lastReadAt: new Date().toISOString(), readIds: [] }); }
+
+  function notifModalHTML() {
+    const all = buildNotifications();
+    const st = notifState();
+    const unread = all.filter(n => !notifIsRead(n, st)).length;
+    const rows = all.length ? all.map(n => {
+      const read = notifIsRead(n, st);
+      return `<button type="button" class="d-notif-item${read ? ' read' : ''}" data-act="notif-open-item" data-id="${esc(n.id)}" id="notif-item-${esc(n.id)}">
+        <span class="d-notif-ico ${esc(n.kind)}" aria-hidden="true">${n.icon}</span>
+        <span class="d-notif-body">
+          <span class="d-notif-top"><b class="d-notif-title">${esc(n.title)}</b><span class="d-notif-time">${esc(notifTimeLabel(n.ts))}</span>${read ? '' : '<span class="d-notif-dot" aria-label="안 읽음"></span>'}</span>
+          <span class="d-notif-text">${esc(n.text)}</span>
+          <span class="d-notif-by">✍️ ${esc(n.author)}</span>
+        </span>
+        <span class="d-notif-arr" aria-hidden="true">›</span>
+      </button>`;
+    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일을 남기면 여기에 모여요</div></div>`;
+    return `<div class="modal-backdrop d-notif-backdrop" data-act="modal-backdrop"><div class="modal d-notif-modal" id="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
+      <div class="modal-head">
+        <h3 class="modal-title" id="notif-modal-title">🔔 알림함${unread ? ` <span class="d-notif-count">${unread}</span>` : ''}</h3>
+        <div class="d-notif-headbtns">
+          <button type="button" class="d-notif-readall" data-act="notif-mark-all" id="notif-mark-all-btn"${unread ? '' : ' disabled'}>모두 읽음</button>
+          <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
+        </div>
+      </div>
+      <div class="modal-body d-notif-list" id="notif-list">${rows}</div>
+    </div></div>`;
+  }
+
+  /* 알림 클릭 → 읽음 처리 후 해당 기록 상세 / 기념일 탭 / 지도 위시리스트로 이동 */
+  function openNotifItem(id) {
+    const n = buildNotifications().find(x => x.id === id);
+    if (!n) { toast('알림을 찾을 수 없어요', true); closeModal(); return; }
+    markNotifRead(n.id);
+    const t = n.target || {};
+    if (t.type === 'memory') {
+      const m = S.data.memories.find(x => x.id === t.id);
+      if (!m) { toast('이미 삭제된 기록이에요', true); keepScrollRender(); return; }
+      S.modal = { type: 'mem-view', id: m.id, photoIdx: 0, zoom: false };
+      pushHist('modal:view');
+      keepScrollRender();
+      if (t.focus === 'comment') setTimeout(() => { const el = $('#mem-comments'); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { el.scrollIntoView(); } } }, 60);
+      return;
+    }
+    if (t.type === 'dday') {
+      S.modal = null; S.memView = 'dday'; pushHist('view:dday');
+      render(); window.scrollTo(0, 0);
+      if (t.id) setTimeout(() => { const el = $('#dday-item-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
+      return;
+    }
+    if (t.type === 'wish') {
+      S.modal = null; S.memView = 'map';
+      if (t.sido && SIDO_SET.has(t.sido)) {
+        S.mapSido = t.sido; S.mapSidoPrev = t.sido; S.mapStep = 2;
+        S.mapSigungu = (t.sigungu && sigunguNamesOf(t.sido).includes(t.sigungu)) ? t.sigungu : null;
+        S.mapFocusMem = null; pushHist('map2');
+        render();
+        setTimeout(() => { const el = $('#map-wishlist') || $('#d-mapview'); if (el) scrollElTop(el, 10); }, 40);
+      } else {
+        ensureMapSelection(); pushHist('view:map'); render(); scrollToMap();
+      }
+      return;
+    }
+    S.modal = null; render();
+  }
+
   function setData(v) {
+    // 로그인 사용자(승민/교영) — ledger_date_view 응답의 user_key/user_name/users
+    if (v && v.user_key) S.userKey = v.user_key;
+    if (v && v.user_name) S.userName = v.user_name;
+    if (v && v.users) S.users = v.users;
+    if (v && v.user_name) cacheUser();
     // ledger_date_view 응답에 거래 목록·내부 레코드가 포함되더라도 프론트에서는 기록(memories)만 일반 기록으로 쓴다.
     // 디데이·기념일(__dday__)·코멘트(__comment__)·하트(__heart__)·위시리스트(__wish__)는
     // 일반 기록·지도 방문 카운트·통계·사진 개수에 절대 섞이지 않도록 여기서 종류별로 분리한다.
@@ -341,8 +521,31 @@
     setData(v);
   }
 
+  /* ledger_date_memory_save 래퍼 —
+     공유 비밀번호 세션은 서버가 «새 레코드»의 author_label 을 세션 사용자명('승민')으로 자동 기록한다.
+     이 기기에서 «교영»을 선택해 새 레코드를 남길 때는, 수정(update)은 전달된 author_label/title 을 그대로 유지하는
+     RPC 규칙을 이용해 저장 직후 한 번 더 저장해 author_label 을 선택한 사용자('교영')로 교정한다.
+     (수정은 그대로 통과 — 기존 작성자 보존 · 승민 선택 시 추가 호출 없음) */
+  async function saveDateMemory(payload) {
+    const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+    if (!r || !r.ok || payload.id) return r;
+    const me = currentAuthor();
+    const mem = r.memory || {};
+    if (mem.author_label === me) return r;
+    const tag = String(payload.tag || '');
+    const fix = Object.assign({}, payload, { id: mem.id, author_label: me });
+    if ((tag.indexOf('__comment__') === 0 || tag.indexOf('__heart__') === 0) && mem.title !== me) fix.title = me;
+    try {
+      const r2 = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: fix });
+      if (r2 && r2.ok) return r2;
+    } catch (e) { if (e instanceof AuthError) throw e; }
+    return r;
+  }
+
   /* ═══════════════ boot ═══════════════ */
   async function boot() {
+    readCachedUser();
+    readActiveUser();
     const saved = localStorage.getItem(DATE_TOKEN_KEY);
     if (saved) {
       try {
@@ -367,6 +570,8 @@
     view.innerHTML = memoriesHTML();
     hydratePhotos(app);
     if (S.memView === 'map') scheduleDetailLabels();
+    // 공유 비밀번호로 처음 열었는데 이 기기에서 고른 사용자가 없으면 ‘누구로 기록할까요?’ 선택 화면
+    if (!S.activeUserKey && !S.modal) S.modal = { type: 'user-select' };
     renderModal();
   }
 
@@ -379,6 +584,7 @@
   function authLost() {
     localStorage.removeItem(DATE_TOKEN_KEY);
     S.token = null; S.modal = null; S.ddayDraft = null; closeDraftCleanup();
+    S.userKey = null; S.userName = null; S.users = null;
     exitConfirmOpen = false; allowExit = false; histLastKey = '';
     clearPhotoCache();
     render();
@@ -397,9 +603,9 @@
     return `<div class="auth-wrap"><div class="auth-card">
       <div class="auth-logo">💑</div>
       <h1>우리, 기록</h1>
-      <p class="auth-sub">${locked ? '아직 공유 PIN이 설정되지 않았어요.' : '공유 PIN을 입력해 주세요'}</p>
+      <p class="auth-sub">${locked ? '아직 공유 비밀번호가 설정되지 않았어요.' : '공유 비밀번호를 입력해 주세요'}</p>
       ${locked ? '' : `<form id="date-login-form" novalidate>
-        <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="••••" aria-label="공유 PIN" ${S.loginBusy ? 'disabled' : ''}>
+        <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="••••" aria-label="공유 비밀번호" ${S.loginBusy ? 'disabled' : ''}>
         <div class="auth-err">${esc(S.loginErr || '')}</div>
         <button class="btn btn-primary btn-block" type="submit" ${S.loginBusy ? 'disabled' : ''}>${S.loginBusy ? '확인 중…' : '열기'}</button>
       </form>`}
@@ -419,12 +625,21 @@
     const cur = S.memView;
     const topNav = NAV_ITEMS.map(it => `<button type="button" class="${cur === it.v ? 'on' : ''}" data-act="mem-view" data-val="${it.v}" id="mem-view-${it.v}" aria-pressed="${cur === it.v}">${it.label}</button>`).join('');
     const bottomNav = NAV_ITEMS.map(it => `<button type="button" class="d-bottom-btn${cur === it.v ? ' on' : ''}" data-act="mem-view" data-val="${it.v}" id="bnav-${it.v}"${cur === it.v ? ' aria-current="page"' : ''}><span class="ico" aria-hidden="true">${it.icon}</span><span>${it.label}</span></button>`).join('');
+    const unread = notifUnreadCount();
+    const who = S.activeUserKey ? `<span class="d-user-chip" id="d-user-chip" title="기록할 사용자로 선택됨 · ⚙️ 설정에서 변경">👤 ${esc(myDisplayName())}</span>` : '';
     return `<div class="d-wrap">
       <header class="d-top">
         <div class="d-top-in">
           <button type="button" class="d-brand" data-act="home" id="brand-home-btn" aria-label="우리, 기록 — 첫 화면으로 이동"><span class="logo">💑</span><span>우리, 기록</span></button>
           <nav class="d-nav d-viewtoggle" aria-label="화면 전환">${topNav}</nav>
-          <button class="btn btn-sm btn-ghost" data-act="logout" id="logout-btn">나가기</button>
+          <div class="d-top-right">
+            ${who}
+            <button type="button" class="d-bell" data-act="notif-open" id="d-bell-btn" aria-label="알림함, 안 읽은 알림 ${unread}개">
+              <span class="d-bell-ico" aria-hidden="true">🔔</span>
+              <span class="d-bell-badge" id="d-bell-badge"${unread ? '' : ' hidden'}>${unread > 99 ? '99+' : unread}</span>
+            </button>
+            <button class="btn btn-sm btn-ghost" data-act="logout" id="logout-btn">나가기</button>
+          </div>
         </div>
       </header>
       <main class="d-main" id="view"></main>
@@ -511,7 +726,7 @@
     const first = photos.length ? photos[0].id : null;
     const chips = [
       m.tag ? `<span class="chip tag">${esc(m.tag)}</span>` : '',
-      m.author_label ? `<span class="chip author">✍️ ${esc(m.author_label)}</span>` : '',
+      m.author_label ? `<span class="chip author">✍️ ${esc(shownAuthor(m.author_label))}</span>` : '',
     ].filter(Boolean).join('');
     // 가로형 컴팩트 카드: 왼쪽 정사각형 썸네일 + 오른쪽 텍스트 (사진 없으면 이모지 플레이스홀더)
     return `<div class="d-card d-card-row" role="button" tabindex="0" data-act="mem-open" data-id="${m.id}" aria-label="${esc(m.title)} 상세 보기">
@@ -815,7 +1030,7 @@
     return `<div class="d-wishbar${wish ? ' on' : ''}" id="map-wish-bar">
         <div class="d-wishbar-head">
           <span class="d-wishbar-title" id="map-wish-title">${wish ? '★ 가고 싶은 곳' : '☆ 가고 싶은 곳'}</span>
-          <span class="d-wishbar-sub">${wish ? `✍️ ${esc(socialAuthor(wish) || AUTHOR_DEFAULT)}${wish.start_date ? ` · ${esc(wish.start_date)}` : ''}` : '아직 안 가본 곳을 위시리스트에 담아 둘 수 있어요'}</span>
+          <span class="d-wishbar-sub">${wish ? `✍️ ${esc(shownAuthor(socialAuthor(wish) || AUTHOR_DEFAULT))}${wish.start_date ? ` · ${esc(wish.start_date)}` : ''}` : '아직 안 가본 곳을 위시리스트에 담아 둘 수 있어요'}</span>
         </div>
         <div class="d-wishbar-row">
           <input class="input d-wish-input" id="wish-memo-input" type="text" maxlength="100" value="${esc(wish ? wishTitle(wish) : '')}" placeholder="짧은 메모 (예: 봄에 벚꽃 보러)" autocomplete="off" aria-label="가고 싶은 이유 메모">
@@ -897,7 +1112,7 @@
           ${list.map(w => {
             const rn = wishRegionName(w);
             const valid = w.sido && SIDO_SET.has(w.sido);
-            const meta = [socialAuthor(w) ? `✍️ ${socialAuthor(w)}` : '', w.start_date || ''].filter(Boolean).join(' · ');
+            const meta = [socialAuthor(w) ? `✍️ ${shownAuthor(socialAuthor(w))}` : '', w.start_date || ''].filter(Boolean).join(' · ');
             return `<div class="d-wish-card" role="button" tabindex="0" data-act="wish-open" data-sido="${esc(w.sido || '')}" data-sigungu="${esc(w.sigungu || '')}" id="wish-card-${w.id}" aria-label="${esc(rn)} 지도에서 보기">
               <div class="d-wish-card-main">
                 <div class="d-wish-card-region">★ ${esc(rn)}</div>
@@ -1070,14 +1285,12 @@
     const memories = S.data.memories;
     const photoCount = sum(memories.map(m => (m.photos || []).length));
     const mc = mapCounts();
-    return `<div class="hero-row">
-        <div>함께한 순간<b>${memories.length}개</b></div>
-        <div>사진<b>${photoCount}장</b></div>
-        <div>다녀온 시·도<b>${mc.visitedSido}곳</b></div>${mc.overseas ? `<div>해외<b>${mc.overseas}곳</b></div>` : ''}
-      </div>`;
+    return `<div class="d-hero-stats" id="hero-stats">함께한 순간 <b>${memories.length}</b> · 사진 <b>${photoCount}</b> · 다녀온 시·도 <b>${mc.visitedSido}</b>${mc.overseas ? ` · 해외 <b>${mc.overseas}</b>` : ''}</div>`;
   }
 
-  /* 상단 히어로: 대표 디데이 배너(설정 시) 또는 한 줄 설정 배너 + 기존 요약 히어로(미설정 시) */
+  /* 상단 히어로: 대표 디데이 배너(설정 시) 또는 한 줄 설정 배너 + 기존 요약 히어로(미설정 시)
+     v24: 슬림 카드 — 제목 + D+N 큰 숫자 + 시작일 한 줄 + 다음 기념일/요약을 한 줄로 줄여
+     모바일에서도 아래 기록들이 바로 보이게 한다. */
   function heroHTML() {
     const memories = S.data.memories;
     const photoCount = sum(memories.map(m => (m.photos || []).length));
@@ -1088,7 +1301,7 @@
       return `<section class="d-dday-setup">
           <button type="button" class="d-dday-setup-btn" data-act="dday-main-edit" id="dday-setup-btn"><span class="ico">💕</span><span>디데이 · 기념일 설정하기</span><span class="arr">›</span></button>
         </section>
-        <section class="d-hero">
+        <section class="d-hero d-hero-slim">
           <div class="hero-label">함께한 순간 기록</div>
           <div class="hero-value">${memories.length}개</div>
           <div class="hero-sub">사진 ${photoCount}장 · 다녀온 시·도 ${mc.visitedSido}곳${mc.overseas ? ` · 해외 ${mc.overseas}곳` : ''}</div>
@@ -1096,21 +1309,25 @@
     }
     const dayN = diffDaysDs(today, main.start_date) + 1;
     const nm = nextMilestone(main, today);
-    const titleLabel = main.title && main.title !== '처음 만난 날' ? `${main.title} · ` : '';
+    const titleMain = String(main.title || '처음 만난 날').trim() || '처음 만난 날';
     return `<section class="d-hero d-hero-dday" id="dday-hero">
         <div class="d-hero-mainrow">
           <div class="d-hero-maininfo">
-            <div class="hero-label">우리가 만난 지</div>
+            <div class="d-hero-topline">
+              <span class="hero-label" id="dday-title">${esc(titleMain)}</span>
+              <span class="hero-sub">${fullDateLabel(main.start_date)}부터</span>
+            </div>
             <div class="d-dday-big" id="dday-big">D+<span id="dday-daynum">${dayN}</span><small>일째</small></div>
-            <div class="hero-sub">${esc(titleLabel)}${fullDateLabel(main.start_date)}부터</div>
           </div>
           <button type="button" class="d-hero-managebtn" data-act="dday-main-edit" id="dday-manage-btn">관리</button>
         </div>
-        ${nm ? `<button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
-          <span class="d-dday-nextlabel">🎉 다음 기념일</span><b>${esc(nm.label)}</b>
-          <span class="d-dday-next-badge${nm.diff === 0 ? ' today' : ''}">${nm.diff === 0 ? '오늘!' : `D-${nm.diff}`}</span><span class="arr">›</span>
-        </button>` : ''}
-        ${heroStatsRowHTML()}
+        <div class="d-hero-slimrow">
+          ${nm ? `<button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
+            <span class="d-dday-nextlabel">🎉 다음</span><b>${esc(nm.label)}</b>
+            <span class="d-dday-next-badge${nm.diff === 0 ? ' today' : ''}">${nm.diff === 0 ? '오늘!' : `D-${nm.diff}`}</span><span class="arr">›</span>
+          </button>` : ''}
+          ${heroStatsRowHTML()}
+        </div>
       </section>`;
   }
 
@@ -1243,31 +1460,41 @@
 
   /* ═══════════════ ⚙️ 설정 ═══════════════ */
   function settingsHTML() {
-    const author = (localStorage.getItem(AUTHOR_KEY) || '').trim();
+    const me = currentAuthor();
+    const key = S.activeUserKey || 'seungmin';
+    const nick = myNickname();
     return `<div class="d-settings" id="settings-view">
       <div class="d-sec-head"><h2>⚙️ 설정</h2></div>
-      <section class="card d-set-card" id="set-pin-card">
-        <div class="d-set-head"><h3>🔒 비밀번호(PIN) 변경</h3></div>
-        <p class="d-set-desc">우리, 기록을 열 때 쓰는 공유 PIN을 바꿔요. 새 PIN은 숫자 6~8자리를 권장해요(4~12자리 가능).</p>
-        <form id="pin-change-form" novalidate>
-          <div class="field"><label for="pin-change-cur">현재 PIN</label><input class="input" id="pin-change-cur" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="현재 PIN"></div>
-          <div class="field"><label for="pin-change-new">새 PIN (6~8자리 권장)</label><input class="input" id="pin-change-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="숫자 4~12자리"></div>
-          <div class="field"><label for="pin-change-new2">새 PIN 확인</label><input class="input" id="pin-change-new2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="새 PIN 다시 입력"></div>
-          <div class="auth-err" id="pin-change-err" role="alert"></div>
-          <button class="btn btn-primary btn-block" type="submit" id="pin-change-btn">PIN 변경</button>
-        </form>
-      </section>
-      <section class="card d-set-card" id="set-author-card">
-        <div class="d-set-head"><h3>👤 기본 작성자 이름</h3></div>
-        <p class="d-set-desc">새 기록을 추가할 때 기본으로 선택되는 작성자 이름이에요.</p>
-        <div class="d-set-row">
-          <input class="input" id="set-author-input" type="text" maxlength="20" value="${esc(author)}" placeholder="예: 승민" aria-label="기본 작성자 이름" autocomplete="off">
-          <button class="btn btn-primary btn-sm" type="button" data-act="save-author" id="set-author-save">저장</button>
+      <section class="card d-set-card" id="set-user-card">
+        <div class="d-set-head"><h3>👥 사용자 선택</h3><span class="d-set-status on" id="active-user-badge">👤 ${esc(myDisplayName())}</span></div>
+        <p class="d-set-desc">지금 이 기기에서 누구로 기록할지 골라요. 고른 사용자 기준으로 기록·코멘트·하트·위시리스트·알림함이 동작하고, 언제든 바꿀 수 있어요.</p>
+        <div class="d-usertoggle" role="group" aria-label="사용자 선택">
+          <button type="button" class="d-usertoggle-btn${key === 'seungmin' ? ' on' : ''}" data-act="pick-active-user" data-val="seungmin" id="set-user-seungmin" aria-pressed="${key === 'seungmin'}"><span class="ico" aria-hidden="true">💙</span><b>승민</b></button>
+          <button type="button" class="d-usertoggle-btn${key === 'gyoyeong' ? ' on' : ''}" data-act="pick-active-user" data-val="gyoyeong" id="set-user-gyoyeong" aria-pressed="${key === 'gyoyeong'}"><span class="ico" aria-hidden="true">💗</span><b>교영</b></button>
         </div>
+      </section>
+      <section class="card d-set-card" id="set-nickname-card">
+        <div class="d-set-head"><h3>🏷️ 닉네임 설정</h3></div>
+        <p class="d-set-desc">이 기기에서 내 이름 옆에 보여 줄 닉네임이에요. 비워 두면 “${esc(me)}”을 그대로 써요.</p>
+        <div class="d-set-row">
+          <input class="input" id="set-nickname-input" type="text" maxlength="20" value="${esc(nick)}" placeholder="내 닉네임 (예: ${esc(me)})" aria-label="내 닉네임" autocomplete="off">
+          <button class="btn btn-primary btn-sm" type="button" data-act="save-nickname" id="set-nickname-save">닉네임 저장</button>
+        </div>
+      </section>
+      <section class="card d-set-card" id="set-pin-card">
+        <div class="d-set-head"><h3>🔒 공유 비밀번호 변경</h3></div>
+        <p class="d-set-desc">우리, 기록을 열 때 같이 쓰는 공유 비밀번호를 바꿔요. 새 비밀번호는 숫자 6~8자리를 권장해요(4~12자리 가능).</p>
+        <form id="pin-change-form" novalidate>
+          <div class="field"><label for="pin-change-cur">현재 비밀번호</label><input class="input" id="pin-change-cur" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="현재 공유 비밀번호"></div>
+          <div class="field"><label for="pin-change-new">새 비밀번호 (6~8자리 권장)</label><input class="input" id="pin-change-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="숫자 4~12자리"></div>
+          <div class="field"><label for="pin-change-new2">새 비밀번호 확인</label><input class="input" id="pin-change-new2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="새 비밀번호 다시 입력"></div>
+          <div class="auth-err" id="pin-change-err" role="alert"></div>
+          <button class="btn btn-primary btn-block" type="submit" id="pin-change-btn">공유 비밀번호 변경</button>
+        </form>
       </section>
       <section class="card d-set-card" id="set-logout-card">
         <div class="d-set-head"><h3>🚪 로그아웃</h3></div>
-        <p class="d-set-desc">이 기기에서 로그아웃해요. 다시 들어올 때 공유 PIN을 물어요.</p>
+        <p class="d-set-desc">이 기기에서 로그아웃해요. 다시 들어올 때 공유 비밀번호를 물어요.</p>
         <button class="btn btn-danger btn-sm" type="button" data-act="logout" id="settings-logout-btn">로그아웃</button>
       </section>
     </div>`;
@@ -1281,9 +1508,9 @@
     if (!curEl || !newEl || !new2El) return;
     const cur = curEl.value.trim(), np = newEl.value.trim(), np2 = new2El.value.trim();
     const say = msg => { if (errEl) errEl.textContent = msg || ''; if (msg) toast(msg, true); };
-    if (!cur) { say('현재 PIN을 입력해 주세요'); curEl.focus(); return; }
-    if (!/^\d{4,12}$/.test(np)) { say('새 PIN은 숫자 4~12자리로 정해 주세요'); newEl.focus(); return; }
-    if (np !== np2) { say('새 PIN이 서로 달라요'); new2El.focus(); return; }
+    if (!cur) { say('현재 비밀번호를 입력해 주세요'); curEl.focus(); return; }
+    if (!/^\d{4,12}$/.test(np)) { say('새 비밀번호는 숫자 4~12자리로 정해 주세요'); newEl.focus(); return; }
+    if (np !== np2) { say('새 비밀번호가 서로 달라요'); new2El.focus(); return; }
     pinChanging = true;
     if (errEl) errEl.textContent = '';
     if (btn) { btn.disabled = true; btn.textContent = '변경 중…'; }
@@ -1291,23 +1518,25 @@
       const r = await rpc('ledger_date_change_pin', { p_token: S.token, p_current_pin: cur, p_new_pin: np });
       if (r && r.ok) {
         pinChanging = false;
-        toast('PIN을 변경했어요');
+        toast('공유 비밀번호를 변경했어요');
         render();
         smoothScrollToY(0);
         return;
       }
       const e = r && r.error;
       if (e === 'locked') say(lockedMsg(r.locked_until));
-      else if (e === 'bad_pin') say('현재 PIN이 맞지 않아요');
-      else if (e === 'bad_pin_format') say('새 PIN은 숫자 4~12자리로 정해 주세요');
-      else if (e === 'date_locked') say('아직 공유 PIN이 설정되지 않았어요');
-      else say('PIN을 변경하지 못했어요');
+      else if (e === 'bad_pin') say('현재 비밀번호가 맞지 않아요');
+      else if (e === 'bad_pin_format') say('새 비밀번호는 숫자 4~12자리로 정해 주세요');
+      else if (e === 'pin_conflict') say('같은 비밀번호는 쓸 수 없어요. 다른 번호로 정해 주세요');
+      else if (e === 'pin_not_set') say('아직 공유 비밀번호가 설정되지 않았어요');
+      else if (e === 'date_locked') say('아직 공유 비밀번호가 설정되지 않았어요');
+      else say('비밀번호를 변경하지 못했어요');
     } catch (err) {
       if (err instanceof AuthError) { pinChanging = false; authLost(); return; }
-      say(err && err.message ? err.message : 'PIN을 변경하지 못했어요');
+      say(err && err.message ? err.message : '비밀번호를 변경하지 못했어요');
     } finally {
       pinChanging = false;
-      const b = $('#pin-change-btn'); if (b) { b.disabled = false; b.textContent = 'PIN 변경'; }
+      const b = $('#pin-change-btn'); if (b) { b.disabled = false; b.textContent = '공유 비밀번호 변경'; }
     }
   }
 
@@ -1365,6 +1594,7 @@
   }
 
   function closeModal() {
+    if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
     if (S.modal && S.modal.type === 'mem-edit' && S.draft && S.draft.busy) return;
     if (S.modal && S.modal.type === 'dday-edit' && S.ddayDraft && S.ddayDraft.busy) return;
     closeDraftCleanup();
@@ -1387,6 +1617,21 @@
     </div></div>`;
   }
 
+  /* 공유 비밀번호로 처음 열었을 때 — 이 기기에서 누구로 기록할지 고르는 선택 화면 */
+  function userSelectModalHTML() {
+    return `<div class="modal-backdrop d-userselect-backdrop"><div class="modal d-userselect-modal" id="user-select-modal" role="dialog" aria-modal="true" aria-labelledby="user-select-title">
+      <div class="d-userselect-head">
+        <div class="d-userselect-logo" aria-hidden="true">💑</div>
+        <h3 id="user-select-title">누구로 기록할까요?</h3>
+        <p>이 기기에서 기록·코멘트·하트·위시리스트·알림함에 쓸 이름을 골라 주세요.<br>언제든 ⚙️ 설정 → 사용자 선택에서 바꿀 수 있어요.</p>
+      </div>
+      <div class="d-userselect-btns">
+        <button type="button" class="d-userselect-btn" data-act="pick-active-user" data-val="seungmin" id="pick-user-seungmin"><span class="ico" aria-hidden="true">💙</span><b>승민</b><small>승민으로 기록하기</small></button>
+        <button type="button" class="d-userselect-btn" data-act="pick-active-user" data-val="gyoyeong" id="pick-user-gyoyeong"><span class="ico" aria-hidden="true">💗</span><b>교영</b><small>교영으로 기록하기</small></button>
+      </div>
+    </div></div>`;
+  }
+
   function renderModal() {
     const root = $('#modal-root'); if (!root) return;
     let html = '';
@@ -1400,6 +1645,10 @@
         html = memEditModalHTML();
       } else if (S.modal.type === 'dday-edit') {
         html = ddayEditModalHTML();
+      } else if (S.modal.type === 'notif') {
+        html = notifModalHTML();
+      } else if (S.modal.type === 'user-select') {
+        html = userSelectModalHTML();
       }
     }
     root.innerHTML = html;
@@ -1424,7 +1673,7 @@
           const mine = a === me;
           return `<div class="d-cm-item" data-comment-id="${c.id}" id="comment-item-${c.id}">
             <div class="d-cm-head">
-              <span class="d-cm-name">${esc(a)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
+              <span class="d-cm-name">${esc(mine ? myDisplayName() : a)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
               <span class="d-cm-date">${esc(dateTxt)}</span>
               <button type="button" class="d-cm-del" data-act="comment-delete" data-id="${c.id}" id="comment-del-${c.id}" aria-label="코멘트 삭제">삭제</button>
             </div>
@@ -1436,7 +1685,7 @@
         <div class="d-comments-head"><h4>💌 코멘트</h4><span class="cnt">${cmts.length}개</span></div>
         <div class="d-comments-list" id="mem-comments-list">${rows}</div>
         <div class="d-cm-form">
-          <span class="d-cm-as">✍️ ${esc(me)}</span>
+          <span class="d-cm-as">✍️ ${esc(myDisplayName())}</span>
           <input class="input d-cm-input" id="comment-input" type="text" maxlength="300" placeholder="한 줄 코멘트를 남겨 보세요" autocomplete="off" aria-label="코멘트 입력">
           <button type="button" class="btn btn-primary btn-sm d-cm-submit" data-act="comment-add" data-id="${esc(m.id)}" id="comment-submit-btn">남기기</button>
         </div>
@@ -1467,7 +1716,7 @@
 
     const chips = [
       m.tag ? `<span class="chip tag">${esc(m.tag)}</span>` : '',
-      m.author_label ? `<span class="chip author">✍️ ${esc(m.author_label)}</span>` : '',
+      m.author_label ? `<span class="chip author">✍️ ${esc(shownAuthor(m.author_label))}</span>` : '',
     ].filter(Boolean).join('');
     const liked = isLikedByMe(m.id);
     const heartN = heartsFor(m.id).length;
@@ -1546,9 +1795,7 @@
             <datalist id="mem-tag-list"><option value="여행"></option><option value="데이트"></option><option value="기념일"></option><option value="생일"></option><option value="맛집"></option><option value="카페"></option></datalist>
           </div>
           <div class="field"><label>작성자</label>
-            <div class="chips" id="author-chips">
-              ${[...new Set(['승민', '교영', ...(d.author_label ? [d.author_label] : [])])].map(a => `<button type="button" class="chip ${d.author_label === a ? 'on' : ''}" data-act="pick-author" data-val="${esc(a)}" ${d.busy ? 'disabled' : ''}>${esc(a)}</button>`).join('')}
-            </div>
+            <div class="d-author-ro" id="author-ro"><span class="chip author">✍️ ${esc(shownAuthor(d.author_label || currentAuthor()))}</span><small>${isNew ? '로그인한 계정으로 자동 기록돼요' : '기존 작성자 그대로 유지돼요'}</small></div>
           </div>
         </div>
         <div class="field"><label for="mem-memo">메모</label><textarea class="input" id="mem-memo" data-input="memo" rows="4" maxlength="5000" placeholder="둘만의 기억을 적어 보세요" ${d.busy ? 'disabled' : ''}>${esc(d.memo)}</textarea></div>
@@ -1679,7 +1926,7 @@
         sigungu: null,
       };
       if (targetId) payload.id = targetId;
-      const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+      const r = await saveDateMemory(payload);
       if (!r || !r.ok) throw new Error(r && r.error === 'title' ? '제목을 확인해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '기념일을 저장하지 못했어요');
       if (removeId) await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: removeId });
       d.busy = false;
@@ -1713,7 +1960,6 @@
   /* ═══════════════ memory draft ═══════════════ */
   function openMemoryEdit(memId, opts) {
     const mem = memId ? S.data.memories.find(m => m.id === memId) : null;
-    const lastAuthor = localStorage.getItem(AUTHOR_KEY);
     const o = opts || {};
     const d = {
       id: mem ? mem.id : null,
@@ -1724,7 +1970,7 @@
       sigungu: mem ? (mem.sigungu || '') : (o.sigungu || ''),
       location: mem ? (mem.location || '') : (o.location || ''),
       tag: mem ? (mem.tag || '') : '',
-      author_label: (mem && mem.author_label) || ((lastAuthor && lastAuthor.trim()) || '승민'),
+      author_label: (mem && mem.author_label) || currentAuthor(),
       memo: mem ? (mem.memo || '') : (o.memo || ''),
       wishId: mem ? null : (o.wishId || null),
       existingPhotos: mem ? (mem.photos || []).slice() : [],
@@ -2406,10 +2652,9 @@
         memo: String(d.memo || '').trim() || null,
       };
       if (d.id) payload.id = d.id;
-      const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+      const r = await saveDateMemory(payload);
       if (!r || !r.ok) throw new Error(r && r.error === 'date_range' ? '종료일이 시작일보다 빨라요' : r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : r && r.error === 'bad_location' ? '위치 좌표가 올바르지 않아요' : '기록을 저장하지 못했어요');
       d.id = r.memory.id;
-      if (d.author_label) localStorage.setItem(AUTHOR_KEY, d.author_label);
 
       // 새 사진 업로드 (한 장씩, 실패하면 남은 사진을 들고 다시 시도)
       let up = 0;
@@ -2532,7 +2777,7 @@
           location: id, tag: HEART_TAG, author_label: me, memo: null,
           sido: null, sigungu: null,
         };
-        const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+        const r = await saveDateMemory(payload);
         if (!r || !r.ok) throw new Error('하트를 남기지 못했어요');
         await refreshAfterInternalChange();
         toast('하트를 남겼어요 ♥');
@@ -2561,7 +2806,7 @@
         location: id, tag: CM_TAG, author_label: me, memo: text,
         sido: null, sigungu: null,
       };
-      const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+      const r = await saveDateMemory(payload);
       if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '코멘트가 너무 길어요' : '코멘트를 남기지 못했어요');
       commentBusy = false;
       await refreshAfterInternalChange();
@@ -2613,7 +2858,7 @@
           location: null, tag: WISH_TAG, author_label: me, memo: null,
           sido, sigungu: sg || null,
         };
-        const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+        const r = await saveDateMemory(payload);
         if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : '가고 싶은 곳을 저장하지 못했어요');
         await loadData();
         keepScrollRender();
@@ -2681,7 +2926,7 @@
           location: null, tag: WISH_TAG, author_label: me, memo: null,
           sido, sigungu: sg || null,
         };
-        const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+        const r = await saveDateMemory(payload);
         if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : '가고 싶은 곳을 저장하지 못했어요');
         const wasMap = S.memView === 'map';
         closeModal();
@@ -2714,12 +2959,24 @@
         try { await rpc('ledger_logout', { p_token: S.token }); } catch (e) { }
         finally { acting = false; }
         localStorage.removeItem(DATE_TOKEN_KEY);
+        localStorage.removeItem(USER_CACHE_KEY);
         clearPhotoCache(); closeDraftCleanup();
         S.token = null; S.modal = null; S.ddayDraft = null; S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
+        S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [] };
         exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
+        break;
+      }
+      case 'notif-open': { S.modal = { type: 'notif' }; pushHist('modal:notif'); renderModal(); break; }
+      case 'notif-mark-all': { markAllNotifRead(); keepScrollRender(); toast('모든 알림을 읽음 처리했어요'); break; }
+      case 'notif-open-item': { openNotifItem(el.dataset.id); break; }
+      case 'pick-active-user': {
+        if (!setActiveUser(el.dataset.val)) break;
+        if (S.modal && S.modal.type === 'user-select') { S.modal = null; histLastKey = ''; }
+        render();
+        toast(`${S.activeUserName}으로 기록해요`);
         break;
       }
       case 'mem-add': {
@@ -2769,14 +3026,14 @@
         if (v === 'map') scrollToMap(); else window.scrollTo(0, 0);
         break;
       }
-      case 'save-author': {
-        const input = $('#set-author-input');
-        const val = input ? input.value.trim() : '';
-        if (!val) { toast('기본 작성자 이름을 입력해 주세요', true); if (input) input.focus(); break; }
-        if (val.length > 20) { toast('이름은 20자 이하로 입력해 주세요', true); break; }
-        localStorage.setItem(AUTHOR_KEY, val);
-        if (input) input.value = val;
-        toast('기본 작성자 이름을 저장했어요');
+      case 'save-nickname': {
+        const input = $('#set-nickname-input');
+        const raw = input ? input.value.trim() : '';
+        if (raw.length > 20) { toast('닉네임은 20자 이하로 입력해 주세요', true); break; }
+        try { if (raw) localStorage.setItem(nicknameKey(), raw); else localStorage.removeItem(nicknameKey()); } catch (e) { }
+        if (input) input.value = raw;
+        keepScrollRender();
+        toast(raw ? '닉네임을 저장했어요' : '닉네임을 비웠어요 · 계정 이름을 그대로 써요');
         break;
       }
       case 'home': {
@@ -2946,14 +3203,17 @@
       const r = await rpc('ledger_date_login', { p_pin: pin });
       if (r && r.ok) {
         localStorage.setItem(DATE_TOKEN_KEY, r.token);
+        if (r.user_key) S.userKey = r.user_key;
+        if (r.user_name) S.userName = r.user_name;
+        cacheUser();
         S.token = r.token;
         await loadData();
         S.loginBusy = false;
         render(); ensureHomeGuard(); return;
       }
       S.loginErr = (r && r.error === 'locked') ? lockedMsg(r.locked_until)
-        : (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? 'PIN이 맞지 않아요'
-        : (r && r.error === 'date_locked') ? '아직 공유 PIN이 설정되지 않았어요' : '열 수 없어요';
+        : (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? '비밀번호가 맞지 않아요'
+        : (r && r.error === 'date_locked') ? '아직 비밀번호가 설정되지 않았어요' : '열 수 없어요';
     } catch (e) { S.loginErr = e && e.message ? e.message : '열 수 없어요'; }
     S.loginBusy = false; render();
   });
@@ -3052,6 +3312,7 @@
     }
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
+      if (S.modal.type === 'user-select') return;
       if (S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
     }
