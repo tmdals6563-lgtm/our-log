@@ -238,6 +238,9 @@
     userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
+    memMonth: 'all',              // 월별 막대 클릭 시 임시 월 필터(YYYY-MM) — 기본 전체
+    statsYear: null,              // 📊 통계 모달에서 보고 있는 연도('all' 또는 'YYYY')
+    random: null,                 // 🎲 어디 갈까? 랜덤 뽑기 상태 { mode, sido, result, rolling, runId }
   };
 
   let histLastKey = '';          // 마지막으로 pushState 한 상태 키 (중복 push 방지)
@@ -537,6 +540,7 @@
     };
     const yrs = memoryYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
+    if (S.memMonth !== 'all' && !S.data.memories.some(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth)) S.memMonth = 'all';
     const aus = memoryAuthors();
     if (S.memAuthor !== 'all' && !aus.includes(S.memAuthor)) S.memAuthor = 'all';
     const mts = memoryTags();
@@ -703,11 +707,12 @@
     return fullDateLabel(s || e);
   }
 
-  function filterActive() { return !!(String(S.memQuery || '').trim() || S.memYear !== 'all' || S.memAuthor !== 'all' || S.memTag !== 'all'); }
+  function filterActive() { return !!(String(S.memQuery || '').trim() || S.memYear !== 'all' || S.memMonth !== 'all' || S.memAuthor !== 'all' || S.memTag !== 'all'); }
 
   function filteredMemories() {
     let list = S.data.memories.slice();
     if (S.memYear !== 'all') list = list.filter(m => memoryYear(m) === S.memYear);
+    if (S.memMonth !== 'all') list = list.filter(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth);
     if (S.memAuthor !== 'all') list = list.filter(m => String(m.author_label || '').trim() === S.memAuthor);
     if (S.memTag !== 'all') list = list.filter(m => (m.tag || '') === S.memTag);
     const q = String(S.memQuery || '').trim().toLowerCase();
@@ -721,7 +726,7 @@
 
   function filterStatusHTML(list) {
     if (!filterActive()) return '';
-    return `<div class="d-filter-status" id="mem-filter-status"><span>조건에 맞는 기록 <b>${list.length}</b>개</span><button type="button" class="d-filter-reset" data-act="filter-reset" id="mem-filter-reset">필터 초기화</button></div>`;
+    return `<div class="d-filter-status" id="mem-filter-status"><span>조건에 맞는 기록 <b>${list.length}</b>개${S.memMonth !== 'all' ? ` <span class="d-filter-mchip" id="mem-filter-month">📅 ${esc(monthLabel(S.memMonth))}</span>` : ''}</span><button type="button" class="d-filter-reset" data-act="filter-reset" id="mem-filter-reset">필터 초기화</button></div>`;
   }
 
   function buildFilterHTML() {
@@ -791,7 +796,7 @@
       groups.get(ym).push(m);
     }
     return [...groups.entries()].map(([ym, arr]) => {
-      return `<div class="d-month"><span>${ym === 'unknown' ? '날짜 미정' : monthLabel(ym)}</span><small>${arr.length}개</small></div>` + arr.map(memoryCardHTML).join('');
+      return `<div class="d-month" id="mem-month-${esc(ym)}"><span>${ym === 'unknown' ? '날짜 미정' : monthLabel(ym)}</span><small>${arr.length}개</small></div>` + arr.map(memoryCardHTML).join('');
     }).join('');
   }
 
@@ -1101,6 +1106,7 @@
         <div class="d-mapstat" id="map-stat-sigungu">다녀온 시·군·구 <b>${c.visitedSigungu}</b>곳</div>
         ${c.wishTotal ? `<div class="d-mapstat" id="map-stat-wish">가고 싶은 곳 <b>${c.wishTotal}</b>곳</div>` : ''}
         <div class="d-mapstat" id="map-stat-overseas">해외 <b>${c.overseas}</b>곳</div>
+        <button type="button" class="d-random-chip" data-act="random-open" id="map-random-btn" aria-label="주말 어디 갈까? 미방문 지역 랜덤 뽑기">🎲 어디 갈까?</button>
         <button type="button" class="d-overseas-chip${isOv ? ' on' : ''}" data-act="map-overseas" id="map-overseas-chip" aria-pressed="${isOv}">✈️ 해외</button>
       </div>`;
   }
@@ -1136,9 +1142,13 @@
 
   function wishListHTML(c) {
     const list = wishList();
-    if (!list.length) return '';
+    const randBtn = `<button type="button" class="d-wish-rand-btn" data-act="random-open" id="wishlist-random-btn" aria-label="가고 싶은 곳에서 랜덤 뽑기">🎲 뽑기</button>`;
+    if (!list.length) return `<section class="d-wishlist d-mapcard-wide" id="map-wishlist">
+        <div class="d-sec-head d-subhead d-wishlist-head"><h2>🗓️ 가고 싶은 곳 (0곳)</h2><div class="d-wishlist-headright"><span class="sub">아직 찜한 곳이 없어요</span>${randBtn}</div></div>
+        <div class="d-wish-empty" id="wish-empty-guide">🎲 <b>어디 갈까?</b>로 뽑은 곳을 <b>★ 위시리스트 찜하기</b>로 담아 두면 여기에 모여요</div>
+      </section>`;
     return `<section class="d-wishlist d-mapcard-wide" id="map-wishlist">
-        <div class="d-sec-head d-subhead"><h2>🗓️ 가고 싶은 곳 (${list.length}곳)</h2><span class="sub">누르면 해당 지역으로 이동</span></div>
+        <div class="d-sec-head d-subhead d-wishlist-head"><h2>🗓️ 가고 싶은 곳 (${list.length}곳)</h2><div class="d-wishlist-headright"><span class="sub">누르면 해당 지역으로 이동</span>${randBtn}</div></div>
         <div class="d-wishlist-cards">
           ${list.map(w => {
             const rn = wishRegionName(w);
@@ -1826,7 +1836,7 @@
       start_date: m ? (m.start_date || todayKST()) : (o.start_date || S.calSel || todayKST()),
       end_date: m ? (m.end_date || '') : (o.end_date || ''),
       time: p.time,
-      memo: m ? (m.memo || '') : '',
+      memo: m ? (m.memo || '') : (o.memo || ''),
       type: p.type,
       author_label: (m && m.author_label) || currentAuthor(),
       busy: false,
@@ -2462,6 +2472,7 @@
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
         <div class="d-head-actions">
+          <button class="btn btn-sm d-stats-btn" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기">📊 통계</button>
           <button class="btn btn-sm d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
           <button class="btn btn-sm" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
           <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
@@ -2479,6 +2490,427 @@
     return `${heroHTML()}${shiftBanner}${banners}${exifInput}${cameraInput}${body}`;
   }
 
+  /* ═══════════════ 📊 우리의 한 해 통계 ═══════════════
+     · 모든 숫자·그래프는 현재 화면의 일반 기록(S.data.memories)만으로 로컬 계산한다(외부 요청 0).
+     · 연도 기본값: 올해에 기록이 있으면 올해, 없으면 가장 최근 기록 연도.
+     · 월별 막대를 누르면 타임라인으로 돌아가 그 달(YYYY-MM)만 필터해 보여 준다. */
+  const TOTAL_SIDO = SIDO_LIST.length;
+  const ALL_SIGUNGU = SIDO_LIST.reduce((arr, s) => {
+    const d = KOREA.detail[s.code];
+    if (d && d.sigungu) for (const g of d.sigungu) arr.push({ sido: s.name, sigungu: g.name });
+    return arr;
+  }, []);
+  const TOTAL_SIGUNGU = ALL_SIGUNGU.length;
+  const ALL_SIGUNGU_KEYS = new Set(ALL_SIGUNGU.map(r => r.sido + '|' + r.sigungu));
+
+  function statsDefaultYear() {
+    const yrs = memoryYears();
+    const cur = todayKST().slice(0, 4);
+    if (yrs.includes(cur)) return cur;
+    return yrs[0] || 'all';
+  }
+  function statsValidYear() {
+    const yrs = memoryYears();
+    if (S.statsYear === 'all') return 'all';
+    if (!S.statsYear || !yrs.includes(S.statsYear)) S.statsYear = statsDefaultYear();
+    return S.statsYear;
+  }
+  function openStatsModal() {
+    S.statsYear = statsDefaultYear();
+    S.modal = { type: 'stats' };
+    pushHist('modal:stats');
+    renderModal();
+  }
+  function statsSummary(year) {
+    const list = S.data.memories.filter(m => year === 'all' || memoryYear(m) === year);
+    const months = new Array(12).fill(0);
+    const sidoMap = new Map(), sgSet = new Set(), authorMap = new Map(), tagMap = new Map();
+    let photos = 0, overseas = 0, noDate = 0;
+    for (const m of list) {
+      photos += (m.photos && m.photos.length) || 0;
+      const sd = m.sido;
+      if (sd === OVERSEAS) overseas++;
+      else if (sd && SIDO_SET.has(sd)) {
+        sidoMap.set(sd, (sidoMap.get(sd) || 0) + 1);
+        if (m.sigungu && ALL_SIGUNGU_KEYS.has(sd + '|' + m.sigungu)) sgSet.add(sd + '|' + m.sigungu);
+      }
+      const ds = memoryDate(m) || '';
+      const mm = Number(ds.slice(5, 7));
+      if (mm >= 1 && mm <= 12) months[mm - 1]++; else noDate++;
+      const a = String(m.author_label || '').trim() || '미지정';
+      authorMap.set(a, (authorMap.get(a) || 0) + 1);
+      const tg = String(m.tag || '').trim();
+      if (tg) tagMap.set(tg, (tagMap.get(tg) || 0) + 1);
+    }
+    const byCount = (a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'ko');
+    const topSido = [...sidoMap.entries()].sort(byCount).slice(0, 5);
+    const topTags = [...tagMap.entries()].sort(byCount).slice(0, 5);
+    return { total: list.length, photos, months, topSido, topTags, authorMap, visitedSido: sidoMap.size, visitedSigungu: sgSet.size, overseas, noDate };
+  }
+  function statsModalHTML() {
+    const year = statsValidYear();
+    const years = memoryYears();
+    const st = statsSummary(year);
+    const today = todayKST();
+    const curYear = today.slice(0, 4), curMonth = Number(today.slice(5, 7));
+    const maxMonth = Math.max(0, ...st.months);
+    const yearOpts = `<option value="all" ${year === 'all' ? 'selected' : ''}>전체</option>` + years.map(y => `<option value="${esc(y)}" ${year === y ? 'selected' : ''}>${esc(y)}년</option>`).join('');
+    const head = `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-stats-modal" id="stats-modal" role="dialog" aria-modal="true" aria-labelledby="stats-modal-title">
+      <div class="modal-head d-stats-head">
+        <div class="d-stats-headtxt"><h3 class="modal-title" id="stats-modal-title">📊 우리의 한 해 통계</h3><p class="d-stats-sub">${year === 'all' ? '지금까지 남긴 모든 기록' : `${esc(year)}년에 남긴 기록`} · 기록과 지도가 쌓일수록 통계도 풍성해져요</p></div>
+        <div class="d-stats-headright">
+          <select class="select d-stats-year" id="stats-year-sel" data-change="stats-year" aria-label="통계 연도 선택">${yearOpts}</select>
+          <button type="button" class="icon-btn" data-act="modal-close" aria-label="통계 닫기" id="stats-close-btn">✕</button>
+        </div>
+      </div>
+      <div class="modal-body d-stats-body" id="stats-body">`;
+    if (!st.total) {
+      return head + `<div class="d-stats-empty" id="stats-empty">아직 이 기간에 남긴 기록이 없어요 · 기록을 남기면 통계가 자동으로 채워져요</div></div></div></div>`;
+    }
+    /* 핵심 숫자 4칸 */
+    const cards = `<div class="d-stats-cards" id="stats-cards">
+        <div class="d-stat-card" id="stat-card-records"><div class="d-stat-ico" aria-hidden="true">📝</div><div class="d-stat-num">${st.total}<small>건</small></div><div class="d-stat-label">총 기록 수</div></div>
+        <div class="d-stat-card" id="stat-card-photos"><div class="d-stat-ico" aria-hidden="true">📷</div><div class="d-stat-num">${st.photos}<small>장</small></div><div class="d-stat-label">총 사진 수</div></div>
+        <div class="d-stat-card" id="stat-card-sido"><div class="d-stat-ico" aria-hidden="true">🗺️</div><div class="d-stat-num"><span id="stat-sido-num">${st.visitedSido}</span><span class="den">/${TOTAL_SIDO}</span></div><div class="d-stat-label">다녀온 시·도</div></div>
+        <div class="d-stat-card" id="stat-card-sigungu"><div class="d-stat-ico" aria-hidden="true">📍</div><div class="d-stat-num"><span id="stat-sigungu-num">${st.visitedSigungu}</span><span class="den">/${TOTAL_SIGUNGU}</span></div><div class="d-stat-label">다녀온 시·군·구</div></div>
+      </div>`;
+    /* 월별 막대 그래프 (1~12월) */
+    const bestN = maxMonth;
+    const bestTxt = st.months.map((n, i) => n === bestN && n > 0 ? `${i + 1}월` : '').filter(Boolean).join('·');
+    const bars = st.months.map((n, i) => {
+      const m = i + 1;
+      const h = n && maxMonth ? Math.max(10, Math.round(n / maxMonth * 100)) : 3;
+      const isNow = year === curYear && m === curMonth;
+      const aria = `${year === 'all' ? '' : year + '년 '}${m}월 기록 ${n}개${n ? ' · 눌러서 그 달 기록 보기' : ''}`;
+      return `<button type="button" class="d-mbar${n ? ' has' : ''}${isNow ? ' now' : ''}" data-act="stats-month" data-m="${m}" id="stats-mbar-${m}" aria-label="${esc(aria)}"${n ? '' : ' disabled'}>
+          <span class="d-mbar-num">${n || ''}</span>
+          <span class="d-mbar-track"><i class="d-mbar-fill" style="height:${h}%"></i></span>
+          <span class="d-mbar-lab">${m}월</span>
+        </button>`;
+    }).join('');
+    const monthSec = `<section class="d-stats-sec" id="stats-monthly">
+        <div class="d-stats-sec-head"><h4>📅 월별 기록</h4><span class="sub">${year === 'all' ? '전체 기간을 월별로 합친 그래프' : '막대를 누르면 그 달 기록만 모아 보여요'}</span></div>
+        <div class="d-stats-bars" id="stats-monthly-bars" role="group" aria-label="월별 기록 막대 그래프">${bars}</div>
+        <div class="d-stats-monthsum" id="stats-monthsum">${maxMonth ? `가장 많이 기록한 달은 <b>${esc(bestTxt)}</b> (${bestN}개)${st.noDate ? ` · 날짜 미정 ${st.noDate}건` : ''}` : '아직 날짜가 있는 기록이 없어요'}</div>
+      </section>`;
+    /* 많이 간 시·도 TOP 5 */
+    const maxSido = st.topSido.length ? st.topSido[0][1] : 0;
+    const sidoRows = st.topSido.map(([name, n], i) => {
+      const w = maxSido ? Math.max(8, Math.round(n / maxSido * 100)) : 0;
+      return `<div class="d-toprow" id="stats-sido-${i + 1}">
+          <span class="d-toprank${i === 0 ? ' first' : ''}">${i + 1}</span>
+          <span class="d-topname" title="${esc(name)}">${esc(name)}</span>
+          <span class="d-topbar"><i style="width:${w}%"></i></span>
+          <span class="d-topcnt">${n}개</span>
+        </div>`;
+    }).join('');
+    const sidoSec = `<section class="d-stats-sec" id="stats-sido-sec">
+        <div class="d-stats-sec-head"><h4>🗺️ 많이 간 시·도 TOP 5</h4><span class="sub">${year === 'all' ? '전체 기간' : esc(year) + '년'} · 기록 수 기준</span></div>
+        ${st.topSido.length ? `<div class="d-top5" id="stats-sido-list">${sidoRows}</div>` : `<div class="d-stats-empty">아직 다녀온 지역이 없어요 · 기록에 지역을 넣으면 여기에 쌓여요</div>`}
+        ${st.overseas ? `<div class="d-stats-note">✈️ 국내 시·도 집계에는 해외 기록 ${st.overseas}개를 넣지 않았어요</div>` : ''}
+      </section>`;
+    /* 작성자 비율 (승민 vs 교영) */
+    const sm = st.authorMap.get('승민') || 0;
+    const gy = st.authorMap.get('교영') || 0;
+    let etc = 0;
+    for (const [k, v] of st.authorMap.entries()) if (k !== '승민' && k !== '교영') etc += v;
+    const pctOf = v => st.total ? Math.round(v / st.total * 100) : 0;
+    const authSegs = [[sm, 'sm'], [gy, 'gy'], [etc, 'etc']].filter(x => x[0] > 0)
+      .map(([v, cls]) => `<i class="d-authseg ${cls}" style="width:${(v / st.total * 100).toFixed(2)}%"></i>`).join('');
+    const authItem = (ico, cls, name, v) => `<div class="d-authitem" id="stats-author-${cls}"><i class="dot ${cls}"></i><b>${ico} ${name}</b><span>${v}개 · ${pctOf(v)}%</span></div>`;
+    const authSec = `<section class="d-stats-sec" id="stats-authors">
+        <div class="d-stats-sec-head"><h4>✍️ 작성자 비율</h4><span class="sub">승민 vs 교영</span></div>
+        <div class="d-authbar" id="stats-authbar" role="img" aria-label="승민 ${pctOf(sm)}%, 교영 ${pctOf(gy)}%${etc ? `, 기타 ${pctOf(etc)}%` : ''}">${authSegs}</div>
+        <div class="d-authlegend">${authItem('💙', 'sm', '승민', sm)}${authItem('💗', 'gy', '교영', gy)}${etc ? authItem('✍️', 'etc', '기타', etc) : ''}</div>
+      </section>`;
+    /* 자주 쓴 태그 TOP 5 */
+    const tagSec = `<section class="d-stats-sec" id="stats-tags">
+        <div class="d-stats-sec-head"><h4>🏷️ 자주 쓴 태그 TOP 5</h4><span class="sub">${st.topTags.length ? st.topTags.length + '개 태그' : ''}</span></div>
+        ${st.topTags.length
+          ? `<div class="d-taglist" id="stats-tag-list">${st.topTags.map(([tag, n], i) => `<span class="d-tagstat${i === 0 ? ' top' : ''}" id="stats-tag-${i + 1}"><b>#${esc(tag)}</b><i>${n}</i></span>`).join('')}</div>`
+          : `<div class="d-stats-empty">아직 태그가 없어요 · 기록에 태그를 붙이면 자주 쓴 태그가 여기에 보여요</div>`}
+      </section>`;
+    return head + cards + monthSec + sidoSec + `<div class="d-stats-grid2">${authSec}${tagSec}</div>
+        <p class="d-stats-foot">💡 연도를 바꾸거나 기록 탭의 필터로 더 좁혀서 볼 수 있어요</p>
+      </div></div></div>`;
+  }
+  function statsJumpToMonth(mm) {
+    if (!(mm >= 1 && mm <= 12)) return;
+    const y = S.statsYear;
+    const mm2 = String(mm).padStart(2, '0');
+    let ym = y !== 'all' ? `${y}-${mm2}` : '';
+    if (y === 'all') {
+      const yrs = [...new Set(S.data.memories.map(m => {
+        const d = memoryDate(m) || '';
+        return d.slice(5, 7) === mm2 ? d.slice(0, 4) : '';
+      }).filter(Boolean))].sort().reverse();
+      if (!yrs.length) return;
+      ym = yrs[0] + '-' + mm2;
+    }
+    const cnt = S.data.memories.filter(m => (memoryDate(m) || '').slice(0, 7) === ym).length;
+    if (!cnt) return;
+    S.modal = null; histLastKey = '';
+    S.memView = 'timeline';
+    S.memYear = ym.slice(0, 4); S.memMonth = ym;
+    S.memQuery = ''; S.memAuthor = 'all'; S.memTag = 'all';
+    pushHist('view:timeline');
+    render();
+    window.scrollTo(0, 0);
+    setTimeout(() => {
+      const el = document.getElementById('mem-month-' + ym);
+      if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'start' }); } catch (e) { } }
+    }, 60);
+    toast(`${monthLabel(ym)} 기록 ${cnt}개를 모아서 보여드려요`);
+  }
+
+  /* ═══════════════ 🎲 주말 어디 갈까? (위시리스트·미방문 지역 랜덤 뽑기) ═══════════════
+     · 후보: 254개 시·군·구 중 일반 기록이 없는 곳 / ★ 위시리스트 / 고른 시·도 안 미방문
+     · 뽑기는 브라우저 안에서만(crypto.getRandomValues) — 외부 요청 0. */
+  let randomTimer = null;
+  let randomBusy = false;
+  function clearRandomTimer() {
+    if (randomTimer != null) { try { clearInterval(randomTimer); clearTimeout(randomTimer); } catch (e) { } randomTimer = null; }
+  }
+  function randomVisitedKeys() {
+    const set = new Set();
+    for (const m of S.data.memories) {
+      if (m.sido && SIDO_SET.has(m.sido) && m.sigungu && ALL_SIGUNGU_KEYS.has(m.sido + '|' + m.sigungu)) set.add(m.sido + '|' + m.sigungu);
+    }
+    return set;
+  }
+  function randomUnvisited() {
+    const vis = randomVisitedKeys();
+    return ALL_SIGUNGU.filter(r => !vis.has(r.sido + '|' + r.sigungu));
+  }
+  function randomWishPool() {
+    const out = []; const seen = new Set();
+    for (const w of S.data.wishes) {
+      if (!w.sido || !SIDO_SET.has(w.sido)) continue;
+      let sg = String(w.sigungu || '').trim();
+      if (sg && !ALL_SIGUNGU_KEYS.has(w.sido + '|' + sg)) sg = '';
+      const k = w.sido + '|' + sg;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ sido: w.sido, sigungu: sg, wish: true });
+    }
+    return out;
+  }
+  function randomPool() {
+    const r = S.random; if (!r) return [];
+    if (r.mode === 'wish') return randomWishPool();
+    const un = randomUnvisited();
+    if (r.mode === 'sido') return (r.sido && SIDO_SET.has(r.sido)) ? un.filter(x => x.sido === r.sido) : [];
+    return un;
+  }
+  function regionDisplayName(sido, sg) {
+    if (!sido) return '';
+    if (!sg || sg === sido) return sido;
+    return sido + ' ' + sg;
+  }
+  function pickRandom(arr) {
+    if (!arr.length) return null;
+    try {
+      const buf = new Uint32Array(1);
+      (window.crypto || window.msCrypto).getRandomValues(buf);
+      return arr[buf[0] % arr.length];
+    } catch (e) { return arr[Math.floor(Math.random() * arr.length)]; }
+  }
+  function nextSaturdayKST() {
+    const t = todayKST();
+    const dow = new Date(t + 'T12:00:00+09:00').getUTCDay(); // 0=일 … 6=토
+    const add = dow === 6 ? 0 : (dow === 0 ? 6 : 6 - dow);
+    return addDaysDs(t, add);
+  }
+  function openRandomModal() {
+    clearRandomTimer();
+    const prevRun = S.random && S.random.runId ? S.random.runId : 0;
+    const sid = (S.mapSido && SIDO_SET.has(S.mapSido)) ? S.mapSido : '강원특별자치도';
+    S.random = { mode: 'all', sido: sid, result: null, rolling: false, runId: prevRun + 1 };
+    S.modal = { type: 'random' };
+    pushHist('modal:random');
+    renderModal();
+  }
+  function setRandomMode(mode) {
+    const r = S.random; if (!r || r.rolling) return;
+    if (mode !== 'all' && mode !== 'wish' && mode !== 'sido') return;
+    r.mode = mode; r.result = null;
+    if (mode === 'sido' && (!r.sido || !SIDO_SET.has(r.sido))) r.sido = '강원특별자치도';
+    renderModalKeepScroll();
+    if (mode === 'wish' && randomWishPool().length === 0) toast('아직 위시리스트에 찜한 곳이 없어요');
+  }
+  function randomDraw() {
+    const r = S.random; if (!r || r.rolling) return;
+    const pool = randomPool();
+    if (!pool.length) {
+      toast(r.mode === 'wish' ? '위시리스트에 찜한 곳이 없어요 · 먼저 ★ 찜하기로 담아 보세요'
+        : r.mode === 'sido' ? '이 시·도에는 미방문 지역이 없어요 · 다른 시·도를 골라 보세요'
+        : '뽑을 수 있는 미방문 지역이 없어요', true);
+      return;
+    }
+    const finalPick = pickRandom(pool);
+    const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    clearRandomTimer();
+    const run = ++r.runId;
+    if (reduce) { r.result = finalPick; r.rolling = false; renderModalKeepScroll(); return; }
+    r.rolling = true; r.result = null;
+    renderModalKeepScroll();
+    let ticks = 0;
+    const TOTAL_TICKS = 14;
+    randomTimer = setInterval(() => {
+      if (!S.modal || S.modal.type !== 'random' || !S.random || S.random.runId !== run) { clearRandomTimer(); return; }
+      ticks++;
+      const el = $('#random-slot-name');
+      if (el) {
+        const c = pickRandom(pool);
+        el.textContent = regionDisplayName(c.sido, c.sigungu);
+        el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
+      }
+      if (ticks >= TOTAL_TICKS) {
+        clearRandomTimer();
+        if (!S.modal || S.modal.type !== 'random' || !S.random || S.random.runId !== run) return;
+        S.random.result = finalPick; S.random.rolling = false;
+        renderModalKeepScroll();
+        toast('🎲 ' + regionDisplayName(finalPick.sido, finalPick.sigungu) + ' 당첨!');
+      }
+    }, 80);
+  }
+  function randomModalHTML() {
+    if (!S.random) S.random = { mode: 'all', sido: '강원특별자치도', result: null, rolling: false, runId: 1 };
+    const r = S.random;
+    if (!r.sido || !SIDO_SET.has(r.sido)) r.sido = '강원특별자치도';
+    const rolling = !!r.rolling;
+    const unvisitedAll = randomUnvisited();
+    const visitedCount = TOTAL_SIGUNGU - unvisitedAll.length;
+    const wishPool = randomWishPool();
+    const pool = randomPool();
+    const sidoUnvisited = unvisitedAll.filter(x => x.sido === r.sido).length;
+    const res = r.result;
+    const resWish = res ? wishFor(res.sido, res.sigungu) : null;
+    const resVisited = res && res.sigungu ? randomVisitedKeys().has(res.sido + '|' + res.sigungu) : false;
+    const modeChip = (v, label, sub, off) => `<button type="button" class="d-random-mode${r.mode === v ? ' on' : ''}${off ? ' off' : ''}" data-act="random-mode" data-val="${v}" id="random-mode-${v}" aria-pressed="${r.mode === v}"><span>${label}</span><small>${sub}</small></button>`;
+    let modeBody = '';
+    if (r.mode === 'all') {
+      modeBody = pool.length
+        ? `<div class="d-random-desc" id="random-desc-all">전국 ${TOTAL_SIGUNGU}개 시·군·구 중 <b>아직 기록이 없는 ${unvisitedAll.length}곳</b>에서 뽑아요.<br>이미 다녀온 곳 ${visitedCount}곳은 빼고 골라요.</div>`
+        : `<div class="d-random-guide" id="random-guide-all">전국 ${TOTAL_SIGUNGU}개 시·군·구를 모두 다녀왔어요! 🎉<br>이제는 ★ 위시리스트에서 다시 가고 싶은 곳을 뽑아 보세요.</div>`;
+    } else if (r.mode === 'wish') {
+      modeBody = wishPool.length
+        ? `<div class="d-random-desc" id="random-desc-wish">★ 위시리스트에 담아 둔 <b>${wishPool.length}곳</b> 중에서 뽑아요.<br>결과 카드에 저장해 둔 메모도 함께 보여 드려요.</div>`
+        : `<div class="d-random-guide" id="random-wish-guide">아직 위시리스트에 찜한 곳이 없어요.<br>전국 지도에서 <b>☆ 가고 싶은 곳</b>으로 찜하거나, 뽑은 결과에서 <b>★ 찜하기</b>를 눌러 보세요.</div>`;
+    } else {
+      const sidoOpts = SIDO_LIST.map(s => {
+        const d = sidoDetail(s.name); const tot = d && d.sigungu ? d.sigungu.length : 0;
+        const un = unvisitedAll.filter(x => x.sido === s.name).length;
+        return `<option value="${esc(s.name)}" ${r.sido === s.name ? 'selected' : ''}>${esc(s.name)} · 미방문 ${un}/${tot}곳</option>`;
+      }).join('');
+      const sd = sidoDetail(r.sido);
+      const totHere = sd && sd.sigungu ? sd.sigungu.length : 0;
+      modeBody = `<select class="select d-random-sido" id="random-sido-sel" data-change="random-sido" aria-label="뽑을 시·도 선택" ${rolling ? 'disabled' : ''}>${sidoOpts}</select>
+        ${pool.length ? `<div class="d-random-desc" id="random-desc-sido"><b>${esc(r.sido)}</b>의 미방문 지역 <b>${pool.length}곳</b>(전체 ${totHere}곳)에서 뽑아요.</div>`
+          : `<div class="d-random-guide" id="random-guide-sido"><b>${esc(r.sido)}</b>는 모든 시·군·구(${totHere}곳)에 기록이 있어요.<br>다른 시·도를 골라 보세요.</div>`}`;
+    }
+    let resultHTML;
+    if (rolling) {
+      resultHTML = `<div class="d-random-slot" id="random-slot" aria-live="polite">
+          <div class="d-random-slot-top">🎲 두근두근… 어디로 갈까요?</div>
+          <div class="d-random-slot-name" id="random-slot-name">…</div>
+        </div>`;
+    } else if (res) {
+      const full = regionDisplayName(res.sido, res.sigungu);
+      const hasWish = !!resWish;
+      const memo = hasWish ? wishTitle(resWish) : '';
+      const subTxt = resVisited ? '이미 다녀온 곳이에요 · 또 가고 싶다면 일정을 잡아 보세요' : '아직 기록이 없는 곳이에요 · 첫 기록을 남겨 볼까요?';
+      resultHTML = `<div class="d-random-result" id="random-result" aria-live="polite">
+          <div class="d-random-ribbon" id="random-result-ribbon">${hasWish ? '★ 위시리스트에서 뽑은 곳' : '이번 주말엔 여기 어때요?'}</div>
+          <div class="d-random-name" id="random-result-name">${esc(full)}</div>
+          ${hasWish ? `<div class="d-random-memo" id="random-result-memo">★ ${esc(memo)}</div>` : ''}
+          ${!hasWish && res.sigungu ? `<div class="d-random-sub" id="random-result-sub">${subTxt}</div>` : ''}
+          <div class="d-random-acts">
+            <button type="button" class="d-randact primary" data-act="random-draw" id="random-again-btn">🔄 다시 뽑기</button>
+            <button type="button" class="d-randact" data-act="random-show-map" id="random-map-btn">🗺️ 지도에서 보기</button>
+            <button type="button" class="d-randact${hasWish ? ' on' : ''}" data-act="random-wish" id="random-wish-btn" aria-pressed="${hasWish}"${res.sigungu ? '' : ' disabled'}>${hasWish ? '★ 위시리스트에 있음' : '☆ 위시리스트 찜하기'}</button>
+            <button type="button" class="d-randact" data-act="random-to-cal" id="random-cal-btn">📅 캘린더 일정 잡기</button>
+          </div>
+        </div>`;
+    } else {
+      resultHTML = `<div class="d-random-idle" id="random-idle">
+          <div class="d-random-idle-ico" aria-hidden="true">🎲</div>
+          <div class="d-random-idle-txt">버튼을 누르면 이번 주말에 갈 만한 곳을<br>랜덤으로 골라 드려요</div>
+        </div>`;
+    }
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-random-modal" id="random-modal" role="dialog" aria-modal="true" aria-labelledby="random-modal-title">
+        <div class="modal-head">
+          <div><h3 class="modal-title" id="random-modal-title">🎲 주말 어디 갈까?</h3><p class="d-random-sub">미방문 지역·위시리스트에서 랜덤으로 한 곳을 골라요</p></div>
+          <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="random-close-btn">✕</button>
+        </div>
+        <div class="modal-body d-random-body">
+          <div class="d-random-modes" role="group" aria-label="뽑기 모드">
+            ${modeChip('all', '전체 미방문 지역', `${unvisitedAll.length}곳`, false)}
+            ${modeChip('wish', '★ 위시리스트에서만', wishPool.length ? `${wishPool.length}곳` : '아직 없음', wishPool.length === 0)}
+            ${modeChip('sido', '시·도 골라서', `미방문 ${sidoUnvisited}곳`, false)}
+          </div>
+          <div id="random-mode-body">${modeBody}</div>
+          <button type="button" class="d-random-drawbtn" data-act="random-draw" id="random-draw-btn" ${rolling || !pool.length ? 'disabled' : ''}>${rolling ? '🎲 뽑는 중…' : '🎲 뽑기!'}</button>
+          <div id="random-result-wrap">${resultHTML}</div>
+        </div>
+      </div></div>`;
+  }
+  function randomShowOnMap() {
+    const r = S.random, res = r && r.result;
+    if (!res || !res.sido || !SIDO_SET.has(res.sido)) return;
+    clearRandomTimer();
+    S.modal = null; histLastKey = '';
+    S.memView = 'map';
+    S.mapSido = res.sido; S.mapSidoPrev = res.sido; S.mapStep = 2;
+    S.mapSigungu = (res.sigungu && sigunguNamesOf(res.sido).includes(res.sigungu)) ? res.sigungu : null;
+    S.mapFocusMem = null;
+    pushHist('map2');
+    render();
+    scrollElTop($('#map-step-2'), 10);
+  }
+  async function randomToggleWish() {
+    const r = S.random, res = r && r.result;
+    if (!res || !res.sido || !SIDO_SET.has(res.sido)) return;
+    const sido = res.sido, sg = String(res.sigungu || '').trim();
+    if (!sg) return;
+    if (randomBusy) return;
+    const existing = wishFor(sido, sg);
+    randomBusy = true;
+    try {
+      const bg = document.querySelector('.modal-backdrop'); const ms = bg ? bg.scrollTop : 0;
+      if (existing) {
+        if (!confirm('가고 싶은 곳에서 뺄까요?')) return;
+        const rr = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: existing.id });
+        if (!rr || (!rr.ok && rr.error !== 'not_found')) throw new Error('위시리스트에서 빼지 못했어요');
+        await loadData();
+        keepScrollRender();
+        const bg2 = document.querySelector('.modal-backdrop'); if (bg2) bg2.scrollTop = ms;
+        toast('위시리스트에서 뺐어요');
+      } else {
+        const me = currentAuthor();
+        const payload = { title: '가고 싶은 곳', start_date: todayKST(), end_date: null, location: null, tag: WISH_TAG, author_label: me, memo: null, sido, sigungu: sg };
+        const rr = await saveDateMemory(payload);
+        if (!rr || !rr.ok) throw new Error(rr && rr.error === 'bad_region' ? '지역을 다시 선택해 주세요' : '가고 싶은 곳을 저장하지 못했어요');
+        await loadData();
+        keepScrollRender();
+        const bg2 = document.querySelector('.modal-backdrop'); if (bg2) bg2.scrollTop = ms;
+        toast('가고 싶은 곳으로 찜했어요 ★');
+      }
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '가고 싶은 곳을 처리하지 못했어요', true);
+    } finally { randomBusy = false; }
+  }
+  function randomToCalendar() {
+    const r = S.random, res = r && r.result;
+    if (!res || !res.sido) return;
+    const full = regionDisplayName(res.sido, res.sigungu);
+    const short = (res.sigungu && res.sigungu !== res.sido) ? res.sigungu : res.sido;
+    clearRandomTimer();
+    S.modal = null; S.random = null; histLastKey = '';
+    openSchedEdit(null, { title: `${short} 주말 나들이`, start_date: nextSaturdayKST(), memo: full });
+  }
+
   /* ═══════════════ modals ═══════════════ */
   function closeDraftCleanup() {
     if (S.draft) {
@@ -2491,6 +2923,8 @@
 
   function closeModal() {
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
+    clearRandomTimer();
+    if (S.random) S.random.rolling = false;
     if (S.modal && S.modal.type === 'mem-edit' && S.draft && S.draft.busy) return;
     if (S.modal && S.modal.type === 'dday-edit' && S.ddayDraft && S.ddayDraft.busy) return;
     if (S.modal && S.modal.type === 'sched-edit' && S.schedDraft && S.schedDraft.busy) return;
@@ -2557,6 +2991,10 @@
         html = notifModalHTML();
       } else if (S.modal.type === 'user-select') {
         html = userSelectModalHTML();
+      } else if (S.modal.type === 'stats') {
+        html = statsModalHTML();
+      } else if (S.modal.type === 'random') {
+        html = randomModalHTML();
       }
     }
     root.innerHTML = html;
@@ -3869,7 +4307,8 @@
         localStorage.removeItem(DATE_TOKEN_KEY);
         localStorage.removeItem(USER_CACHE_KEY);
         clearPhotoCache(); closeDraftCleanup();
-        S.token = null; S.modal = null; S.ddayDraft = null; S.schedDraft = null; S.shiftDraft = null; S.shiftBulk = null; S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
+        clearRandomTimer();
+        S.token = null; S.modal = null; S.ddayDraft = null; S.schedDraft = null; S.shiftDraft = null; S.shiftBulk = null; S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.statsYear = null; S.random = null;
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
         S.calYm = null; S.calSel = null;
         S.userKey = null; S.userName = null; S.users = null;
@@ -3918,7 +4357,15 @@
       case 'comment-add': await addComment(el.dataset.id); break;
       case 'comment-delete': await deleteComment(el.dataset.id); break;
       case 'search-clear': { S.memQuery = ''; render(); const inp = $('#mem-search'); if (inp) { try { inp.focus(); } catch (e) { } } break; }
-      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; render(); break; }
+      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; render(); break; }
+      case 'stats-open': { openStatsModal(); break; }
+      case 'stats-month': { statsJumpToMonth(Number(el.dataset.m)); break; }
+      case 'random-open': { openRandomModal(); break; }
+      case 'random-mode': { setRandomMode(el.dataset.val); break; }
+      case 'random-draw': { randomDraw(); break; }
+      case 'random-show-map': { randomShowOnMap(); break; }
+      case 'random-wish': { await randomToggleWish(); break; }
+      case 'random-to-cal': { randomToCalendar(); break; }
       case 'photo-exif-repick': {
         // 새 기록 모달의 「📂 원본 파일로 다시 고르기」 — 같은 accept 없는 원본 파일 input 을 연다
         const inp = $('#mem-photo-exif-input');
@@ -4027,7 +4474,7 @@
       case 'home': {
         // 상단 로고 클릭: 타임라인 첫 화면으로 전환 + 필터 초기화 + 맨 위로 부드럽게 스크롤
         S.memView = 'timeline';
-        S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
+        S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
         S.mapFocusMem = null;
         render();
         smoothScrollToY(0);
@@ -4224,7 +4671,15 @@
     if (!el) return;
     const k = el.dataset.change;
     try {
-      if (k === 'mem-year') { S.memYear = el.value; render(); }
+      if (k === 'mem-year') {
+        S.memYear = el.value;
+        if (S.memMonth !== 'all' && el.value !== 'all' && S.memMonth.slice(0, 4) !== el.value) S.memMonth = 'all';
+        render();
+      }
+      else if (k === 'stats-year') { S.statsYear = el.value === 'all' ? 'all' : el.value; renderModalKeepScroll(); }
+      else if (k === 'random-sido') {
+        if (S.random && !S.random.rolling && SIDO_SET.has(el.value)) { S.random.sido = el.value; S.random.result = null; renderModalKeepScroll(); }
+      }
       else if (k === 'mem-author') { S.memAuthor = el.value; render(); }
       else if (k === 'mem-tag') { S.memTag = el.value; render(); }
       else if (k === 'mem-photos') { await addPhotoFiles(el.files); }
