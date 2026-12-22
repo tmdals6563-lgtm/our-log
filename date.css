@@ -431,3 +431,140 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   .d-exif-notice small.d-exif-diag{font-size:10.5px}
   .d-exif-repick{font-size:12px;padding:7px 10px}
 }
+
+/* ═══════════════════════════════════════════
+   ✨ 4대 기능 — 검색·필터 / 코멘트·하트 / 홈 배너 / 가고 싶은 곳(위시리스트)
+   ═══════════════════════════════════════════ */
+
+/* ── 🔎 검색·필터 ── */
+.d-filter .d-search{flex:1 1 100%;min-width:0}
+.d-search input{padding-right:42px}
+.d-search input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.d-search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:30px;height:30px;border:0;border-radius:50%;background:var(--gray);color:var(--sub);font-size:12px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
+.d-search-clear[hidden]{display:none}
+.d-search-clear:active{transform:translateY(-50%) scale(.94)}
+.d-filter-selects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.d-filter-selects select{height:38px!important;min-width:0!important;width:100%!important;border-radius:11px!important;font-size:12.5px!important;padding:0 24px 0 9px!important;background-position:right 9px center!important;font-weight:700}
+.d-filter-status{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px;font-size:12.5px;font-weight:700;color:var(--sub);flex-wrap:wrap}
+.d-filter-status b{color:var(--rose-d);font-weight:800}
+.d-filter-reset{border:1px solid #ffc4cf;background:var(--rose-bg);color:var(--rose-d);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap}
+.d-filter-reset:active{transform:scale(.98)}
+
+/* ── 💌 타임라인 카드 하트·코멘트 배지 ── */
+.d-card-social{display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap}
+.d-heart-pill{display:inline-flex;align-items:center;gap:3px;border:1px solid #ffd0da;background:#fff7f9;color:#c92a4c;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:800;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-heart-pill.on{background:var(--rose);border-color:var(--rose);color:#fff}
+.d-heart-pill:active{transform:scale(.96)}
+.d-cm-pill{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-size:11.5px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* ── 💌 상세 모달 하트·코멘트 ── */
+.d-heart-btn{display:inline-flex;align-items:center;gap:4px;border:1.5px solid #ffd0da;background:#fff7f9;color:#c92a4c;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:800;line-height:1.35;white-space:nowrap;cursor:pointer;font-variant-numeric:tabular-nums}
+.d-heart-btn.on{background:var(--rose);border-color:var(--rose);color:#fff}
+.d-heart-btn:active{transform:scale(.96)}
+.d-comments{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.d-comments-head{display:flex;align-items:baseline;gap:7px;margin-bottom:8px}
+.d-comments-head h4{margin:0;font-size:14.5px;font-weight:800;letter-spacing:-.02em}
+.d-comments-head .cnt{font-size:12px;color:var(--muted);font-weight:700}
+.d-comments-list{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.d-cm-item{background:var(--gray);border-radius:12px;padding:9px 11px;min-width:0}
+.d-cm-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+.d-cm-name{font-size:12.5px;font-weight:800;color:var(--text);white-space:nowrap}
+.d-cm-me{display:inline-block;margin-left:5px;background:var(--rose-weak);color:var(--rose-d);border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800;vertical-align:1px}
+.d-cm-date{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.d-cm-del{margin-left:auto;border:0;background:transparent;color:var(--muted);font-size:11.5px;font-weight:700;padding:3px 5px;border-radius:6px;white-space:nowrap;cursor:pointer}
+.d-cm-del:hover{background:#fff;color:var(--red)}
+.d-cm-text{font-size:13px;color:#333d4b;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.d-cm-empty{background:var(--gray);border-radius:12px;padding:14px 12px;text-align:center;color:var(--muted);font-size:12.5px;font-weight:600;margin-bottom:10px}
+.d-cm-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.d-cm-as{font-size:12px;font-weight:800;color:var(--sub);white-space:nowrap}
+.d-cm-input{flex:1 1 150px;min-width:0;height:40px!important;border-radius:12px!important;font-size:13.5px!important;padding:0 12px!important}
+.d-cm-submit{flex:none;height:40px!important;border-radius:12px!important;padding:0 14px!important;font-size:13px!important}
+
+/* ── 🎂 작년 오늘 · 🎉 다가오는 기념일 홈 배너 ── */
+.d-homebanners{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.d-banner{border-radius:18px;padding:12px 14px;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow);width:100%;text-align:left;min-width:0}
+.d-banner-ly{background:linear-gradient(135deg,#fff8ea 0%,#fff1f4 100%);border-color:#ffd9c2}
+.d-banner-up{background:linear-gradient(135deg,#fff3f6 0%,#fff8e8 100%);border-color:#ffcfd9;cursor:pointer}
+.d-banner-up:hover{filter:brightness(.99)}
+.d-banner-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.d-banner-tag{font-size:13px;font-weight:800;color:#b0334d;letter-spacing:-.02em;white-space:nowrap}
+.d-banner-sub{font-size:11.5px;color:var(--muted);font-weight:600;white-space:nowrap}
+.d-banner-more{font-size:11.5px;color:var(--rose-d);font-weight:800;white-space:nowrap}
+.d-ly-list{display:flex;flex-direction:column;gap:6px}
+.d-ly-item{display:flex;align-items:center;gap:9px;width:100%;border:0;background:rgba(255,255,255,.72);border-radius:13px;padding:7px 9px;text-align:left;min-width:0;font-family:inherit}
+.d-ly-item:hover{background:#fff}
+.d-ly-thumb{position:relative;width:44px;height:44px;flex:none;border-radius:11px;overflow:hidden;background:linear-gradient(135deg,#ffe0e6,#ffefe2);display:flex;align-items:center;justify-content:center}
+.d-ly-thumb img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}
+.d-ly-thumb img.loaded{opacity:1}
+.d-ly-thumb .ph{font-size:20px}
+.d-ly-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-ly-title{font-size:13.5px;font-weight:800;letter-spacing:-.02em;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.d-ly-meta{font-size:11px;color:var(--sub);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-ly-item .arr{font-size:16px;color:#d88a9b;flex:none;line-height:1}
+.d-up-list{display:flex;flex-direction:column;gap:5px}
+.d-up-row{display:flex;align-items:center;gap:7px;min-width:0;background:rgba(255,255,255,.68);border-radius:11px;padding:6px 9px}
+.d-up-name{font-size:12.5px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.d-up-date{font-size:11px;color:var(--sub);font-weight:600;white-space:nowrap}
+.d-up-badge{flex:none;background:var(--rose);color:#fff;border-radius:8px;padding:2px 7px;font-size:11px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-up-badge.today{background:#f6b73c;color:#fff}
+
+/* ── 기념일 탭: 자동 마일스톤 통합 항목 ── */
+.d-auto-badge{display:inline-block;background:#fff3d6;color:#a36a00;border-radius:7px;padding:1px 6px;font-size:10px;font-weight:800;margin-left:6px;vertical-align:2px;letter-spacing:0;line-height:1.4}
+.d-up-name .d-auto-badge{margin-left:4px;font-size:9.5px;padding:0 5px;vertical-align:1px}
+.d-auto-card{background:linear-gradient(135deg,#fffaf0,#fff);border-color:#f3e0b5;cursor:default}
+.d-auto-card:hover{box-shadow:var(--shadow)}
+.d-auto-card:active{transform:none}
+.d-main-hint{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--rose-bg);border:1px dashed #ffb3c1;border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;font-weight:700;color:var(--rose-d);line-height:1.45}
+.d-main-hint .btn{flex:none;height:34px;font-size:12.5px;padding:0 11px;border-radius:10px}
+@media (max-width:760px){
+  .d-banner{padding:11px 12px;border-radius:16px}
+  .d-comments{margin-top:14px;padding-top:12px}
+  .d-cm-input{height:38px!important;font-size:13px!important}
+  .d-cm-submit{height:38px!important;padding:0 12px!important;font-size:12.5px!important}
+  .d-filter-selects select{font-size:12px!important;padding:0 20px 0 8px!important;background-position:right 7px center!important}
+}
+
+/* ── 🗓️ 가고 싶은 곳(위시리스트) — 지도 점선·★·리스트 ── */
+.d-region.wish{fill:#fff2cf;stroke:#e39a2d;stroke-width:1.6px;stroke-dasharray:4 3}
+.d-svg .d-region.wish:hover{filter:brightness(.97)}
+.d-svg .d-region.wish.on{stroke:#d93a5c;stroke-width:2.2px;stroke-dasharray:4 3}
+.d-inset .d-region.wish{fill:#fff2cf;stroke:#e39a2d;stroke-width:1.4px;stroke-dasharray:3 2}
+.d-sw.wish{background:#fff2cf;border:1.5px dashed #e39a2d}
+.wstar{color:#e39a2d;font-size:9px;line-height:1;font-weight:800}
+.d-sido-label .wstar{font-size:10px}
+.d-sido-label.on .wstar{color:#ffe08a}
+.d-sido-label.wish:not(.on){border-color:#f0c777;background:#fff9e8;color:#8a5a00}
+.d-maplabel .wstar{font-size:8.5px}
+.d-maplabel.wish:not(.on){background:#fff4d6;color:#8a5a00;font-weight:800}
+.d-maplabel.on .wstar{color:#ffe08a}
+.d-mapstat#map-stat-wish b{color:#b27a10}
+
+.d-wishbar{background:linear-gradient(135deg,#fff9e8,#fff3f6);border:1px solid #f3d9a4;border-radius:16px;padding:11px 12px;margin-bottom:10px}
+.d-wishbar.on{border-color:#f0c777}
+.d-wishbar-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;margin-bottom:7px}
+.d-wishbar-title{font-size:13px;font-weight:800;color:#8a5a00;white-space:nowrap}
+.d-wishbar-sub{font-size:11px;color:var(--muted);font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.d-wishbar-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.d-wish-input{flex:1 1 150px;min-width:0;height:40px!important;border-radius:12px!important;font-size:13px!important;padding:0 11px!important}
+.d-wish-btn{flex:none;border:1.5px solid #f0c777;background:#fff;color:#8a5a00;border-radius:12px;padding:0 12px;height:40px;font-size:12.5px;font-weight:800;white-space:nowrap;line-height:1.2;font-family:inherit;cursor:pointer}
+.d-wish-btn.on{background:#f6b73c;border-color:#f6b73c;color:#fff}
+.d-wish-btn:active{transform:scale(.98)}
+.d-draft-wish-btn{height:36px;flex:none;max-width:100%;white-space:normal;line-height:1.25;padding:5px 12px}
+
+.d-wishlist{margin:18px auto 0;max-width:900px}
+.d-wishlist .d-sec-head{margin-top:4px;flex-wrap:wrap}
+.d-wishlist-cards{display:flex;flex-direction:column;gap:8px}
+.d-wish-card{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #f3d9a4;border-radius:16px;box-shadow:var(--shadow);padding:11px 12px;min-width:0;cursor:pointer;flex-wrap:wrap}
+.d-wish-card:hover{box-shadow:0 8px 24px rgba(25,31,40,.08)}
+.d-wish-card-main{flex:1 1 170px;min-width:0}
+.d-wish-card-region{font-size:12px;font-weight:800;color:#b27a10;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-wish-card-title{font-size:14.5px;font-weight:800;letter-spacing:-.02em;line-height:1.35;overflow-wrap:anywhere;margin-top:1px}
+.d-wish-card-meta{font-size:11px;color:var(--muted);font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-wish-card-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
+.d-wish-card-btns .btn{height:34px;padding:0 10px;font-size:12px;border-radius:10px}
+@media (max-width:760px){
+  .d-wish-card{padding:10px 11px;border-radius:14px}
+  .d-wish-card-btns{width:100%;justify-content:flex-end}
+  .d-wishbar-row{gap:6px}
+  .d-wish-btn{padding:0 10px;font-size:12px}
+}

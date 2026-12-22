@@ -40,7 +40,19 @@
        · start_date = 날짜, title = 제목, memo = 메모, sido/sigungu/lat/lng = null */
   const DD_TAG = '__dday__';
   const DD_MAIN = 'dday:main', DD_ANNUAL = 'dday:annual', DD_ONCE = 'dday:once';
-  function isDday(m) { return !!m && m.tag === DD_TAG; }
+  /* 내부 보조 레코드(같은 테이블 재활용 · 일반 기록/지도/통계에서 완전 제외)
+     · '__comment__' : 기록 상세 코멘트(한 줄 답글) — location=부모 기록 id, title=작성자, memo=내용, start_date=날짜
+     · '__heart__'   : 기록 하트(좋아요) — location=부모 기록 id, title=작성자
+     · '__wish__'    : 가고 싶은 곳 위시리스트 — sido/sigungu, title=메모/이유, start_date=등록일, author_label=작성자 */
+  const CM_TAG = '__comment__', HEART_TAG = '__heart__', WISH_TAG = '__wish__';
+  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG];
+  function tagOf(m) { return String((m && m.tag) || ''); }
+  function isDday(m) { return tagOf(m).startsWith(DD_TAG); }
+  function isComment(m) { return tagOf(m).startsWith(CM_TAG); }
+  function isHeart(m) { return tagOf(m).startsWith(HEART_TAG); }
+  function isWish(m) { return tagOf(m).startsWith(WISH_TAG); }
+  function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
+  function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
   function ddayRepeat(m) { const l = String((m && m.location) || ''); return l === DD_MAIN || l === DD_ANNUAL ? l : DD_ONCE; }
   function ymdUTC(ds) { const p = String(ds).split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
   function ymdFromUTC(ms) { const d = new Date(ms); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; }
@@ -202,8 +214,8 @@
   /* ═══════════════ state ═══════════════ */
   const S = {
     ready: false, status: null, token: null,
-    data: { memories: [], ddays: [] },
-    memMonth: 'all', memTag: 'all', memQuery: '',
+    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [] },
+    memYear: 'all', memAuthor: 'all', memTag: 'all', memQuery: '',
     memView: 'timeline',          // 보기 방식: 'timeline' | 'map' | 'dday'
     mapStep: 1,                   // 색칠 지도 단계: 1 = 전국 시·도 선택, 2 = 선택한 시·도의 시·군·구
     mapSido: null,                // Step 1에서 고른 시·도 이름(또는 '해외' 패널이 열린 상태)
@@ -278,16 +290,47 @@
   }
 
   function memoryDate(m) { return m.start_date || (m.created_at ? dateKey(m.created_at) : ''); }
+  function memoryYear(m) { const d = memoryDate(m) || ''; return d ? d.slice(0, 4) : ''; }
   function memoryMonths() { return [...new Set(S.data.memories.map(m => (memoryDate(m) || '').slice(0, 7)).filter(Boolean))].sort().reverse(); }
+  function memoryYears() { return [...new Set(S.data.memories.map(memoryYear).filter(Boolean))].sort().reverse(); }
+  function memoryAuthors() { return [...new Set(S.data.memories.map(m => String(m.author_label || '').trim()).filter(Boolean))]; }
   function memoryTags() { return [...new Set(S.data.memories.map(m => m.tag).filter(Boolean))]; }
 
+  /* ── 코멘트·하트·가고 싶은 곳(위시리스트) 헬퍼 ──
+     DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그(__comment__/__heart__/__wish__)로 재활용한다.
+     · ledger_date_view 응답에는 created_by 가 없고 작성자 필드가 author_label 뿐이라, 작성자 대조는 author_label(또는 title)로 한다. */
+  const AUTHOR_DEFAULT = '승민';
+  function currentAuthor() { const saved = String(localStorage.getItem(AUTHOR_KEY) || '').trim(); return saved || AUTHOR_DEFAULT; }
+  function socialAuthor(m) { return String((m && (m.author_label || m.title)) || '').trim(); }
+  function commentsFor(parentId) {
+    return S.data.comments.filter(c => c.location === parentId)
+      .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  }
+  function heartsFor(parentId) { return S.data.hearts.filter(h => h.location === parentId); }
+  function isLikedByMe(parentId) { const me = currentAuthor(); return heartsFor(parentId).some(h => socialAuthor(h) === me); }
+  function commentCountFor(parentId) { return commentsFor(parentId).length; }
+  function wishKey(sido, sigungu) { return String(sido || '') + '|' + String(sigungu || ''); }
+  function wishFor(sido, sigungu) { const k = wishKey(sido, sigungu); return S.data.wishes.find(w => wishKey(w.sido, w.sigungu) === k) || null; }
+  function wishList() { return S.data.wishes.slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))); }
+  function wishTitle(w) { return String((w && (w.title || w.memo)) || '가고 싶은 곳').trim() || '가고 싶은 곳'; }
+  function wishRegionName(w) { return [w && w.sido, w && w.sigungu].filter(Boolean).join(' ') || '가고 싶은 곳'; }
+
   function setData(v) {
-    // ledger_date_view 응답에 거래 목록이 포함되더라도 프론트에서는 기록(memories)만 사용한다.
-    // 디데이·기념일(tag='__dday__')은 일반 기록·지도·통계에 절대 섞이지 않도록 여기서 분리한다.
+    // ledger_date_view 응답에 거래 목록·내부 레코드가 포함되더라도 프론트에서는 기록(memories)만 일반 기록으로 쓴다.
+    // 디데이·기념일(__dday__)·코멘트(__comment__)·하트(__heart__)·위시리스트(__wish__)는
+    // 일반 기록·지도 방문 카운트·통계·사진 개수에 절대 섞이지 않도록 여기서 종류별로 분리한다.
     const all = v.memories || [];
-    S.data = { memories: all.filter(m => !isDday(m)), ddays: all.filter(isDday) };
-    const mms = memoryMonths();
-    if (S.memMonth !== 'all' && !mms.includes(S.memMonth)) S.memMonth = 'all';
+    S.data = {
+      memories: all.filter(isNormalMemory),
+      ddays: all.filter(isDday),
+      comments: all.filter(isComment),
+      hearts: all.filter(isHeart),
+      wishes: all.filter(isWish),
+    };
+    const yrs = memoryYears();
+    if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
+    const aus = memoryAuthors();
+    if (S.memAuthor !== 'all' && !aus.includes(S.memAuthor)) S.memAuthor = 'all';
     const mts = memoryTags();
     if (S.memTag !== 'all' && !mts.includes(S.memTag)) S.memTag = 'all';
   }
@@ -414,20 +457,53 @@
     return fullDateLabel(s || e);
   }
 
+  function filterActive() { return !!(String(S.memQuery || '').trim() || S.memYear !== 'all' || S.memAuthor !== 'all' || S.memTag !== 'all'); }
+
   function filteredMemories() {
     let list = S.data.memories.slice();
-    if (S.memMonth !== 'all') list = list.filter(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth);
+    if (S.memYear !== 'all') list = list.filter(m => memoryYear(m) === S.memYear);
+    if (S.memAuthor !== 'all') list = list.filter(m => String(m.author_label || '').trim() === S.memAuthor);
     if (S.memTag !== 'all') list = list.filter(m => (m.tag || '') === S.memTag);
-    const q = S.memQuery.trim().toLowerCase();
+    const q = String(S.memQuery || '').trim().toLowerCase();
     if (q) {
-      list = list.filter(m => [m.title, m.location, m.sido, m.sigungu, m.memo, m.tag, m.author_label].filter(Boolean).join(' ').toLowerCase().includes(q));
+      list = list.filter(m => [m.title, m.memo, m.location, m.sido, m.sigungu, m.tag, m.author_label]
+        .filter(Boolean).join(' ').toLowerCase().includes(q));
     }
-    list.sort((a, b) => {
-      const da = memoryDate(a) || '', db = memoryDate(b) || '';
-      if (da !== db) return db.localeCompare(da);
-      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
-    });
+    list.sort(byDateDesc);
     return list;
+  }
+
+  function filterStatusHTML(list) {
+    if (!filterActive()) return '';
+    return `<div class="d-filter-status" id="mem-filter-status"><span>조건에 맞는 기록 <b>${list.length}</b>개</span><button type="button" class="d-filter-reset" data-act="filter-reset" id="mem-filter-reset">필터 초기화</button></div>`;
+  }
+
+  function buildFilterHTML() {
+    const years = memoryYears();
+    const authors = memoryAuthors();
+    const tags = memoryTags();
+    const q = S.memQuery || '';
+    return `<section class="card d-filter" id="mem-filter">
+        <div class="d-search">
+          <input id="mem-search" type="search" data-input="mem-search" placeholder="제목 · 메모 · 장소 · 지역 · 태그 검색" value="${esc(q)}" autocomplete="off" aria-label="기록 검색">
+          <button type="button" class="d-search-clear" data-act="search-clear" id="mem-search-clear" aria-label="검색어 지우기"${q ? '' : ' hidden'}>✕</button>
+        </div>
+        <div class="d-filter-selects" role="group" aria-label="기록 필터">
+          <select class="select" data-change="mem-year" id="mem-year-sel" aria-label="연도 필터">
+            <option value="all" ${S.memYear === 'all' ? 'selected' : ''}>전체 연도</option>
+            ${years.map(y => `<option value="${esc(y)}" ${S.memYear === y ? 'selected' : ''}>${esc(y)}년</option>`).join('')}
+          </select>
+          <select class="select" data-change="mem-author" id="mem-author-sel" aria-label="작성자 필터">
+            <option value="all" ${S.memAuthor === 'all' ? 'selected' : ''}>전체 작성자</option>
+            ${authors.map(a => `<option value="${esc(a)}" ${S.memAuthor === a ? 'selected' : ''}>✍️ ${esc(a)}</option>`).join('')}
+          </select>
+          <select class="select" data-change="mem-tag" id="mem-tag-sel" aria-label="태그 필터">
+            <option value="all" ${S.memTag === 'all' ? 'selected' : ''}>전체 태그</option>
+            ${tags.map(t => `<option value="${esc(t)}" ${S.memTag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+          </select>
+        </div>
+        <div id="mem-filter-status-wrap">${filterStatusHTML(filteredMemories())}</div>
+      </section>`;
   }
 
   function memoryCardHTML(m) {
@@ -450,6 +526,10 @@
         </div>
         <div class="d-card-meta">${esc(rangeLabel(m))}</div>
         ${regionLine(m) ? `<div class="d-card-loc">📍 ${esc(regionLine(m))}</div>` : ''}
+        <div class="d-card-social">
+          <button type="button" class="d-heart-pill${isLikedByMe(m.id) ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" aria-pressed="${isLikedByMe(m.id)}" aria-label="하트 ${heartsFor(m.id).length}개">♥ ${heartsFor(m.id).length}</button>
+          ${commentCountFor(m.id) ? `<span class="d-cm-pill">💬 ${commentCountFor(m.id)}</span>` : ''}
+        </div>
       </div>
     </div>`;
   }
@@ -626,14 +706,23 @@
   function mapCounts() {
     const sido = new Map(), sigungu = new Map();
     let overseas = 0;
-    for (const m of S.data.memories) {
+    for (const m of S.data.memories) { // 일반 기록만(내부 레코드는 setData 에서 이미 분리)
       const sd = m.sido;
       if (sd === OVERSEAS) { overseas++; continue; }
       if (!sd || !SIDO_SET.has(sd)) continue;
       sido.set(sd, (sido.get(sd) || 0) + 1);
       if (m.sigungu) { const k = sd + '|' + m.sigungu; sigungu.set(k, (sigungu.get(k) || 0) + 1); }
     }
-    return { sido, sigungu, visitedSido: sido.size, visitedSigungu: sigungu.size, overseas };
+    const wishSido = new Map(), wishSigungu = new Map();
+    let wishTotal = 0;
+    for (const w of S.data.wishes) {
+      const sd = w.sido;
+      if (!sd || !SIDO_SET.has(sd)) continue;
+      wishTotal++;
+      wishSido.set(sd, (wishSido.get(sd) || 0) + 1);
+      if (w.sigungu) { const k = sd + '|' + w.sigungu; wishSigungu.set(k, (wishSigungu.get(k) || 0) + 1); }
+    }
+    return { sido, sigungu, visitedSido: sido.size, visitedSigungu: sigungu.size, overseas, wishSido, wishSigungu, wishTotal };
   }
   function regionLevel(n) { return n >= 5 ? 'lv4' : n >= 3 ? 'lv3' : n >= 2 ? 'lv2' : n >= 1 ? 'lv1' : 'lv0'; }
   function pct(v, total) { return (Math.max(0, Math.min(100, v / total * 100))).toFixed(2); }
@@ -656,13 +745,16 @@
     let leaders = '', paths = '', labels = '';
     for (const s of SIDO_LIST) {
       const n = c.sido.get(s.name) || 0;
+      const wc = c.wishSido.get(s.name) || 0;
+      const wishOnly = n === 0 && wc > 0; // 안 가봤지만 가고 싶은 곳 → 점선·★
       const pos = SIDO_LABEL_POS[s.code] || s.anchor;
       const on = S.mapSido === s.name;
+      const wishTxt = wc ? ` · 가고 싶은 곳 ${wc}곳` : '';
       if (Math.hypot(pos[0] - s.anchor[0], pos[1] - s.anchor[1]) > 22) {
         leaders += `<line class="d-leader" x1="${s.anchor[0]}" y1="${s.anchor[1]}" x2="${pos[0]}" y2="${pos[1]}"></line>`;
       }
-      paths += `<path class="d-region d-sido-region ${regionLevel(n)}${on ? ' on' : ''}" data-act="map-sido-pick" data-sido="${esc(s.name)}" d="${s.path}"><title>${esc(s.name)} · 기록 ${n}개</title></path>`;
-      labels += `<button type="button" class="d-sido-label ${regionLevel(n)}${n ? ' has' : ''}${on ? ' on' : ''}" data-act="map-sido-pick" data-sido="${esc(s.name)}" style="left:${pct(pos[0], vb[2])}%;top:${pct(pos[1], vb[3])}%" aria-label="${esc(s.name)} 기록 ${n}개 보기" aria-pressed="${on}"><span class="nm">${esc(s.short)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
+      paths += `<path class="d-region d-sido-region ${regionLevel(n)}${wishOnly ? ' wish' : ''}${wc && n ? ' has-wish' : ''}${on ? ' on' : ''}" data-act="map-sido-pick" data-sido="${esc(s.name)}" d="${s.path}"><title>${esc(s.name)} · 기록 ${n}개${wishTxt}</title></path>`;
+      labels += `<button type="button" class="d-sido-label ${regionLevel(n)}${n ? ' has' : ''}${wishOnly ? ' wish' : ''}${on ? ' on' : ''}" data-act="map-sido-pick" data-sido="${esc(s.name)}" style="left:${pct(pos[0], vb[2])}%;top:${pct(pos[1], vb[3])}%" aria-label="${esc(s.name)} 기록 ${n}개${wishTxt} 보기" aria-pressed="${on}"><span class="nm">${esc(s.short)}</span>${wc ? '<span class="wstar" aria-hidden="true">★</span>' : ''}${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     }
     return `<div class="d-mapstage d-mapstage-sido" id="sido-stage" data-vb="${vb.join(',')}" style="${stageStyle(vb)}">
         <svg class="d-svg" id="sido-map" viewBox="${vb.join(' ')}" role="img" aria-label="대한민국 시·도 지도">${leaders}${paths}</svg>
@@ -676,26 +768,31 @@
     const vb = d.viewBox;
     const visited = d.sigungu.filter(g => (c.sigungu.get(sidoName + '|' + g.name) || 0) > 0).length;
     const sidoMem = c.sido.get(sidoName) || 0;
+    const sidoWish = c.wishSido.get(sidoName) || 0;
     let paths = '';
     for (const g of d.sigungu) {
       if (!g.path) continue;
       const n = c.sigungu.get(sidoName + '|' + g.name) || 0;
+      const wc = c.wishSigungu.get(sidoName + '|' + g.name) || 0;
+      const wishOnly = n === 0 && wc > 0;
       const on = S.mapSigungu === g.name;
-      paths += `<path class="d-region d-sigungu-region ${regionLevel(n)}${on ? ' on' : ''}" data-act="map-sigungu-pick" data-sido="${esc(sidoName)}" data-sigungu="${esc(g.name)}" d="${g.path}"><title>${esc(g.name)} · 기록 ${n}개</title></path>`;
+      paths += `<path class="d-region d-sigungu-region ${regionLevel(n)}${wishOnly ? ' wish' : ''}${wc && n ? ' has-wish' : ''}${on ? ' on' : ''}" data-act="map-sigungu-pick" data-sido="${esc(sidoName)}" data-sigungu="${esc(g.name)}" d="${g.path}"><title>${esc(g.name)} · 기록 ${n}개${wc ? ` · ★ 가고 싶은 곳 ${wc}곳` : ''}</title></path>`;
     }
     const insets = d.insets.map(ins => {
       const w = Math.max(66, Math.round(ins.width * 0.78));
       const pieces = ins.pieces.map(pc => {
         const n = c.sigungu.get(sidoName + '|' + pc.name) || 0;
+        const wc = c.wishSigungu.get(sidoName + '|' + pc.name) || 0;
+        const wishOnly = n === 0 && wc > 0;
         const on = S.mapSigungu === pc.name;
-        return `<path class="d-region d-sigungu-region ${regionLevel(n)}${on ? ' on' : ''}" data-act="map-sigungu-pick" data-sido="${esc(sidoName)}" data-sigungu="${esc(pc.name)}" d="${pc.path}"><title>${esc(pc.name)} · 기록 ${n}개</title></path>`;
+        return `<path class="d-region d-sigungu-region ${regionLevel(n)}${wishOnly ? ' wish' : ''}${wc && n ? ' has-wish' : ''}${on ? ' on' : ''}" data-act="map-sigungu-pick" data-sido="${esc(sidoName)}" data-sigungu="${esc(pc.name)}" d="${pc.path}"><title>${esc(pc.name)} · 기록 ${n}개${wc ? ` · ★ 가고 싶은 곳 ${wc}곳` : ''}</title></path>`;
       }).join('');
       return `<div class="d-inset" style="width:${w}px"><div class="d-inset-title">${esc(ins.label)}</div><svg viewBox="0 0 ${ins.width} ${ins.height}" style="width:${Math.round(w * 0.86)}px;aspect-ratio:${ins.width} / ${ins.height}" role="img" aria-label="${esc(ins.label)}">${pieces}</svg></div>`;
     }).join('');
     return `<div class="d-mapstep" id="map-step-2" data-step="2">
       <div class="d-step2bar d-mapcard-wide" id="map-step2-bar">
         <button type="button" class="d-backbtn" data-act="map-back" id="map-back-btn">← 전국 시·도로 돌아가기</button>
-        <div class="d-step2title"><h3 id="map-step2-sido"><span class="d-step-pill">2단계</span> 📍 ${esc(sidoName)}</h3><small>${d.sigungu.length}개 시·군·구 · 다녀온 곳 ${visited}곳 · 기록 ${sidoMem}개</small></div>
+        <div class="d-step2title"><h3 id="map-step2-sido"><span class="d-step-pill">2단계</span> 📍 ${esc(sidoName)}</h3><small>${d.sigungu.length}개 시·군·구 · 다녀온 곳 ${visited}곳 · 기록 ${sidoMem}개${sidoWish ? ` · ★ 가고 싶은 곳 ${sidoWish}곳` : ''}</small></div>
         <select class="select d-map-select" id="map-sigungu-sel" data-change="map-sigungu" aria-label="시·군·구 선택">
           <option value="">시·군·구 선택</option>
           ${d.sigungu.map(g => `<option value="${esc(g.name)}" ${S.mapSigungu === g.name ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
@@ -707,10 +804,24 @@
           <div class="d-maplabels" id="detail-labels"></div>
           ${insets}
         </div>
-        <div class="d-maplegend">색이 진할수록 기록이 많아요 · 이름이 가려진 작은 지역은 탭해 보세요</div>
+        <div class="d-maplegend">색이 진할수록 기록이 많아요 · 이름이 가려진 작은 지역은 탭해 보세요 · <span class="d-lg"><i class="d-sw wish"></i>★ 가고 싶은 곳</span></div>
       </section>
       ${regionPanelHTML(c)}
     </div>`;
+  }
+
+  function wishBarHTML(sidoName, sg) {
+    const wish = wishFor(sidoName, sg);
+    return `<div class="d-wishbar${wish ? ' on' : ''}" id="map-wish-bar">
+        <div class="d-wishbar-head">
+          <span class="d-wishbar-title" id="map-wish-title">${wish ? '★ 가고 싶은 곳' : '☆ 가고 싶은 곳'}</span>
+          <span class="d-wishbar-sub">${wish ? `✍️ ${esc(socialAuthor(wish) || AUTHOR_DEFAULT)}${wish.start_date ? ` · ${esc(wish.start_date)}` : ''}` : '아직 안 가본 곳을 위시리스트에 담아 둘 수 있어요'}</span>
+        </div>
+        <div class="d-wishbar-row">
+          <input class="input d-wish-input" id="wish-memo-input" type="text" maxlength="100" value="${esc(wish ? wishTitle(wish) : '')}" placeholder="짧은 메모 (예: 봄에 벚꽃 보러)" autocomplete="off" aria-label="가고 싶은 이유 메모">
+          <button type="button" class="d-wish-btn${wish ? ' on' : ''}" data-act="wish-toggle" id="wish-toggle-btn" aria-pressed="${!!wish}">${wish ? '★ 위시리스트 해제' : '☆ 가고 싶은 곳으로 찜하기'}</button>
+        </div>
+      </div>`;
   }
 
   function regionPanelHTML(c) {
@@ -723,6 +834,7 @@
           <div class="d-regionpanel-title"><h2 id="map-region-title">📍 ${esc(full)}</h2><span class="sub" id="map-region-count">${list.length ? `기록 ${list.length}개` : '아직 기록 없음'}</span></div>
           <button type="button" class="btn btn-primary btn-sm" data-act="map-region-add" id="map-region-add-btn">＋ ${esc(where)} 기록하기</button>
         </div>
+        ${wishBarHTML(sidoName, sg)}
         <div id="map-region-list">${list.length ? list.map(memoryCardHTML).join('') : `<div class="card"><div class="empty" style="padding:24px 14px"><span class="big">💝</span>${esc(full)}에 아직 남긴 기록이 없어요</div></div>`}</div>
       </section>`;
   }
@@ -741,6 +853,7 @@
     return `<div class="d-mapstats" id="map-stats">
         <div class="d-mapstat" id="map-stat-sido">다녀온 시·도 <b>${c.visitedSido}</b> / 16</div>
         <div class="d-mapstat" id="map-stat-sigungu">다녀온 시·군·구 <b>${c.visitedSigungu}</b>곳</div>
+        ${c.wishTotal ? `<div class="d-mapstat" id="map-stat-wish">가고 싶은 곳 <b>${c.wishTotal}</b>곳</div>` : ''}
         <div class="d-mapstat" id="map-stat-overseas">해외 <b>${c.overseas}</b>곳</div>
         <button type="button" class="d-overseas-chip${isOv ? ' on' : ''}" data-act="map-overseas" id="map-overseas-chip" aria-pressed="${isOv}">✈️ 해외</button>
       </div>`;
@@ -752,8 +865,9 @@
     const d = sel ? sidoDetail(sel) : null;
     const visitedSg = sel && d ? d.sigungu.filter(g => (c.sigungu.get(sel + '|' + g.name) || 0) > 0).length : 0;
     const memCount = sel ? (c.sido.get(sel) || 0) : 0;
+    const wishCount = sel ? (c.wishSido.get(sel) || 0) : 0;
     const info = sel
-      ? `<div class="d-stepinfo" id="map-step1-info"><b id="map-step1-sido">📍 ${esc(sel)}</b><span id="map-step1-sub">다녀온 시·군·구 ${visitedSg}곳 · 기록 ${memCount}개</span></div>`
+      ? `<div class="d-stepinfo" id="map-step1-info"><b id="map-step1-sido">📍 ${esc(sel)}</b><span id="map-step1-sub">다녀온 시·군·구 ${visitedSg}곳 · 기록 ${memCount}개${wishCount ? ` · ★ 가고 싶은 곳 ${wishCount}곳` : ''}</span></div>`
       : `<div class="d-stepinfo is-empty" id="map-step1-info"><b id="map-step1-sido">시·도를 선택하세요</b><span id="map-step1-sub">지도에서 시·도를 누르거나 드롭다운에서 고르면 시·군·구 지도로 이어져요</span></div>`;
     return `<div class="d-mapstep" id="map-step-1" data-step="1">
         <section class="d-mapcard d-mapcard-wide" id="map-card-sido">
@@ -765,13 +879,39 @@
             </select>
           </div>
           ${sidoMapHTML(c)}
-          <div class="d-maplegend"><span class="d-lg"><i class="d-sw lv0"></i>안 가본 곳</span><span class="d-lg"><i class="d-sw lv1"></i>1</span><span class="d-lg"><i class="d-sw lv3"></i>2~4</span><span class="d-lg"><i class="d-sw lv4"></i>5+</span></div>
+          <div class="d-maplegend"><span class="d-lg"><i class="d-sw lv0"></i>안 가본 곳</span><span class="d-lg"><i class="d-sw lv1"></i>1</span><span class="d-lg"><i class="d-sw lv3"></i>2~4</span><span class="d-lg"><i class="d-sw lv4"></i>5+</span><span class="d-lg"><i class="d-sw wish"></i>★ 가고 싶은 곳</span></div>
         </section>
         ${isOv ? `<section class="d-mapcard d-mapcard-wide" id="map-card-overseas">${overseasPanelHTML()}</section>` : `<div class="d-stepbar d-mapcard-wide" id="map-step1-bar">
           ${info}
           <button type="button" class="d-nextbtn" data-act="map-next" id="map-next-btn"${sel ? '' : ' disabled'} aria-disabled="${sel ? 'false' : 'true'}">${sel ? `다음 · ${esc(sel)} 시·군·구 보기 →` : '다음 · 시·도 선택 →'}</button>
         </div>`}
       </div>`;
+  }
+
+  function wishListHTML(c) {
+    const list = wishList();
+    if (!list.length) return '';
+    return `<section class="d-wishlist d-mapcard-wide" id="map-wishlist">
+        <div class="d-sec-head d-subhead"><h2>🗓️ 가고 싶은 곳 (${list.length}곳)</h2><span class="sub">누르면 해당 지역으로 이동</span></div>
+        <div class="d-wishlist-cards">
+          ${list.map(w => {
+            const rn = wishRegionName(w);
+            const valid = w.sido && SIDO_SET.has(w.sido);
+            const meta = [socialAuthor(w) ? `✍️ ${socialAuthor(w)}` : '', w.start_date || ''].filter(Boolean).join(' · ');
+            return `<div class="d-wish-card" role="button" tabindex="0" data-act="wish-open" data-sido="${esc(w.sido || '')}" data-sigungu="${esc(w.sigungu || '')}" id="wish-card-${w.id}" aria-label="${esc(rn)} 지도에서 보기">
+              <div class="d-wish-card-main">
+                <div class="d-wish-card-region">★ ${esc(rn)}</div>
+                <div class="d-wish-card-title">${esc(wishTitle(w))}</div>
+                ${meta ? `<div class="d-wish-card-meta">${esc(meta)}</div>` : ''}
+              </div>
+              <div class="d-wish-card-btns">
+                ${valid ? `<button type="button" class="btn btn-primary btn-sm d-wish-conv" data-act="wish-convert" data-id="${w.id}" id="wish-convert-${w.id}">기록으로 전환</button>` : ''}
+                <button type="button" class="btn btn-danger btn-sm d-wish-del" data-act="wish-delete" data-id="${w.id}" id="wish-delete-${w.id}">삭제</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>`;
   }
 
   function mapViewHTML() {
@@ -781,6 +921,7 @@
     return `<div class="d-mapview" id="d-mapview" data-step="${step}">
         ${mapStatsHTML(c)}
         ${step === 2 ? detailMapCardHTML(c) : mapStep1HTML(c)}
+        ${wishListHTML(c)}
       </div>`;
   }
 
@@ -863,7 +1004,9 @@
   function selectSigunguFlow(sido, sigungu) {
     if (!sido || !sigungu) { keepScrollRender(); return; }
     keepScrollRender();
-    if (regionMemoriesCount(sido, sigungu) === 0) { openMemoryEdit(null, { sido, sigungu }); return; }
+    // 기록 0건이면 바로 «새 기록» 모달(기존 동작 유지). 단, 이미 ★ 가고 싶은 곳으로 찜해 둔 지역은
+    // 지역 패널(★ 위시리스트 해제·메모)을 먼저 보여 주기 위해 모달을 자동으로 열지 않는다.
+    if (regionMemoriesCount(sido, sigungu) === 0 && !wishFor(sido, sigungu)) { openMemoryEdit(null, { sido, sigungu }); return; }
     scrollElTop($('#map-region-panel'), 12);
   }
 
@@ -891,12 +1034,13 @@
     for (const g of items) {
       if (!g.path) continue; // 섬 inset 전용 지역(울릉군 등)은 inset 에서 선택
       const n = c.sigungu.get(sidoName + '|' + g.name) || 0;
+      const wc = c.wishSigungu.get(sidoName + '|' + g.name) || 0;
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'd-maplabel' + (g.name === sel ? ' on' : '');
+      b.className = 'd-maplabel' + (wc && !n ? ' wish' : '') + (g.name === sel ? ' on' : '');
       b.dataset.act = 'map-sigungu-pick'; b.dataset.sido = sidoName; b.dataset.sigungu = g.name;
       b.tabIndex = -1;
-      b.innerHTML = `<span>${esc(g.label)}</span>${n ? `<span class="badge">${n}</span>` : ''}`;
+      b.innerHTML = `<span>${esc(g.label)}</span>${wc ? '<span class="wstar" aria-hidden="true">★</span>' : ''}${n ? `<span class="badge">${n}</span>` : ''}`;
       b.style.left = '0px'; b.style.top = '0px'; b.style.visibility = 'hidden';
       cont.appendChild(b);
       const bw = b.offsetWidth, bh = b.offsetHeight;
@@ -970,11 +1114,42 @@
       </section>`;
   }
 
-  function msRowHTML(label, date, diff, special) {
-    const b = badgeInfo(diff);
-    return `<div class="d-ms-row${diff === 0 ? ' today' : diff < 0 ? ' past' : ''}${special ? ' special' : ''}" data-ms="${esc(label)}">
-        <span class="d-ms-name">${esc(label)}${special ? ' 🎉' : ''}</span>
-        <span class="d-ms-date">${fullDateLabel(date)}</span>
+  /* 다가오는 기념일 통합 목록(기념일 탭 · 타임라인 상단 배너 공용)
+     · 대표 시작일(dday:main)에서 자동 계산되는 100일·주년 마일스톤과
+       직접 등록한 기념일(dday:annual·dday:once)을 남은 일수(D-Day) 오름차순으로 한 리스트에 합친다.
+     · 지난 한 번만 기념일은 맨 뒤에 최근 지난 순으로 남긴다(수정·삭제용). */
+  function upcomingDdayItems(today) {
+    const onUp = [], past = [];
+    const main = mainDday();
+    if (main) {
+      const mm = mainMilestones(main, today);
+      for (const h of mm.hundreds) {
+        if (h.diff >= 0) onUp.push({ auto: true, kind: '100', icon: '💯', label: `${h.n}일`, date: h.date, diff: h.diff, special: h.n === 1000 });
+      }
+      for (const y of mm.years) {
+        if (y.diff >= 0) onUp.push({ auto: true, kind: 'year', icon: '🎂', label: `${y.k}주년`, date: y.date, diff: y.diff, special: false });
+      }
+    }
+    for (const it of sortedCustomDdays(today)) {
+      const rep = ddayRepeat(it.m);
+      const row = {
+        auto: false, kind: rep === DD_ANNUAL ? 'annual' : 'once', icon: rep === DD_ANNUAL ? '🎂' : '🎉',
+        label: it.m.title || '기념일', date: it.st.date, diff: it.st.diff, m: it.m, st: it.st,
+      };
+      if (it.st.diff >= 0) onUp.push(row); else past.push(row);
+    }
+    onUp.sort((a, b) => (a.diff - b.diff) || ((a.auto ? 1 : 0) - (b.auto ? 1 : 0)));
+    past.sort((a, b) => b.diff - a.diff);
+    return [...onUp, ...past];
+  }
+
+  function autoDdayRowHTML(it) {
+    const b = badgeInfo(it.diff);
+    return `<div class="d-dd-card d-auto-card${it.diff === 0 ? ' today' : ''}" data-auto="1" data-ms="${esc(it.label)}" id="dday-auto-${it.kind}-${esc(it.label)}">
+        <div class="d-dd-info">
+          <div class="d-dd-title">${it.icon} ${esc(it.label)}${it.special ? ' 🎉' : ''}<span class="d-auto-badge">자동</span></div>
+          <div class="d-dd-date">${esc(fullDateLabel(it.date))} · 대표 시작일에서 자동 계산</div>
+        </div>
         <span class="d-badge ${b.cls}">${b.text}</span>
       </div>`;
   }
@@ -998,32 +1173,16 @@
   function ddayViewHTML() {
     const today = todayKST();
     const main = mainDday();
-    let msHTML;
-    if (main) {
-      const mm = mainMilestones(main, today);
-      msHTML = `<div class="d-ms-groups">
-          <section class="d-ms-group" id="d-ms-100">
-            <div class="d-ms-gtitle"><span>💯 100일 단위</span><small>가까운 순</small></div>
-            <div class="d-ms-list">${mm.hundreds.map(h => msRowHTML(`${h.n}일`, h.date, h.diff, h.n === 1000)).join('')}</div>
-          </section>
-          <section class="d-ms-group" id="d-ms-year">
-            <div class="d-ms-gtitle"><span>🎂 주년</span><small>매년 같은 날</small></div>
-            <div class="d-ms-list">${mm.years.map(y => msRowHTML(`${y.k}주년`, y.date, y.diff, false)).join('')}</div>
-          </section>
-        </div>`;
-    } else {
-      msHTML = `<div class="card"><div class="empty" style="padding:26px 14px"><span class="big">💕</span>대표 시작일을 설정하면 100일·주년 마일스톤이 자동으로 계산돼요
-          <div style="margin-top:12px"><button class="btn btn-primary btn-sm" data-act="dday-main-edit" id="dday-ms-setup-btn">대표 시작일 설정</button></div>
-        </div></div>`;
-    }
-    const list = sortedCustomDdays(today);
-    const topIdx = list.findIndex(x => x.st.diff >= 0);
-    const listHTML = list.length
-      ? list.map((it, i) => ddayItemHTML(it, today, i === topIdx)).join('')
-      : `<div class="card"><div class="empty" style="padding:30px 14px"><span class="big">🎈</span>아직 직접 추가한 기념일이 없어요
+    const items = upcomingDdayItems(today);
+    const topCustom = items.find(x => !x.auto && x.diff >= 0);
+    const topCustomId = topCustom ? topCustom.m.id : null;
+    const listHTML = items.length
+      ? items.map(it => it.auto ? autoDdayRowHTML(it) : ddayItemHTML({ m: it.m, st: it.st }, today, it.m.id === topCustomId)).join('')
+      : `<div class="card"><div class="empty" style="padding:30px 14px"><span class="big">🎈</span>아직 다가오는 기념일이 없어요
           <div style="margin-top:4px;font-size:12.5px">생일·여행·약속처럼 챙길 날을 등록해 보세요</div>
           <div style="margin-top:12px"><button class="btn btn-primary btn-sm" data-act="dday-add" id="dday-add-empty-btn">＋ 기념일 추가</button></div>
         </div></div>`;
+    const mainHint = !main ? `<div class="d-main-hint" id="dday-main-hint"><span>💕 대표 시작일을 설정하면 100일·주년 마일스톤도 자동으로 함께 보여요</span><button class="btn btn-primary btn-sm" data-act="dday-main-edit" id="dday-ms-setup-btn">대표 시작일 설정</button></div>` : '';
     return `<div class="d-ddayview" id="d-ddayview">
         <div class="d-sec-head">
           <h2>🎉 기념일 · 디데이</h2>
@@ -1031,11 +1190,55 @@
             <button class="btn btn-primary btn-sm" data-act="dday-add" id="btn-dday-add">+ 기념일 추가</button>
           </div>
         </div>
-        <div class="d-sec-head d-subhead"><h2>자동 마일스톤</h2><span class="sub">100일 단위 · 주년</span></div>
-        ${msHTML}
-        <div class="d-sec-head d-subhead"><h2>다가오는 기념일</h2><span class="sub">${list.length ? `${list.length}개` : '0개'}</span></div>
+        <div class="d-sec-head d-subhead"><h2>다가오는 기념일</h2><span class="sub" id="d-dday-count">${items.length ? `${items.length}개 · 자동 마일스톤 포함` : '0개'}</span></div>
+        ${mainHint}
         <div id="d-dday-list">${listHTML}</div>
       </div>`;
+  }
+
+  /* ── 타임라인 상단 홈 배너: 🎂 작년 오늘 · 🎉 다가오는 기념일 ── */
+  function lastYearTodayMemories(today) {
+    const y0 = Number(String(today).slice(0, 4));
+    const mmdd = String(today).slice(5);
+    return S.data.memories.filter(m => {
+      const d = memoryDate(m) || '';
+      return d.length >= 10 && d.slice(5) === mmdd && Number(d.slice(0, 4)) < y0;
+    }).sort(byDateDesc);
+  }
+  function homeBannersHTML() {
+    const today = todayKST();
+    const ly = lastYearTodayMemories(today);
+    const up = upcomingDdayItems(today).filter(x => x.diff >= 0 && x.diff <= 30).slice(0, 3);
+    if (!ly.length && !up.length) return '';
+    const y0 = Number(String(today).slice(0, 4));
+    let html = '<section class="d-homebanners" id="home-banners" aria-label="홈 배너">';
+    if (ly.length) {
+      html += `<div class="d-banner d-banner-ly" id="banner-last-year">
+        <div class="d-banner-head"><span class="d-banner-tag">🎂 작년 오늘</span><span class="d-banner-sub">${Number(String(today).slice(5, 7))}월 ${Number(String(today).slice(8, 10))}일의 기록</span></div>
+        <div class="d-ly-list">
+          ${ly.slice(0, 3).map(m => {
+            const d = memoryDate(m), ago = y0 - Number(d.slice(0, 4));
+            const photos = m.photos || [];
+            const first = photos.length ? photos[0].id : null;
+            return `<button type="button" class="d-ly-item" data-act="mem-open" data-id="${m.id}" aria-label="${esc(m.title)} 상세 보기">
+              <span class="d-ly-thumb">${first ? `<img data-photo="${first}" data-thumb="1" alt="">` : `<span class="ph">${tagEmoji(m.tag)}</span>`}</span>
+              <span class="d-ly-body"><span class="d-ly-title">${esc(m.title)}</span><span class="d-ly-meta">${ago}년 전 · ${esc(fullDateLabel(d))}</span></span>
+              <span class="arr">›</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+    if (up.length) {
+      html += `<div class="d-banner d-banner-up" role="button" tabindex="0" data-act="mem-view" data-val="dday" id="banner-upcoming" aria-label="다가오는 기념일 전체 보기">
+        <div class="d-banner-head"><span class="d-banner-tag">🎉 다가오는 기념일</span><span class="d-banner-more">전체 보기 ›</span></div>
+        <div class="d-up-list">
+          ${up.map(x => `<span class="d-up-row"><span class="d-up-name">${x.icon} ${esc(x.label)}${x.auto ? '<span class="d-auto-badge">자동</span>' : ''}</span><span class="d-up-date">${esc(shortDate(x.date))}</span><span class="d-up-badge${x.diff === 0 ? ' today' : ''}">${x.diff === 0 ? '오늘!' : 'D-' + x.diff}</span></span>`).join('')}
+        </div>
+      </div>`;
+    }
+    html += '</section>';
+    return html;
   }
 
   /* ═══════════════ ⚙️ 설정 ═══════════════ */
@@ -1110,14 +1313,11 @@
 
   function memoriesHTML() {
     const memories = S.data.memories;
-    const photoCount = sum(memories.map(m => (m.photos || []).length));
-    const mc = mapCounts();
-    const tags = memoryTags();
-    const months = memoryMonths();
     const list = filteredMemories();
     const isMap = S.memView === 'map';
     if (S.memView === 'settings') return settingsHTML();
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
+    const banners = isMap ? '' : homeBannersHTML();
 
     let body;
     if (!memories.length && !isMap) {
@@ -1132,19 +1332,7 @@
           </div>
         </div></div>`;
     } else {
-      const filterHTML = (!isMap && memories.length) ? `<section class="card d-filter" id="mem-filter">
-        <div class="d-filter-row">
-          <div class="d-search"><input id="mem-search" type="search" data-input="mem-search" placeholder="기록 검색" value="${esc(S.memQuery)}" autocomplete="off" aria-label="기록 검색"></div>
-          <select class="select" data-change="mem-month" id="mem-month-sel" aria-label="월 필터">
-            <option value="all" ${S.memMonth === 'all' ? 'selected' : ''}>전체 달</option>
-            ${months.map(mm => `<option value="${mm}" ${S.memMonth === mm ? 'selected' : ''}>${monthLabel(mm)}</option>`).join('')}
-          </select>
-        </div>
-        ${tags.length ? `<div class="chips" role="group" aria-label="태그 필터">
-          <button class="chip ${S.memTag === 'all' ? 'on' : ''}" data-act="set-tag" data-val="all">전체</button>
-          ${tags.map(t => `<button class="chip ${S.memTag === t ? 'on' : ''}" data-act="set-tag" data-val="${esc(t)}">${esc(t)}</button>`).join('')}
-        </div>` : ''}
-      </section>` : '';
+      const filterBar = (!isMap && memories.length) ? buildFilterHTML() : '';
       body = `
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
@@ -1154,7 +1342,7 @@
           <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
         </div>
       </div>
-      ${filterHTML}
+      ${filterBar}
       ${isMap ? mapViewHTML() : `<div id="mem-timeline">${timelineHTML(list)}</div>`}`;
     }
     // 📷 사진으로 등록하기 버튼이 여는 숨은 파일 input (여러 장 선택 가능 · accept 없음)
@@ -1163,7 +1351,7 @@
     const exifInput = `<input type="file" id="mem-photo-exif-input" class="d-exif-input" multiple data-change="photo-exif" tabindex="-1" aria-hidden="true">`;
     // 📸 바로 찍어 기록하기 버튼이 여는 숨은 카메라 input — 촬영 후 파일이 오면 그 자리에서 GPS를 함께 요청한다
     const cameraInput = `<input type="file" id="mem-photo-camera-input" class="d-exif-input" accept="image/*" capture="environment" data-change="photo-camera" tabindex="-1" aria-hidden="true">`;
-    return `${heroHTML()}${exifInput}${cameraInput}${body}`;
+    return `${heroHTML()}${banners}${exifInput}${cameraInput}${body}`;
   }
 
   /* ═══════════════ modals ═══════════════ */
@@ -1225,6 +1413,36 @@
     const bg2 = document.querySelector('.modal-backdrop'); if (bg2) bg2.scrollTop = st;
   }
 
+  function memCommentsHTML(m, cmts) {
+    const me = currentAuthor();
+    const thisYear = todayKST().slice(0, 4);
+    const rows = cmts.length
+      ? cmts.map(c => {
+          const a = socialAuthor(c) || me;
+          const ds = c.start_date || (c.created_at ? dateKey(c.created_at) : '');
+          const dateTxt = ds ? (ds.slice(0, 4) === thisYear ? shortDate(ds) : fullDateLabel(ds)) : '';
+          const mine = a === me;
+          return `<div class="d-cm-item" data-comment-id="${c.id}" id="comment-item-${c.id}">
+            <div class="d-cm-head">
+              <span class="d-cm-name">${esc(a)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
+              <span class="d-cm-date">${esc(dateTxt)}</span>
+              <button type="button" class="d-cm-del" data-act="comment-delete" data-id="${c.id}" id="comment-del-${c.id}" aria-label="코멘트 삭제">삭제</button>
+            </div>
+            <div class="d-cm-text">${esc(c.memo || '')}</div>
+          </div>`;
+        }).join('')
+      : `<div class="d-cm-empty">아직 코멘트가 없어요 · 첫 한 줄을 남겨 보세요</div>`;
+    return `<section class="d-comments" id="mem-comments" aria-label="코멘트">
+        <div class="d-comments-head"><h4>💌 코멘트</h4><span class="cnt">${cmts.length}개</span></div>
+        <div class="d-comments-list" id="mem-comments-list">${rows}</div>
+        <div class="d-cm-form">
+          <span class="d-cm-as">✍️ ${esc(me)}</span>
+          <input class="input d-cm-input" id="comment-input" type="text" maxlength="300" placeholder="한 줄 코멘트를 남겨 보세요" autocomplete="off" aria-label="코멘트 입력">
+          <button type="button" class="btn btn-primary btn-sm d-cm-submit" data-act="comment-add" data-id="${esc(m.id)}" id="comment-submit-btn">남기기</button>
+        </div>
+      </section>`;
+  }
+
   function memViewModalHTML(m) {
     const photos = m.photos || [];
     const idx = Math.max(0, Math.min(S.modal.photoIdx || 0, photos.length - 1));
@@ -1251,6 +1469,9 @@
       m.tag ? `<span class="chip tag">${esc(m.tag)}</span>` : '',
       m.author_label ? `<span class="chip author">✍️ ${esc(m.author_label)}</span>` : '',
     ].filter(Boolean).join('');
+    const liked = isLikedByMe(m.id);
+    const heartN = heartsFor(m.id).length;
+    const cmts = commentsFor(m.id);
 
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-view-modal" role="dialog" aria-label="${esc(m.title)}">
       <div class="modal-head"><h3 class="modal-title">${esc(m.title)}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
@@ -1259,10 +1480,11 @@
           <div class="d-view-photo">${gallery}${thumbs}</div>
           <div class="d-view-info">
             <div class="d-view-title">${esc(m.title)}</div>
-            <div class="d-view-meta">${chips}<span>${esc(rangeLabel(m))}</span>${regionLine(m) ? `<span>📍 ${esc(regionLine(m))}</span>` : ''}${regionLabel(m) ? `<button type="button" class="d-view-mapbtn" data-act="mem-show-map" data-id="${m.id}" id="mem-show-map-btn">🗺️ 지도에서 보기</button>` : ''}</div>
+            <div class="d-view-meta">${chips}<span>${esc(rangeLabel(m))}</span>${regionLine(m) ? `<span>📍 ${esc(regionLine(m))}</span>` : ''}${regionLabel(m) ? `<button type="button" class="d-view-mapbtn" data-act="mem-show-map" data-id="${m.id}" id="mem-show-map-btn">🗺️ 지도에서 보기</button>` : ''}<button type="button" class="d-heart-btn${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="하트 ${heartN}개">♥ ${heartN}</button></div>
           </div>
         </div>
         ${m.memo ? `<div class="d-view-memo">${esc(m.memo)}</div>` : ''}
+        ${memCommentsHTML(m, cmts)}
         <div class="modal-foot" style="margin-top:16px">
           <button class="btn btn-danger" data-act="mem-delete" data-id="${m.id}">삭제</button>
           <span class="spacer"></span>
@@ -1280,6 +1502,7 @@
     const visibleExisting = d.existingPhotos.filter(p => !d.removedPhotoIds.has(p.id));
     const photoCount = visibleExisting.length + d.newPhotos.length;
     const photoNotice = (isNew && d.photoNotice) ? d.photoNotice : null;
+    const draftWish = (isNew && d.sido && d.sido !== OVERSEAS && SIDO_SET.has(d.sido)) ? wishFor(d.sido, d.sigungu || '') : null;
 
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-edit-modal" role="dialog" aria-label="${isNew ? '새 기록' : '기록 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '새 기록' : '기록 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
@@ -1311,6 +1534,7 @@
         </div>
         <div class="d-geo-row">
           <button type="button" class="btn btn-sm d-geo-btn" data-act="locate-now" id="btn-locate-now" ${(d.busy || d.locating) ? 'disabled' : ''}>${d.locating ? '📍 위치 찾는 중…' : '📍 지금 위치로 채우기'}</button>
+          ${(isNew && d.sido && d.sido !== OVERSEAS && SIDO_SET.has(d.sido)) ? `<button type="button" class="btn btn-sm d-wish-btn d-draft-wish-btn${draftWish ? ' on' : ''}" data-act="draft-wish" id="draft-wish-btn" aria-pressed="${!!draftWish}" ${d.busy ? 'disabled' : ''}>${draftWish ? '★ 위시리스트 해제' : '☆ 가고 싶은 곳으로 찜하기'}</button>` : ''}
         </div>
         <div class="field">
           <label for="mem-location">세부 장소명</label>
@@ -1501,7 +1725,8 @@
       location: mem ? (mem.location || '') : (o.location || ''),
       tag: mem ? (mem.tag || '') : '',
       author_label: (mem && mem.author_label) || ((lastAuthor && lastAuthor.trim()) || '승민'),
-      memo: mem ? (mem.memo || '') : '',
+      memo: mem ? (mem.memo || '') : (o.memo || ''),
+      wishId: mem ? null : (o.wishId || null),
       existingPhotos: mem ? (mem.photos || []).slice() : [],
       removedPhotoIds: new Set(),
       newPhotos: [],
@@ -2166,6 +2391,7 @@
     if (d.start_date && d.end_date && d.end_date < d.start_date) { toast('종료일이 시작일보다 빨라요', true); return; }
     d.busy = true; d.progress = ''; renderModal();
     const wasNew = !d.id;
+    const convertedFromWish = !!d.wishId;
     const totalNew = d.newPhotos.length;
     try {
       const payload = {
@@ -2213,6 +2439,12 @@
         }
       }
 
+      // 가고 싶은 곳(위시리스트)을 기록으로 전환한 경우 — 원래 __wish__ 레코드 정리 (실패해도 기록 저장은 유지)
+      if (d.wishId) {
+        try { await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: d.wishId }); } catch (e) { }
+        d.wishId = null;
+      }
+
       d.busy = false;
       closeModal();
       await loadData();
@@ -2225,7 +2457,7 @@
         S.mapSigungu = (d.sigungu && sigunguNamesOf(d.sido).includes(d.sigungu)) ? d.sigungu : null;
       }
       keepScrollRender();
-      toast(wasNew ? '기록을 추가했어요' : '기록을 수정했어요');
+      toast(wasNew ? (convertedFromWish ? '가고 싶은 곳을 기록으로 남겼어요' : '기록을 추가했어요') : '기록을 수정했어요');
     } catch (e) {
       if (e instanceof AuthError) { authLost(); return; }
       d.busy = false; d.progress = '';
@@ -2239,8 +2471,13 @@
     if (!id) return;
     if (!confirm('이 기록을 삭제할까요?\n사진도 함께 삭제돼요.')) return;
     const mem = S.data.memories.find(m => m.id === id);
+    // 이 기록에 달린 코멘트(__comment__)·하트(__heart__)도 함께 정리한다(부모 기록 삭제 후 클라이언트에서 정리)
+    const related = S.data.comments.concat(S.data.hearts).filter(x => x.location === id);
     const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
     if (!r || !r.ok) throw new Error('기록을 삭제하지 못했어요');
+    for (const rel of related) {
+      try { await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: rel.id }); } catch (e) { /* 내부 레코드 정리 실패는 무시(화면에는 안 보임) */ }
+    }
     if (mem) dropPhotoCache((mem.photos || []).map(p => p.id));
     closeDraftCleanup();
     S.modal = null; S.draft = null;
@@ -2261,6 +2498,210 @@
     renderModal();
   }
 
+  /* ═══════════════ 코멘트·하트·가고 싶은 곳(위시리스트) 동작 ═══════════════ */
+  let socialBusy = false, commentBusy = false, wishBusy = false;
+
+  /* 데이터를 다시 불러온 뒤 현재 화면·열린 모달·스크롤 위치를 그대로 유지하며 재렌더 */
+  function rerenderPreserving() {
+    const y = window.scrollY;
+    const bg = document.querySelector('.modal-backdrop'); const st = bg ? bg.scrollTop : 0;
+    render();
+    window.scrollTo(0, y);
+    const bg2 = document.querySelector('.modal-backdrop'); if (bg2) bg2.scrollTop = st;
+  }
+  async function refreshAfterInternalChange() { await loadData(); rerenderPreserving(); }
+
+  async function toggleHeart(id) {
+    if (!id || socialBusy) return;
+    const m = S.data.memories.find(x => x.id === id);
+    if (!m) return;
+    socialBusy = true;
+    try {
+      const me = currentAuthor();
+      const mine = heartsFor(id).filter(h => socialAuthor(h) === me);
+      if (mine.length) {
+        for (const h of mine) {
+          const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: h.id });
+          if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('하트를 취소하지 못했어요');
+        }
+        await refreshAfterInternalChange();
+        toast('하트를 취소했어요');
+      } else {
+        const payload = {
+          title: me, start_date: todayKST(), end_date: null,
+          location: id, tag: HEART_TAG, author_label: me, memo: null,
+          sido: null, sigungu: null,
+        };
+        const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+        if (!r || !r.ok) throw new Error('하트를 남기지 못했어요');
+        await refreshAfterInternalChange();
+        toast('하트를 남겼어요 ♥');
+      }
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '하트를 처리하지 못했어요', true);
+    } finally { socialBusy = false; }
+  }
+
+  async function addComment(id) {
+    if (!id || commentBusy) return;
+    const inp = $('#comment-input');
+    if (!inp) return;
+    const text = String(inp.value || '').trim();
+    if (!text) { toast('코멘트 내용을 입력해 주세요', true); inp.focus(); return; }
+    if (text.length > 300) { toast('코멘트는 300자 이하로 입력해 주세요', true); return; }
+    const m = S.data.memories.find(x => x.id === id);
+    if (!m) return;
+    commentBusy = true;
+    const btn = $('#comment-submit-btn'); if (btn) { btn.disabled = true; btn.textContent = '남기는 중…'; }
+    try {
+      const me = currentAuthor();
+      const payload = {
+        title: me, start_date: todayKST(), end_date: null,
+        location: id, tag: CM_TAG, author_label: me, memo: text,
+        sido: null, sigungu: null,
+      };
+      const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '코멘트가 너무 길어요' : '코멘트를 남기지 못했어요');
+      commentBusy = false;
+      await refreshAfterInternalChange();
+      toast('코멘트를 남겼어요');
+    } catch (e) {
+      if (e instanceof AuthError) { commentBusy = false; authLost(); return; }
+      commentBusy = false;
+      const b = $('#comment-submit-btn'); if (b) { b.disabled = false; b.textContent = '남기기'; }
+      toast(e && e.message ? e.message : '코멘트를 남기지 못했어요', true);
+    }
+  }
+
+  async function deleteComment(cid) {
+    if (!cid) return;
+    if (!confirm('이 코멘트를 삭제할까요?')) return;
+    try {
+      const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: cid });
+      if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('코멘트를 삭제하지 못했어요');
+      await refreshAfterInternalChange();
+      toast('코멘트를 삭제했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '코멘트를 삭제하지 못했어요', true);
+    }
+  }
+
+  async function toggleWish() {
+    if (wishBusy) return;
+    const sido = S.mapSido;
+    if (!sido || !SIDO_SET.has(sido)) { toast('시·도를 먼저 선택해 주세요', true); return; }
+    const sg = S.mapSigungu || '';
+    const existing = wishFor(sido, sg);
+    wishBusy = true;
+    try {
+      if (existing) {
+        const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: existing.id });
+        if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('위시리스트에서 빼지 못했어요');
+        await loadData();
+        keepScrollRender();
+        toast('위시리스트에서 뺐어요');
+      } else {
+        const inp = $('#wish-memo-input');
+        const raw = inp ? String(inp.value || '').trim() : '';
+        const memo = raw || '가고 싶은 곳';
+        if (memo.length > 200) { toast('메모는 200자 이하로 입력해 주세요', true); return; }
+        const me = currentAuthor();
+        const payload = {
+          title: memo, start_date: todayKST(), end_date: null,
+          location: null, tag: WISH_TAG, author_label: me, memo: null,
+          sido, sigungu: sg || null,
+        };
+        const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+        if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : '가고 싶은 곳을 저장하지 못했어요');
+        await loadData();
+        keepScrollRender();
+        toast('가고 싶은 곳으로 찜했어요 ★');
+      }
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '가고 싶은 곳을 처리하지 못했어요', true);
+    } finally { wishBusy = false; }
+  }
+
+  async function deleteWish(id) {
+    if (!id) return;
+    if (!confirm('가고 싶은 곳에서 삭제할까요?')) return;
+    try {
+      const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
+      if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('삭제하지 못했어요');
+      await loadData();
+      keepScrollRender();
+      toast('가고 싶은 곳에서 삭제했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '삭제하지 못했어요', true);
+    }
+  }
+
+  function openWishRegion(sido, sigungu) {
+    if (!sido || !SIDO_SET.has(sido)) return;
+    S.memView = 'map';
+    S.mapSido = sido; S.mapSidoPrev = sido; S.mapStep = 2;
+    S.mapSigungu = (sigungu && sigunguNamesOf(sido).includes(sigungu)) ? sigungu : null;
+    S.mapFocusMem = null;
+    pushHist('map2');
+    render();
+    scrollElTop($('#map-step-2'), 10);
+  }
+
+  function convertWish(id) {
+    const w = S.data.wishes.find(x => x.id === id);
+    if (!w) return;
+    if (!w.sido || !SIDO_SET.has(w.sido)) { toast('국내 지역만 기록으로 전환할 수 있어요', true); return; }
+    openMemoryEdit(null, { sido: w.sido, sigungu: w.sigungu || '', memo: wishTitle(w) === '가고 싶은 곳' ? '' : wishTitle(w), wishId: w.id });
+  }
+
+  /* 새 기록 모달 안의 「☆ 가고 싶은 곳으로 찜하기」 — 기록 없이 위시리스트에만 담고 모달을 닫는다 */
+  async function toggleDraftWish() {
+    const d = S.draft; if (!d || d.busy || wishBusy) return;
+    const sido = d.sido;
+    if (!sido || !SIDO_SET.has(sido)) return;
+    const sg = d.sigungu || '';
+    const existing = wishFor(sido, sg);
+    wishBusy = true;
+    try {
+      if (existing) {
+        const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: existing.id });
+        if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('위시리스트에서 빼지 못했어요');
+        await loadData();
+        rerenderPreserving();
+        toast('위시리스트에서 뺐어요');
+      } else {
+        const memo = String(d.title || '').trim().slice(0, 100) || '가고 싶은 곳';
+        const me = String(d.author_label || '').trim() || currentAuthor();
+        const payload = {
+          title: memo, start_date: todayKST(), end_date: null,
+          location: null, tag: WISH_TAG, author_label: me, memo: null,
+          sido, sigungu: sg || null,
+        };
+        const r = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+        if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : '가고 싶은 곳을 저장하지 못했어요');
+        const wasMap = S.memView === 'map';
+        closeModal();
+        await loadData();
+        if (wasMap) {
+          S.mapSido = sido; S.mapSidoPrev = sido; S.mapStep = 2;
+          S.mapSigungu = (sg && sigunguNamesOf(sido).includes(sg)) ? sg : null;
+          render();
+          scrollElTop($('#map-region-panel'), 12);
+        } else {
+          keepScrollRender();
+        }
+        toast('가고 싶은 곳으로 찜했어요 ★');
+      }
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '가고 싶은 곳을 처리하지 못했어요', true);
+    } finally { wishBusy = false; }
+  }
+
   /* ═══════════════ events ═══════════════ */
   let acting = false;
   const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete']);
@@ -2274,9 +2715,9 @@
         finally { acting = false; }
         localStorage.removeItem(DATE_TOKEN_KEY);
         clearPhotoCache(); closeDraftCleanup();
-        S.token = null; S.modal = null; S.ddayDraft = null; S.memQuery = ''; S.memMonth = 'all'; S.memTag = 'all';
+        S.token = null; S.modal = null; S.ddayDraft = null; S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
-        S.data = { memories: [], ddays: [] };
+        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [] };
         exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
         break;
@@ -2302,6 +2743,16 @@
         await locateNowForDraft();
         break;
       }
+      case 'draft-wish': { await toggleDraftWish(); break; }
+      case 'wish-toggle': { await toggleWish(); break; }
+      case 'wish-delete': { await deleteWish(el.dataset.id); break; }
+      case 'wish-convert': convertWish(el.dataset.id); break;
+      case 'wish-open': openWishRegion(el.dataset.sido, el.dataset.sigungu); break;
+      case 'heart-toggle': await toggleHeart(el.dataset.id); break;
+      case 'comment-add': await addComment(el.dataset.id); break;
+      case 'comment-delete': await deleteComment(el.dataset.id); break;
+      case 'search-clear': { S.memQuery = ''; render(); const inp = $('#mem-search'); if (inp) { try { inp.focus(); } catch (e) { } } break; }
+      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; render(); break; }
       case 'photo-exif-repick': {
         // 새 기록 모달의 「📂 원본 파일로 다시 고르기」 — 같은 accept 없는 원본 파일 input 을 연다
         const inp = $('#mem-photo-exif-input');
@@ -2331,7 +2782,7 @@
       case 'home': {
         // 상단 로고 클릭: 타임라인 첫 화면으로 전환 + 필터 초기화 + 맨 위로 부드럽게 스크롤
         S.memView = 'timeline';
-        S.memQuery = ''; S.memMonth = 'all'; S.memTag = 'all';
+        S.memQuery = ''; S.memYear = 'all'; S.memAuthor = 'all'; S.memTag = 'all';
         S.mapFocusMem = null;
         render();
         smoothScrollToY(0);
@@ -2512,7 +2963,9 @@
     if (!el) return;
     const k = el.dataset.change;
     try {
-      if (k === 'mem-month') { S.memMonth = el.value; render(); }
+      if (k === 'mem-year') { S.memYear = el.value; render(); }
+      else if (k === 'mem-author') { S.memAuthor = el.value; render(); }
+      else if (k === 'mem-tag') { S.memTag = el.value; render(); }
       else if (k === 'mem-photos') { await addPhotoFiles(el.files); }
       else if (k === 'photo-exif') {
         const files = Array.from(el.files || []);
@@ -2578,8 +3031,12 @@
     const k = el.dataset.input;
     if (k === 'mem-search') {
       S.memQuery = el.value;
+      const list = filteredMemories();
       const box = $('#mem-timeline');
-      if (box) { box.innerHTML = timelineHTML(filteredMemories()); hydratePhotos(box); }
+      if (box) { box.innerHTML = timelineHTML(list); hydratePhotos(box); }
+      const st = $('#mem-filter-status-wrap');
+      if (st) st.innerHTML = filterStatusHTML(list);
+      const clr = $('#mem-search-clear'); if (clr) clr.hidden = !String(el.value || '').trim();
       return;
     }
     if (S.draft && ['title', 'start_date', 'end_date', 'sido', 'sigungu', 'location', 'tag', 'memo'].includes(k)) {
@@ -2588,6 +3045,11 @@
   });
 
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'comment-input') {
+      ev.preventDefault();
+      if (S.modal && S.modal.type === 'mem-view' && !commentBusy) addComment(S.modal.id).catch(handleErr);
+      return;
+    }
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
