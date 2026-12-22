@@ -603,13 +603,13 @@
     }
     if (t.type === 'check') {
       S.checkCat = 'all'; S.modal = { type: 'check' }; histLastKey = ''; pushHist('modal:check');
-      renderModal();
+      keepScrollRender();
       if (t.id) setTimeout(() => { const el = $('#check-item-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
       return;
     }
     if (t.type === 'place') {
       S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.modal = { type: 'place' }; histLastKey = ''; pushHist('modal:place');
-      renderModal();
+      keepScrollRender();
       if (t.id) setTimeout(() => { const el = $('#place-card-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
       return;
     }
