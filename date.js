@@ -486,6 +486,128 @@
   function sidoDetail(name) { const s = SIDO_BY_NAME[name]; return s ? KOREA.detail[s.code] : null; }
   function sigunguNamesOf(sidoName) { const d = sidoDetail(sidoName); return d ? d.sigungu.map(g => g.name) : []; }
 
+  /* ═══════════════ 로컬 EXIF 위치 역지오코딩 — korea-map-data.js SVG 경로 point-in-polygon ═══════════════
+     · work_ledger/tools/build_korea_map.py 와 100% 동일한 등거리 원통 투영식으로 위도·경도를 SVG 좌표로 변환
+     · inset(옹진군·울릉군·제주시 추자도)은 변환된 미니 지도 경로라서, 같은 원자료·같은 투영식으로 만든
+       본 지도 좌표계 보충 폴리곤(KOREA_INSET_GEO)을 함께 사용한다
+     · 모든 판별은 브라우저 안에서만 수행한다(좌표를 외부 서버로 보내지 않음) */
+  const GEO_LON0 = 124.5, GEO_LAT0 = 38.7;
+  const GEO_COSLAT = Math.cos(36.2 * Math.PI / 180);
+  const GEO_K = 1000.0 / ((132.0 - GEO_LON0) * GEO_COSLAT);
+  const KOREA_INSET_GEO = {"28":[{"name":"옹진군","path":"M26.7,118.5L25.8,119.0L24.7,118.6L23.7,119.1L22.7,118.8L22.4,119.4L19.7,120.1L18.7,120.8L15.4,119.3L14.6,120.6L14.8,122.1L16.6,123.3L16.3,124.4L18.3,128.4L22.0,128.5L22.9,129.0L24.0,128.6L25.3,129.8L26.5,129.1L27.7,124.9L30.1,123.3L30.8,123.3L30.6,123.9L31.3,123.7L31.7,122.9L30.7,122.5L31.1,121.9L32.1,122.8L32.8,122.6L32.7,122.0L31.1,121.3L30.6,119.3L29.4,118.6L26.7,118.5ZM27.2,140.5L26.9,141.8L25.0,142.8L23.6,145.3L21.6,145.0L23.4,146.4L24.5,146.6L24.5,147.7L23.9,148.4L24.3,149.0L25.0,148.7L24.6,148.3L25.2,147.7L26.3,147.3L26.9,148.0L28.2,147.6L29.4,146.0L28.5,143.7L30.5,141.8L29.1,141.0L27.8,141.2L27.2,140.5ZM21.1,148.9L21.1,149.1L21.5,149.0L21.1,148.9ZM36.3,152.1L32.8,152.7L32.1,152.2L32.2,153.2L31.2,153.5L30.4,155.3L31.7,155.1L32.1,154.4L33.7,153.7L35.3,154.4L35.9,154.1L36.3,152.1ZM152.5,156.9L152.5,157.1L152.7,156.9L152.5,156.9ZM152.6,157.3L152.8,157.6L153.1,157.5L152.6,157.3ZM152.9,158.9L153.3,159.4L153.7,158.9L153.6,158.8L152.9,158.9ZM153.7,162.8L154.2,162.4L153.4,162.5L153.7,162.8ZM158.9,163.6L159.3,164.3L159.4,164.2L158.9,163.6ZM162.0,168.2L160.7,168.3L158.9,169.0L157.8,168.3L157.0,168.5L156.9,169.5L158.0,170.6L157.5,171.4L157.8,173.0L159.0,173.2L160.1,172.1L161.9,173.5L161.7,172.7L160.2,172.0L162.3,169.5L162.0,168.2ZM162.5,174.1L162.1,174.3L162.6,174.4L162.5,174.1ZM157.3,176.5L157.8,175.3L157.4,175.2L157.3,176.5ZM162.5,181.1L162.8,179.4L162.0,179.2L160.8,179.8L162.5,181.1ZM196.4,248.7L196.4,249.5L194.7,250.7L196.8,249.7L197.8,250.3L198.1,249.9L197.6,249.0L196.4,248.7ZM183.8,251.4L183.5,252.0L182.4,252.0L182.6,253.0L184.4,252.7L183.8,251.4ZM186.0,258.0L185.6,258.2L185.6,258.4L185.8,258.5L186.0,258.0ZM186.5,258.0L186.9,259.0L187.1,259.2L187.1,257.8L186.5,258.0ZM188.8,261.6L188.8,260.7L188.6,260.3L188.8,261.6ZM187.6,261.6L187.8,261.2L187.7,260.8L187.6,261.0L187.6,261.6ZM188.5,263.0L188.5,261.3L188.1,262.0L188.5,263.0ZM188.6,264.1L188.4,263.9L188.5,264.3L188.6,264.1ZM201.2,267.6L200.9,267.6L201.2,267.8L201.2,267.6ZM193.6,266.1L192.3,268.1L193.7,269.2L194.1,268.7L193.8,266.8L195.3,267.5L195.6,266.4L193.6,266.1ZM201.4,269.4L201.1,269.7L201.5,269.7L201.4,269.4ZM201.7,270.9L201.6,271.1L202.0,271.0L201.7,270.9ZM197.2,275.3L197.7,275.7L197.9,277.0L198.7,277.0L199.6,277.9L202.0,276.8L199.3,276.4L199.2,274.8L198.2,274.2L197.4,274.4L197.2,275.3ZM235.5,189.6L234.6,188.8L234.4,188.9L234.8,189.9L235.5,189.6ZM236.0,190.2L235.3,190.7L236.9,191.0L236.0,190.2ZM235.2,227.0L235.9,226.5L236.0,226.1L235.2,227.0ZM236.9,228.8L236.4,228.1L236.2,228.1L236.1,228.6L236.9,228.8ZM213.1,234.7L211.2,233.1L210.0,233.1L210.1,233.9L211.4,234.5L211.6,235.3L213.0,235.2L213.1,234.7ZM212.1,237.1L211.8,237.7L212.2,237.4L212.1,237.1ZM213.4,235.8L213.6,237.1L211.9,240.0L212.2,242.9L211.2,244.3L211.9,244.5L212.9,242.9L213.7,242.9L214.0,243.4L213.4,244.2L213.9,244.6L215.0,244.2L215.5,245.2L214.7,245.6L215.6,246.3L218.9,245.5L219.1,246.3L217.7,247.7L218.2,247.7L218.3,248.6L218.8,248.5L219.1,248.0L218.7,247.3L220.3,247.0L221.0,246.3L220.6,246.1L221.0,245.2L219.7,245.1L219.5,244.6L222.2,242.5L220.2,241.4L219.1,241.4L219.4,240.8L218.6,240.7L217.2,239.3L215.9,240.0L215.9,238.3L214.9,238.2L214.6,235.7L213.4,235.8ZM224.9,244.4L224.8,244.6L225.0,244.7L224.9,244.4ZM225.6,244.8L225.3,244.9L225.8,245.2L225.6,244.8ZM222.7,243.0L221.1,243.8L221.5,246.0L222.5,246.0L222.6,246.4L223.6,245.9L224.5,249.0L225.6,246.3L224.3,246.3L222.7,243.0ZM213.8,246.5L213.9,246.9L214.1,246.6L213.8,246.5ZM214.8,248.1L214.9,248.5L215.0,248.2L214.8,248.1ZM228.3,249.0L228.2,249.4L228.7,249.4L228.7,249.3L228.3,249.0ZM215.4,250.1L215.4,250.3L215.6,250.4L215.4,250.1ZM239.8,250.3L239.3,250.5L239.6,250.6L239.8,250.3ZM228.5,250.4L229.3,251.4L231.1,251.3L232.0,251.8L232.0,251.1L233.2,250.7L230.3,249.8L229.6,250.8L229.1,250.4L229.3,249.7L228.8,249.6L228.5,250.4ZM212.4,249.8L211.3,251.4L211.6,252.3L212.5,253.3L214.7,253.6L215.0,252.7L214.4,252.0L215.2,250.7L214.1,251.3L213.4,250.1L212.4,249.8ZM238.5,252.1L238.1,252.4L238.4,252.5L238.5,252.1ZM233.7,251.0L233.7,251.5L232.5,251.8L233.1,252.7L235.4,253.2L236.3,254.5L237.7,254.8L238.0,254.0L236.6,253.6L236.2,251.7L235.6,251.9L234.9,251.0L233.7,251.0ZM236.2,256.1L236.9,257.7L237.1,256.0L236.2,256.1ZM240.0,257.7L240.6,259.1L241.1,259.2L240.9,258.0L240.0,257.7ZM235.8,258.6L235.6,258.9L235.8,258.9L235.8,258.6ZM240.1,259.4L240.1,260.1L240.5,259.5L240.1,259.4ZM236.4,259.9L236.5,260.2L236.6,259.9L236.4,259.9ZM211.4,263.1L208.8,263.4L208.1,264.6L208.1,265.2L208.7,264.8L209.9,265.1L209.8,265.6L208.8,265.5L208.3,266.2L209.1,267.1L210.0,267.1L211.9,265.2L211.4,263.1ZM201.7,268.1L202.3,268.7L201.7,270.4L202.9,269.5L202.8,268.2L201.7,268.1ZM243.7,189.7L241.0,188.3L243.8,191.5L243.6,194.7L244.8,193.3L245.6,194.0L248.1,193.2L251.0,193.7L251.2,191.8L247.2,192.4L245.8,191.7L245.0,189.7L243.7,189.7ZM256.7,190.4L256.0,192.0L256.3,192.8L255.4,194.6L257.0,194.6L258.0,191.2L258.9,190.9L256.7,190.4ZM252.6,192.7L253.0,192.8L252.6,192.5L252.6,192.7ZM254.8,194.0L255.1,191.5L253.5,193.2L254.8,194.0ZM261.0,190.9L260.6,192.0L259.9,192.7L259.0,192.7L257.9,193.9L257.3,195.6L257.9,195.4L258.6,196.0L260.4,195.1L261.8,196.4L262.8,196.3L262.3,193.7L263.2,193.5L263.0,192.1L261.0,190.9ZM256.0,194.9L256.0,195.3L256.2,195.0L256.0,194.9ZM256.9,195.6L256.7,195.2L256.6,195.6L256.9,195.6ZM243.0,196.7L243.2,196.0L242.8,196.2L243.0,196.7ZM240.7,197.7L240.4,198.3L241.1,197.8L240.7,197.7ZM243.5,198.0L243.8,198.3L244.4,197.8L244.1,197.7L243.5,198.0ZM243.4,238.4L237.9,236.0L237.8,237.0L237.1,237.4L237.4,238.1L238.2,237.9L239.8,239.3L240.5,239.0L241.2,240.2L241.9,239.7L242.5,240.6L245.7,239.6L246.5,238.0L244.7,237.4L244.6,238.5L244.2,238.7L243.8,237.8L243.4,238.4ZM262.7,233.6L260.2,234.2L260.5,235.0L259.7,236.0L257.9,235.5L258.2,236.9L257.0,237.6L258.0,238.8L257.5,242.4L260.4,243.1L261.1,243.9L262.5,242.5L262.7,241.5L264.4,240.9L264.4,239.7L263.6,239.0L264.3,238.8L265.0,239.6L265.1,238.0L265.7,238.1L266.1,239.1L266.9,238.3L265.9,236.0L266.3,235.1L262.7,233.6ZM269.5,238.3L268.3,238.8L270.1,240.3L269.8,242.0L271.9,242.6L270.2,239.7L270.6,239.2L269.5,238.3ZM253.3,240.9L252.1,240.9L251.4,241.1L253.3,240.9ZM269.1,242.2L268.2,242.4L268.4,243.3L269.1,242.9L269.1,242.2ZM251.5,244.1L251.3,244.6L251.7,244.6L251.5,244.1ZM252.7,244.6L252.2,244.8L252.7,244.8L252.7,244.6ZM242.8,245.8L242.1,244.0L241.2,245.8L242.8,245.8ZM248.3,245.6L248.4,246.2L249.0,246.1L248.8,245.8L248.3,245.6ZM258.5,246.5L258.2,246.7L258.5,246.7L258.5,246.5ZM248.2,247.1L248.2,247.4L248.3,247.2L248.2,247.1ZM249.3,249.0L249.1,249.1L249.3,249.2L249.3,249.0ZM249.2,249.7L249.0,250.0L249.2,249.9L249.2,249.7ZM238.7,251.9L239.2,253.6L240.6,253.9L240.8,254.8L242.1,254.4L242.7,254.8L243.5,254.2L241.6,252.4L238.7,251.9ZM243.0,255.3L242.5,255.5L242.4,255.8L243.1,256.0L243.0,255.3Z"}],"47":[{"name":"울릉군","path":"M856.1,191.1L856.8,190.9L856.6,190.7L856.1,191.1ZM858.6,194.2L858.9,193.3L858.5,193.1L858.2,193.6L858.6,194.2ZM854.5,193.6L856.2,191.5L855.0,191.4L854.3,190.2L853.2,190.5L852.4,191.5L850.3,191.1L849.2,192.1L846.2,192.3L843.9,193.7L843.2,193.5L843.9,193.2L843.4,193.1L840.6,194.9L840.1,194.2L838.9,194.2L839.0,195.7L840.6,197.4L840.2,198.0L840.6,198.3L840.3,200.7L841.8,202.5L843.5,202.8L844.1,203.8L845.4,204.4L848.8,204.9L849.9,206.0L850.2,204.5L850.6,204.7L850.3,204.3L851.2,203.1L854.3,202.2L854.9,201.1L856.2,200.8L855.2,200.4L855.9,196.0L854.5,193.6ZM982.0,241.2L982.0,240.5L981.8,241.1L982.0,241.2ZM982.8,241.2L982.4,241.3L982.6,241.5L982.8,241.2Z"}],"50":[{"name":"제주시","path":"M235.3,778.0L235.6,778.3L235.7,778.1L235.3,778.0ZM233.8,778.5L233.4,778.1L232.8,778.6L233.4,779.0L233.8,778.5ZM243.3,779.1L243.1,778.4L242.6,778.4L243.3,779.1ZM234.4,779.2L234.3,778.9L234.1,779.2L234.4,779.2ZM237.9,781.7L237.5,781.7L237.8,781.9L237.9,781.7ZM238.1,781.9L237.7,782.3L238.5,782.7L237.7,783.0L239.7,784.5L240.2,784.4L240.2,783.4L239.3,782.9L240.0,782.7L238.1,781.9ZM241.5,786.7L241.4,786.3L241.2,786.6L241.5,786.7ZM240.8,792.7L240.5,792.6L240.8,792.7ZM244.1,774.8L246.4,775.7L246.9,775.4L244.9,774.4L244.1,774.8ZM252.3,777.3L252.2,777.6L252.4,777.6L252.3,777.3ZM246.4,779.1L246.0,779.6L247.2,779.5L247.1,779.4L246.4,779.1ZM250.7,781.8L250.4,782.6L251.0,782.0L250.7,781.8ZM252.0,783.0L251.9,782.1L251.8,783.1L252.0,783.0ZM245.5,783.8L244.2,783.8L243.3,784.5L240.6,784.2L240.4,784.8L242.1,786.2L242.8,788.1L243.8,788.1L243.3,786.3L245.6,785.5L245.7,784.9L245.0,784.4L245.5,783.8ZM243.5,790.8L242.7,790.6L243.1,791.6L243.3,791.6L243.5,790.8ZM245.9,792.6L245.6,792.3L245.8,793.0L245.9,792.6Z"}]};
+  function geoProject(lng, lat) { return [(lng - GEO_LON0) * GEO_COSLAT * GEO_K, (GEO_LAT0 - lat) * GEO_K]; }
+  function parseGeoRings(path) {
+    const rings = [];
+    if (!path) return rings;
+    const parts = String(path).split('M');
+    for (let s = 1; s < parts.length; s++) {
+      let body = parts[s];
+      if (body.endsWith('Z')) body = body.slice(0, -1);
+      const toks = body.split('L');
+      const n = toks.length;
+      if (n < 3) continue;
+      const pts = new Float64Array(n * 2);
+      let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+      let ok = true;
+      for (let i = 0; i < n; i++) {
+        const c = toks[i].indexOf(',');
+        const x = Number(toks[i].slice(0, c)), y = Number(toks[i].slice(c + 1));
+        if (!isFinite(x) || !isFinite(y)) { ok = false; break; }
+        pts[i * 2] = x; pts[i * 2 + 1] = y;
+        if (x < minx) minx = x; if (x > maxx) maxx = x;
+        if (y < miny) miny = y; if (y > maxy) maxy = y;
+      }
+      if (ok) rings.push({ pts, n, minx, miny, maxx, maxy });
+    }
+    return rings;
+  }
+  function geoRingsBBox(rings) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const r of rings) {
+      if (r.minx < b[0]) b[0] = r.minx; if (r.miny < b[1]) b[1] = r.miny;
+      if (r.maxx > b[2]) b[2] = r.maxx; if (r.maxy > b[3]) b[3] = r.maxy;
+    }
+    return b;
+  }
+  function geoRingsContain(rings, x, y) { // even-odd ray casting — 여러 조각(MultiPolygon)·구멍(interior ring) 모두 처리
+    let inside = false;
+    for (const r of rings) {
+      if (x < r.minx || x > r.maxx || y < r.miny || y > r.maxy) continue;
+      const p = r.pts; let hit = false;
+      for (let i = 0, j = r.n - 1; i < r.n; j = i++) {
+        const xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1];
+        if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) hit = !hit;
+      }
+      if (hit) inside = !inside;
+    }
+    return inside;
+  }
+  function geoRingsDist2(rings, x, y) { // 점↔경계 최단거리 제곱(경계 부근 보정용)
+    let best = Infinity;
+    for (const r of rings) {
+      if (x < r.minx - 2 || x > r.maxx + 2 || y < r.miny - 2 || y > r.maxy + 2) continue;
+      const p = r.pts, n = r.n;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const ax = p[j * 2], ay = p[j * 2 + 1], bx = p[i * 2], by = p[i * 2 + 1];
+        const dx = bx - ax, dy = by - ay;
+        let t = (dx || dy) ? ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy) : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = ax + t * dx, qy = ay + t * dy;
+        const d2 = (x - qx) * (x - qx) + (y - qy) * (y - qy);
+        if (d2 < best) best = d2;
+      }
+    }
+    return best;
+  }
+  let GEO_IDX = null;
+  function geoIndex() {
+    if (GEO_IDX) return GEO_IDX;
+    const idx = { sido: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    const addRow = (rows, name, rings) => {
+      if (!rings.length) return;
+      let row = rows.find(r => r.name === name);
+      if (!row) { row = { name, rings: [] }; rows.push(row); }
+      row.rings = row.rings.concat(rings);
+    };
+    for (const s of SIDO_LIST) {
+      const det = KOREA.detail[s.code];
+      if (!det) continue;
+      const rows = [];
+      for (const g of det.sigungu) addRow(rows, g.name, parseGeoRings(g.path));
+      for (const x of (KOREA_INSET_GEO[s.code] || [])) addRow(rows, x.name, parseGeoRings(x.path));
+      for (const r of rows) r.bbox = geoRingsBBox(r.rings);
+      const bb = s.bbox || [0, 0, 880, 950];
+      idx.sido.push({ name: s.name, code: s.code, bbox: bb, rows });
+      if (bb[0] < idx.minX) idx.minX = bb[0]; if (bb[1] < idx.minY) idx.minY = bb[1];
+      if (bb[2] > idx.maxX) idx.maxX = bb[2]; if (bb[3] > idx.maxY) idx.maxY = bb[3];
+    }
+    GEO_IDX = idx;
+    return idx;
+  }
+  /* 위도·경도 → 대한민국 시·도 / 시·군·구 (오프라인). 한국 범위 밖이면 null (→ '해외') */
+  function reverseGeocodeKR(lat, lng) {
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    const idx = geoIndex();
+    const xy = geoProject(lng, lat), x = xy[0], y = xy[1];
+    const edge = 1.5; // 대한민국 시·도 bbox 전체 여유
+    if (x < idx.minX - edge || x > idx.maxX + edge || y < idx.minY - edge || y > idx.maxY + edge) return null;
+    const near = 1.0; // 경계 단순화(약 0.34 단위)·1자리 반올림 여유 (≈ 600m)
+    let best = null, bestD = Infinity;
+    for (const s of idx.sido) {
+      const sb = s.bbox;
+      if (x < sb[0] - near || x > sb[2] + near || y < sb[1] - near || y > sb[3] + near) continue;
+      for (const g of s.rows) {
+        const gb = g.bbox;
+        if (x < gb[0] - near || x > gb[2] + near || y < gb[1] - near || y > gb[3] + near) continue;
+        if (geoRingsContain(g.rings, x, y)) return { sido: s.name, sigungu: g.name };
+        const d2 = geoRingsDist2(g.rings, x, y);
+        if (d2 < bestD) { bestD = d2; best = { sido: s.name, sigungu: g.name }; }
+      }
+    }
+    if (best && bestD <= near * near) return best;
+    return null;
+  }
+
   function regionLine(m) {
     // 카드·상세에 보여 줄 위치 한 줄 (예: '인천광역시 강화군 · 강화 877 스테이' / '프랑스 파리 · 루브르')
     if (m.sido === OVERSEAS) return [m.sigungu, m.location].filter(Boolean).join(' · ');
@@ -728,6 +850,21 @@
     const peek = 72;                    // 머리 아래 목록 첫 줄이 살짝 보일 만큼만
     const delta = r.bottom - (viewBottom - peek);
     if (delta > 0) smoothScrollToY(window.scrollY + delta);
+  }
+
+  /* 시·군·구 선택 공통 처리(지도 클릭 · 드롭다운):
+     · 그 지역에 기존 기록이 0건이면 → 바로 «새 기록» 모달을 sido·sigungu 자동 채운 상태로 연다
+     · 기존 기록이 1건 이상이면 → 기록을 먼저 볼 수 있도록 지역 패널(+ 기록하기 버튼)로 부드럽게 스크롤 */
+  function regionMemoriesCount(sido, sigungu) {
+    let n = 0;
+    for (const m of S.data.memories) { if (m.sido === sido && m.sigungu === sigungu) n++; }
+    return n;
+  }
+  function selectSigunguFlow(sido, sigungu) {
+    if (!sido || !sigungu) { keepScrollRender(); return; }
+    keepScrollRender();
+    if (regionMemoriesCount(sido, sigungu) === 0) { openMemoryEdit(null, { sido, sigungu }); return; }
+    scrollElTop($('#map-region-panel'), 12);
   }
 
   function scheduleDetailLabels() {
@@ -989,6 +1126,7 @@
           <div style="margin-top:4px;font-size:12.5px">여행·데이트를 사진과 함께 남겨 보세요</div>
           <div class="d-empty-btns">
             <button class="btn btn-primary" data-act="mem-add" id="btn-mem-add-empty">+ 첫 기록 추가</button>
+            <button class="btn" data-act="mem-photo-add" id="btn-mem-photo-add-empty">📷 사진으로 등록하기</button>
             <button class="btn" data-act="mem-view" data-val="map" id="btn-mem-map-empty">🗺️ 전국 지도에서 기록하기</button>
           </div>
         </div></div>`;
@@ -1010,13 +1148,16 @@
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
         <div class="d-head-actions">
+          <button class="btn btn-sm" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
           <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
         </div>
       </div>
       ${filterHTML}
       ${isMap ? mapViewHTML() : `<div id="mem-timeline">${timelineHTML(list)}</div>`}`;
     }
-    return `${heroHTML()}${body}`;
+    // 📷 사진으로 등록하기 버튼이 여는 숨은 파일 input (여러 장 선택 가능 · accept image/*)
+    const exifInput = `<input type="file" id="mem-photo-exif-input" class="d-exif-input" accept="image/*" multiple data-change="photo-exif" tabindex="-1" aria-hidden="true">`;
+    return `${heroHTML()}${exifInput}${body}`;
   }
 
   /* ═══════════════ modals ═══════════════ */
@@ -1126,10 +1267,12 @@
     const isNew = !d.id;
     const visibleExisting = d.existingPhotos.filter(p => !d.removedPhotoIds.has(p.id));
     const photoCount = visibleExisting.length + d.newPhotos.length;
+    const photoNotice = (isNew && d.photoNotice) ? d.photoNotice : null;
 
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-edit-modal" role="dialog" aria-label="${isNew ? '새 기록' : '기록 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '새 기록' : '기록 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
+        ${photoNotice ? `<div class="d-exif-notice ${esc(photoNotice.kind)}" id="photo-import-notice" role="status"><span>${esc(photoNotice.text)}</span><small>사진·위치 정보는 기기 밖으로 보내지 않고 여기서만 분석했어요</small></div>` : ''}
         <div class="field"><label for="mem-title">제목</label><input class="input" id="mem-title" data-input="title" maxlength="200" placeholder="예: 강화도 1박 2일" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
         <div class="field-row">
           <div class="field"><label for="mem-start">시작일</label><input class="input" id="mem-start" type="date" data-input="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
@@ -1335,8 +1478,8 @@
     const d = {
       id: mem ? mem.id : null,
       title: mem ? mem.title : '',
-      start_date: mem ? (mem.start_date || todayKST()) : todayKST(),
-      end_date: mem ? (mem.end_date || '') : '',
+      start_date: mem ? (mem.start_date || todayKST()) : (o.start_date || todayKST()),
+      end_date: mem ? (mem.end_date || '') : (o.end_date || ''),
       sido: mem ? (mem.sido || '') : (o.sido || ''),
       sigungu: mem ? (mem.sigungu || '') : (o.sigungu || ''),
       location: mem ? (mem.location || '') : (o.location || ''),
@@ -1347,6 +1490,7 @@
       removedPhotoIds: new Set(),
       newPhotos: [],
       busy: false, compressing: false, progress: '',
+      photoNotice: mem ? null : (o.photoNotice || null),
     };
     S.draft = d;
     S.modal = { type: 'mem-edit' };
@@ -1420,6 +1564,158 @@
     d.compressing = false;
     if (S.draft === d) renderModal();
     if (failed) toast(`사진 ${failed}장을 불러오지 못했어요 (지원하지 않는 형식이거나 손상된 사진)`, true);
+  }
+
+  /* ═══════════════ 📷 사진 EXIF 분석 (100% 로컬 · 외부 요청 0) ═══════════════
+     · 원본 File 에서 압축 전에 JPEG APP1(Exif)의 DateTimeOriginal/DateTimeDigitized/DateTime + GPS 위경도를 읽는다
+     · 사진·위치 좌표는 어떤 외부 서버로도 전송하지 않는다 (역지오코딩도 위 로컬 폴리곤 판별 사용) */
+  async function readExifFromFile(file) {
+    try {
+      if (!file || !file.size) return null;
+      const isJpeg = /^image\/jpe?g$/i.test(file.type || '') || /\.jpe?g$/i.test(file.name || '');
+      if (!isJpeg) return null; // PNG·WebP·HEIC 등은 EXIF 읽기 미지원 → 우아하게 폴백(위치·날짜 없음)
+      const head = new Uint8Array(await file.slice(0, Math.min(file.size, 384 * 1024)).arrayBuffer());
+      if (head.length < 4 || head[0] !== 0xFF || head[1] !== 0xD8) return null;
+      let off = 2;
+      while (off + 4 <= head.length) {
+        if (head[off] !== 0xFF) break;
+        let marker = head[off + 1];
+        while (marker === 0xFF && off + 2 < head.length) { off++; marker = head[off + 1]; }
+        if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { off += 2; continue; }
+        if (marker === 0xD9 || marker === 0xDA) break; // EOI · SOS(압축 데이터 시작)
+        const segLen = (head[off + 2] << 8) | head[off + 3];
+        if (segLen < 2) break;
+        const dataStart = off + 4, dataEnd = off + 2 + segLen;
+        if (marker === 0xE1 && dataEnd <= head.length && dataEnd - dataStart >= 6 &&
+            head[dataStart] === 0x45 && head[dataStart + 1] === 0x78 && head[dataStart + 2] === 0x69 &&
+            head[dataStart + 3] === 0x66 && head[dataStart + 4] === 0x00 && head[dataStart + 5] === 0x00) {
+          return parseExifTiff(head, dataStart + 6, dataEnd);
+        }
+        off = dataEnd;
+      }
+      return null;
+    } catch (e) { return null; }
+  }
+
+  function parseExifTiff(buf, t0, end) {
+    if (t0 + 8 > end) return null;
+    const le = buf[t0] === 0x49; // 'II' little-endian / 'MM' big-endian
+    if (!le && buf[t0] !== 0x4D) return null;
+    const u16 = o => (le ? buf[o] | (buf[o + 1] << 8) : (buf[o] << 8) | buf[o + 1]);
+    const i32 = o => (le ? buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16) | (buf[o + 3] << 24)
+                          : (buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]);
+    if (u16(t0 + 2) !== 0x2A) return null;
+    const TS = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+    const cache = new Map();
+    function ifd(off) {
+      if (cache.has(off)) return cache.get(off);
+      const map = {};
+      if (off > t0 && off + 2 <= end) {
+        const n = u16(off);
+        for (let i = 0; i < n; i++) {
+          const e = off + 2 + i * 12;
+          if (e + 12 > end) break;
+          map[u16(e)] = { type: u16(e + 2), count: i32(e + 4) >>> 0, p: e + 8 };
+        }
+      }
+      cache.set(off, map);
+      return map;
+    }
+    function str(ent) {
+      if (!ent) return '';
+      const size = (TS[ent.type] || 1) * ent.count;
+      let s = '';
+      if (size <= 4) {
+        for (let i = 0; i < ent.count && i < 4; i++) { const c = buf[ent.p + i]; if (!c) break; s += String.fromCharCode(c); }
+        return s.trim();
+      }
+      const p = t0 + (i32(ent.p) >>> 0);
+      if (p < t0 || p + ent.count > end) return '';
+      for (let i = 0; i < ent.count; i++) { const c = buf[p + i]; if (!c) break; s += String.fromCharCode(c); }
+      return s.trim();
+    }
+    function nums(ent) { // RATIONAL · SRATIONAL · LONG · SHORT 배열
+      if (!ent) return null;
+      const ts = TS[ent.type] || 0;
+      const size = ts * ent.count;
+      const p = size <= 4 ? ent.p : t0 + (i32(ent.p) >>> 0);
+      if (!ts || p < t0 || p + size > end) return null;
+      const out = [];
+      for (let i = 0; i < ent.count; i++) {
+        const o = p + i * ts;
+        if (ent.type === 5) { const den = i32(o + 4) >>> 0; out.push(den ? (i32(o) >>> 0) / den : 0); }
+        else if (ent.type === 10) { const den = i32(o + 4); out.push(den ? i32(o) / den : 0); }
+        else if (ent.type === 4) out.push(i32(o) >>> 0);
+        else if (ent.type === 3) out.push(u16(o));
+        else if (ent.type === 1) out.push(buf[o]);
+        else return null;
+      }
+      return out;
+    }
+    const d0 = ifd(t0 + (i32(t0 + 4) >>> 0));
+    const exifEnt = d0[0x8769], gpsEnt = d0[0x8825];
+    const ex = exifEnt ? ifd(t0 + (i32(exifEnt.p) >>> 0)) : {};
+    const gp = gpsEnt ? ifd(t0 + (i32(gpsEnt.p) >>> 0)) : {};
+    const ymd = v => {
+      const m = /^(\d{4})[:\-\/.](\d{2})[:\-\/.](\d{2})/.exec(String(v || '').trim());
+      if (!m) return '';
+      const y = +m[1], mo = +m[2], da = +m[3];
+      if (y < 1970 || y > 2100 || mo < 1 || mo > 12 || da < 1 || da > 31) return '';
+      const d = new Date(Date.UTC(y, mo - 1, da));
+      if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== da) return '';
+      return `${m[1]}-${m[2]}-${m[3]}`;
+    };
+    const date = ymd(str(ex[0x9003])) || ymd(str(ex[0x9004])) || ymd(str(d0[0x0132]));
+    let lat = null, lng = null;
+    const la = nums(gp[2]), lo = nums(gp[4]);
+    if (la && lo && la.length >= 2 && lo.length >= 2 && (la.some(v => v) || lo.some(v => v))) {
+      const dms = a => a[0] + (a[1] || 0) / 60 + (a[2] || 0) / 3600;
+      let y2 = dms(la), x2 = dms(lo);
+      if (/^S/i.test(str(gp[1]))) y2 = -y2;
+      if (/^W/i.test(str(gp[3]))) x2 = -x2;
+      if (isFinite(y2) && isFinite(x2) && Math.abs(y2) <= 90 && Math.abs(x2) <= 180 && !(Math.abs(y2) < 1e-6 && Math.abs(x2) < 1e-6)) { lat = y2; lng = x2; }
+    }
+    return { date, lat, lng };
+  }
+
+  /* 📷 사진으로 등록하기: 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)을 자동 채우고
+     사진을 첨부한 채 «새 기록» 모달을 연다. 외부 요청 0 — 전부 이 기기 안에서 처리. */
+  async function importPhotosWithExif(files) {
+    const list = Array.from(files || []).filter(f => f && (/^image\//.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '')));
+    if (!list.length) { toast('사진 파일을 선택해 주세요', true); return; }
+    const metas = [];
+    for (const file of list) {
+      let ex = null;
+      try { ex = await readExifFromFile(file); } catch (e) { ex = null; }
+      metas.push(ex);
+    }
+    const gps = metas.find(m => m && m.lat != null && m.lng != null);
+    const dates = metas.map(m => m && m.date).filter(Boolean).sort();
+    const startDate = dates.length ? dates[0] : '';
+    const endDate = dates.length && dates[dates.length - 1] !== dates[0] ? dates[dates.length - 1] : '';
+    let sido = '', sigungu = '', notice;
+    if (gps) {
+      const geo = reverseGeocodeKR(gps.lat, gps.lng);
+      if (geo) {
+        sido = geo.sido; sigungu = geo.sigungu;
+        notice = { kind: 'gps', text: `📍 사진 위치로 「${[geo.sido, geo.sigungu].filter(Boolean).join(' ')}」를 찾았어요!` };
+      } else {
+        sido = OVERSEAS; sigungu = '';
+        notice = { kind: 'overseas', text: '✈️ 사진 위치가 한국 밖이에요 · 「해외」로 자동 설정했어요. 국가·도시를 직접 적어 주세요' };
+      }
+    } else {
+      notice = { kind: 'nogps', text: '사진에 위치 정보가 없어요 · 지역을 직접 선택해 주세요' };
+    }
+    openMemoryEdit(null, { sido, sigungu, start_date: startDate || todayKST(), end_date: endDate, photoNotice: notice });
+    await addPhotoFiles(list);
+    // 사진 첨부가 끝난 뒤 제목 입력란으로 포커스(이미 다른 곳을 입력 중이면 유지)
+    setTimeout(() => {
+      if (!S.draft || !S.modal) return;
+      const el = $('#mem-title'); if (!el || el.disabled) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.closest && ae.closest('#mem-edit-modal')) return;
+      el.focus();
+    }, 30);
   }
 
   async function saveMemoryDraft() {
@@ -1550,6 +1846,11 @@
         } else openMemoryEdit(null);
         break;
       }
+      case 'mem-photo-add': {
+        const inp = $('#mem-photo-exif-input');
+        if (inp) { try { inp.value = ''; } catch (e) { } inp.click(); }
+        break;
+      }
       case 'mem-view': {
         const v = (el.dataset.val === 'map' || el.dataset.val === 'dday' || el.dataset.val === 'settings') ? el.dataset.val : 'timeline';
         if (S.memView === v) break;
@@ -1627,8 +1928,7 @@
         S.mapSido = sido;
         if (sg) S.mapSigungu = sg;
         S.mapFocusMem = null;
-        keepScrollRender();
-        peekRegionPanel();
+        selectSigunguFlow(sido, sg);
         break;
       }
       case 'map-overseas': {
@@ -1757,6 +2057,11 @@
     try {
       if (k === 'mem-month') { S.memMonth = el.value; render(); }
       else if (k === 'mem-photos') { await addPhotoFiles(el.files); }
+      else if (k === 'photo-exif') {
+        const files = Array.from(el.files || []);
+        try { el.value = ''; } catch (e) { }
+        if (files.length) await importPhotosWithExif(files);
+      }
       else if (k === 'map-sido') {
         const v = el.value || null;
         if (v && !SIDO_SET.has(v)) return;
@@ -1772,8 +2077,10 @@
         }
       }
       else if (k === 'map-sigungu') {
-        S.mapSigungu = el.value || null; S.mapFocusMem = null; keepScrollRender();
-        peekRegionPanel();
+        const sg = el.value || null;
+        S.mapSigungu = sg; S.mapFocusMem = null;
+        if (sg) selectSigunguFlow(S.mapSido, sg);
+        else keepScrollRender();
       }
       else if (k === 'draft-sido') {
         if (!S.draft) return;

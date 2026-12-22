@@ -394,3 +394,17 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 
 /* ── 뒤로가기 종료 확인 팝업 ── */
 .d-exit-msg{font-size:14px;color:var(--sub);line-height:1.65;margin:2px 0 16px;word-break:keep-all}
+
+/* ═══════════════════════════════════════════
+   📷 사진으로 등록하기 (EXIF 위치·날짜 자동 채움)
+   ═══════════════════════════════════════════ */
+.d-exif-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;opacity:0;pointer-events:none}
+.d-exif-notice{display:flex;flex-direction:column;gap:2px;border-radius:14px;padding:11px 13px;margin-bottom:12px;font-size:13px;font-weight:800;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere;border:1px solid transparent}
+.d-exif-notice small{font-size:11.5px;font-weight:600;opacity:.78;line-height:1.4}
+.d-exif-notice.gps{background:var(--rose-weak);border-color:#ffc9d4;color:#c92a4c}
+.d-exif-notice.nogps{background:#fff7e0;border-color:#ffe08a;color:#8a5a00}
+.d-exif-notice.overseas{background:#eef5ff;border-color:#c9deff;color:#1f5fa8}
+@media (max-width:760px){
+  .d-exif-notice{font-size:12.5px;padding:10px 12px}
+  .d-exif-notice small{font-size:11px}
+}
