@@ -57,7 +57,7 @@
   /* v27 내부 보조 레코드(같은 테이블 재활용 · 일반 기록/지도/통계에서 완전 제외)
      · '__check__' : 📝 같이 쓰는 체크리스트 — title=항목 내용, memo=짧은 메모(선택), start_date=등록일, author_label=등록한 사람,
                      location='chk:cat={여행|장보기|버킷|기타};done={0|1};by={체크한사람}'
-     · '__place__' : 🍽️ 우리 맛집·카페 수첩 — title=가게 이름, sido/sigungu=지역(선택), memo=한 줄 평/추천 메뉴,
+     · '__place__' : 🍽️ 맛집 기록 — title=가게 이름, sido/sigungu=지역(선택), memo=한 줄 평/추천 메뉴,
                      start_date=등록일, author_label=작성자,
                      location='plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}'
                        (+ 선택 ';url={encodeURIComponent(링크)}' — 200자 제한을 넘는 긴 링크는 memo 안 https?:// URL 로 자동 인식) */
@@ -75,7 +75,7 @@
   function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
   function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
 
-  /* ── 📝 체크리스트 · 🍽️ 맛집 수첩 메타 파싱 헬퍼 (location 문자열을 유연하게 읽는다) ── */
+  /* ── 📝 체크리스트 · 🍽️ 맛집 기록 메타 파싱 헬퍼 (location 문자열을 유연하게 읽는다) ── */
   const CHECK_CATS = [
     { v: '여행', label: '여행 짐', icon: '🧳', key: 'travel' },
     { v: '장보기', label: '장보기', icon: '🛒', key: 'grocery' },
@@ -107,7 +107,7 @@
   const PLACE_CATS = [
     { v: '맛집', label: '맛집', icon: '🍽️', key: 'food' },
     { v: '카페', label: '카페', icon: '☕', key: 'cafe' },
-    { v: '술집', label: '술집', icon: '🍶', key: 'bar' },
+    { v: '술집', label: '술집', icon: '🍺', key: 'bar' },
     { v: '기타', label: '기타', icon: '📍', key: 'etc' },
   ];
   const PLACE_CAT_MAP = Object.fromEntries(PLACE_CATS.map(c => [c.v, c]));
@@ -140,9 +140,9 @@
     const u = placeSafeUrl(url);
     return u ? `${base};url=${encodeURIComponent(u)}` : base;
   }
-  /* 🗺️ 맛집 수첩 지도 링크 헬퍼 (v28) — 외부 자동 요청 없음. 사용자가 <a target="_blank" rel="noopener noreferrer"> 를 클릭할 때만 새 탭으로 연다.
+  /* 🗺️ 맛집 기록 지도 링크 헬퍼 — 외부 자동 요청 없음. 사용자가 <a target="_blank" rel="noopener noreferrer"> 를 클릭할 때만 새 탭으로 연다.
      · http:// 또는 https:// 스킴만 허용 (javascript:·data: 등 차단)
-     · 지도앱 공유 텍스트('[네이버 지도]\n금문도\nhttps://naver.me/...')에서 URL만 추출 */
+     · 지도앱 공유 텍스트('[지도]\n금문도\nhttps://naver.me/...')에서 URL만 추출 */
   function placeSafeUrl(raw) {
     const s = String(raw == null ? '' : raw).trim();
     if (!s) return '';
@@ -170,13 +170,13 @@
     const name = String((p && p.title) || '').trim();
     return [region, name].filter(Boolean).join(' ').trim();
   }
-  function placeMapLinks(p) {
-    const q = placeSearchQuery(p);
-    return {
-      q,
-      naver: q ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : 'https://map.naver.com/',
-      kakao: q ? `https://map.kakao.com/?q=${encodeURIComponent(q)}` : 'https://map.kakao.com/',
-    };
+  /* 「카카오맵으로 열기」 버튼 주소 (v32) — 저장된 안전 http(s) 링크가 있으면 그 주소,
+     없으면 시·군·구 + 가게명 키워드로 카카오맵 검색 URL 을 연다. */
+  function placeKakaoOpenUrl(m, p) {
+    const pp = p || placeParse(m);
+    if (pp && pp.url) return pp.url;
+    const q = placeSearchQuery(m);
+    return q ? `https://map.kakao.com/?q=${encodeURIComponent(q)}` : 'https://map.kakao.com/';
   }
   const PLACE_LOCATION_MAX = 200; // ledger_date_memory_save 의 location 길이 제한
   function placeRegionText(p) { return [p && p.sido, p && p.sigungu].filter(Boolean).join(' '); }
@@ -356,7 +356,7 @@
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
     checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
-    placeStatus: 'all', placeCat: 'all', placeQuery: '', placeDraft: null, // 🍽️ 맛집·카페 수첩 필터 · 검색어 · 작성/수정 초안
+    placeStatus: 'all', placeCat: 'all', placeQuery: '', placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안
     memMonth: 'all',              // 월별 막대 클릭 시 임시 월 필터(YYYY-MM) — 기본 전체
     statsYear: null,              // 📊 통계 모달에서 보고 있는 연도('all' 또는 'YYYY')
     random: null,                 // 🎲 어디 갈까? 랜덤 뽑기 상태 { mode, sido, result, rolling, runId }
@@ -542,7 +542,7 @@
       const pp = placeParse(pl);
       const rg = placeRegionText(pl);
       add({ id: 'p:' + pl.id, kind: 'place', icon: '🍽️', ts: pl.created_at || '', author: notifItemAuthor(pl, 'place'),
-        title: '맛집 수첩', text: `‘${pl.title || '가게'}’ 추가 · ${pp.status === 'want' ? '가볼 곳' : '다녀옴'} · ${placeCatLabel(pp.cat)}${rg ? ' · ' + rg : ''}`, target: { type: 'place', id: pl.id } });
+        title: '맛집 기록', text: `‘${pl.title || '가게'}’ 추가 · ${pp.status === 'want' ? '가볼 곳' : '다녀옴'} · ${placeCatLabel(pp.cat)}${rg ? ' · ' + rg : ''}`, target: { type: 'place', id: pl.id } });
     }
     out.sort((a, b) => ((Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0)) || String(b.id).localeCompare(String(a.id)));
     return out;
@@ -589,7 +589,7 @@
         </span>
         <span class="d-notif-arr" aria-hidden="true">›</span>
       </button>`;
-    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집을 남기면 여기에 모여요</div></div>`;
+    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집 기록을 남기면 여기에 모여요</div></div>`;
     return `<div class="modal-backdrop d-notif-backdrop" data-act="modal-backdrop"><div class="modal d-notif-modal" id="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
       <div class="modal-head">
         <h3 class="modal-title" id="notif-modal-title">🔔 알림함${unread ? ` <span class="d-notif-count">${unread}</span>` : ''}</h3>
@@ -682,10 +682,12 @@
       checks: all.filter(isCheck),
       places: all.filter(isPlace),
     };
-    const yrs = memoryYears();
+    const yrs = timelineFilterYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
-    if (S.memMonth !== 'all' && !S.data.memories.some(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth)) S.memMonth = 'all';
-    const aus = memoryAuthors();
+    const hasMonth = S.data.memories.some(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth)
+      || (S.data.places || []).some(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth);
+    if (S.memMonth !== 'all' && !hasMonth) S.memMonth = 'all';
+    const aus = timelineFilterAuthors();
     if (S.memAuthor !== 'all' && !aus.includes(S.memAuthor)) S.memAuthor = 'all';
     const mts = memoryTags();
     if (S.memTag !== 'all' && !mts.includes(S.memTag)) S.memTag = 'all';
@@ -868,14 +870,49 @@
     return list;
   }
 
+  /* 🍽️ 맛집 기록(tag='__place__')도 타임라인에 함께 노출 (v32)
+     · 일반 기록·전국 지도 방문 수·통계(S.data.memories)는 그대로 두고, 타임라인 렌더링 목록(timelineItems)에서만 합친다.
+     · 검색어·연도·작성자·태그·월 필터는 맛집 기록에도 동일하게 적용한다. */
+  function timelineFilterYears() {
+    const ys = new Set(S.data.memories.map(memoryYear).filter(Boolean));
+    (S.data.places || []).forEach(pl => { const y = memoryYear(pl); if (y) ys.add(y); });
+    return [...ys].sort().reverse();
+  }
+  function timelineFilterAuthors() {
+    const set = new Set();
+    S.data.memories.concat(S.data.places || []).forEach(m => { const a = String(m.author_label || '').trim(); if (a) set.add(a); });
+    return [...set];
+  }
+  function filteredPlacesForTimeline() {
+    let list = (S.data.places || []).slice();
+    if (S.memYear !== 'all') list = list.filter(m => memoryYear(m) === S.memYear);
+    if (S.memMonth !== 'all') list = list.filter(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth);
+    if (S.memAuthor !== 'all') list = list.filter(m => String(m.author_label || '').trim() === S.memAuthor);
+    if (S.memTag !== 'all') list = list.filter(m => (m.tag || '') === S.memTag);
+    const q = String(S.memQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(m => {
+        const p = placeParse(m);
+        return [m.title, m.memo, m.location, m.sido, m.sigungu, m.tag, m.author_label, placeCatLabel(p.cat), PLACE_STATUS[p.status], PLACE_REVISIT[p.revisit]]
+          .filter(Boolean).join(' ').toLowerCase().includes(q);
+      });
+    }
+    return list;
+  }
+  function timelineItems() {
+    const list = filteredMemories().concat(filteredPlacesForTimeline());
+    list.sort(byDateDesc);
+    return list;
+  }
+
   function filterStatusHTML(list) {
     if (!filterActive()) return '';
     return `<div class="d-filter-status" id="mem-filter-status"><span>조건에 맞는 기록 <b>${list.length}</b>개${S.memMonth !== 'all' ? ` <span class="d-filter-mchip" id="mem-filter-month">📅 ${esc(monthLabel(S.memMonth))}</span>` : ''}</span><button type="button" class="d-filter-reset" data-act="filter-reset" id="mem-filter-reset">필터 초기화</button></div>`;
   }
 
   function buildFilterHTML() {
-    const years = memoryYears();
-    const authors = memoryAuthors();
+    const years = timelineFilterYears();
+    const authors = timelineFilterAuthors();
     const tags = memoryTags();
     const q = S.memQuery || '';
     return `<section class="card d-filter" id="mem-filter">
@@ -897,7 +934,7 @@
             ${tags.map(t => `<option value="${esc(t)}" ${S.memTag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
         </div>
-        <div id="mem-filter-status-wrap">${filterStatusHTML(filteredMemories())}</div>
+        <div id="mem-filter-status-wrap">${filterStatusHTML(timelineItems())}</div>
       </section>`;
   }
 
@@ -940,7 +977,7 @@
       groups.get(ym).push(m);
     }
     return [...groups.entries()].map(([ym, arr]) => {
-      return `<div class="d-month" id="mem-month-${esc(ym)}"><span>${ym === 'unknown' ? '날짜 미정' : monthLabel(ym)}</span><small>${arr.length}개</small></div>` + arr.map(memoryCardHTML).join('');
+      return `<div class="d-month" id="mem-month-${esc(ym)}"><span>${ym === 'unknown' ? '날짜 미정' : monthLabel(ym)}</span><small>${arr.length}개</small></div>` + arr.map(m => isPlace(m) ? placeTimelineCardHTML(m) : memoryCardHTML(m)).join('');
     }).join('');
   }
 
@@ -2591,7 +2628,8 @@
 
   function memoriesHTML() {
     const memories = S.data.memories;
-    const list = filteredMemories();
+    const list = timelineItems();
+    const timelineTotal = memories.length + (S.data.places || []).length;
     const isMap = S.memView === 'map';
     if (S.memView === 'settings') return settingsHTML();
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
@@ -2600,7 +2638,7 @@
     const shiftBanner = isMap ? '' : shiftBannerHTML();
 
     let body;
-    if (!memories.length && !isMap) {
+    if (!timelineTotal && !isMap) {
       body = `<div class="card"><div class="empty" style="padding:46px 16px">
           <span class="big">💝</span>아직 남긴 기록이 없어요
           <div style="margin-top:4px;font-size:12.5px">여행·데이트를 사진과 함께 남겨 보세요</div>
@@ -2612,7 +2650,7 @@
           </div>
         </div></div>`;
     } else {
-      const filterBar = (!isMap && memories.length) ? buildFilterHTML() : '';
+      const filterBar = (!isMap && timelineTotal) ? buildFilterHTML() : '';
       body = `
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
@@ -2620,7 +2658,7 @@
           <div class="d-head-tools" role="group" aria-label="도구">
             <button class="btn btn-sm d-stats-btn" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기">📊 통계</button>
             ${isMap ? '' : '<button class="btn btn-sm d-check-btn" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기">📝 체크</button>'}
-            <button class="btn btn-sm d-place-btn" data-act="place-open" id="btn-place-open" aria-label="우리 맛집·카페 수첩 열기">🍽️ 맛집</button>
+            <button class="btn btn-sm d-place-btn" data-act="place-open" id="btn-place-open" aria-label="맛집 기록 열기">🍽️ 맛집 기록</button>
           </div>
           <div class="d-head-main" role="group" aria-label="기록 추가">
             <button class="btn btn-sm d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
@@ -3088,7 +3126,7 @@
       renderModal();
       return;
     }
-    // 🍽️ 맛집 추가/수정 폼에서 뒤로가기·취소 → 수첩 목록으로 한 단계만 돌아간다
+    // 🍽️ 맛집 기록 추가/수정 폼에서 뒤로가기·취소 → 맛집 기록 목록으로 한 단계만 돌아간다
     if (S.modal && S.modal.type === 'place-edit') {
       if (S.placeDraft && S.placeDraft.busy) return;
       S.placeDraft = null; S.modal = { type: 'place' }; histLastKey = '';
@@ -3343,7 +3381,7 @@
     } finally { checkBusy = false; }
   }
 
-  /* ═══════════════ 🍽️ 우리 맛집·카페 수첩 (tag='__place__') ═══════════════
+  /* ═══════════════ 🍽️ 맛집 기록 (tag='__place__') ═══════════════
      DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그 '__place__' 로 재활용한다.
        · title = 가게 이름, sido/sigungu = 지역(선택), memo = 한 줄 평/추천 메뉴, start_date = 등록일, author_label = 작성자
        · location = 'plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}' */
@@ -3373,9 +3411,8 @@
   function placeCardHTML(x) {
     const m = x.m, p = x.p;
     const region = placeRegionText(m);
-    const canMap = !!(m.sido && SIDO_SET.has(m.sido));
     const want = p.status === 'want';
-    const ml = placeMapLinks(m);
+    const kakaoHref = placeKakaoOpenUrl(m, p);
     const memoShow = placeMemoText(m, p);
     return `<div class="d-place-card" id="place-card-${esc(m.id)}" data-place-id="${esc(m.id)}">
       <div class="d-place-top">
@@ -3394,12 +3431,37 @@
         </div>
       </div>
       <div class="d-place-acts">
-        ${canMap ? `<button type="button" class="d-place-act map" data-act="place-to-map" data-id="${esc(m.id)}" id="place-map-${esc(m.id)}">🗺️ 지도에서 보기</button>` : ''}
-        ${p.url ? `<a class="d-place-act link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" id="place-link-${esc(m.id)}" aria-label="${esc(m.title)} 저장한 지도 링크 새 탭으로 열기">🔗 지도 링크 열기</a>` : ''}
-        <a class="d-place-act naver" href="${esc(ml.naver)}" target="_blank" rel="noopener noreferrer" id="place-naver-${esc(m.id)}" aria-label="${esc(m.title)} 네이버지도에서 검색(새 탭)"${ml.q ? '' : ' aria-disabled="true"'}>네이버지도</a>
-        <a class="d-place-act kakao" href="${esc(ml.kakao)}" target="_blank" rel="noopener noreferrer" id="place-kakao-${esc(m.id)}" aria-label="${esc(m.title)} 카카오맵에서 검색(새 탭)"${ml.q ? '' : ' aria-disabled="true"'}>카카오맵</a>
+        <a class="d-place-act kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" id="place-kakao-${esc(m.id)}" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
         <button type="button" class="d-place-act" data-act="place-edit" data-id="${esc(m.id)}" id="place-edit-${esc(m.id)}">수정</button>
         <button type="button" class="d-place-act danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-del-${esc(m.id)}">삭제</button>
+      </div>
+    </div>`;
+  }
+  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 — 컴팩트 가로형 (아이콘 썸네일 + 정보 + 카카오맵으로 열기)
+    const p = placeParse(m);
+    const region = placeRegionText(m);
+    const want = p.status === 'want';
+    const memoShow = placeMemoText(m, p);
+    const kakaoHref = placeKakaoOpenUrl(m, p);
+    const by = [m.author_label ? `✍️ ${shownAuthor(m.author_label)}` : '', m.start_date ? shortDate(m.start_date) : ''].filter(Boolean).join(' · ');
+    return `<div class="d-card d-card-row d-tl-place" role="button" tabindex="0" data-act="place-edit" data-id="${esc(m.id)}" id="tl-place-${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 수정">
+      <div class="d-cover is-empty d-tl-place-ico" aria-hidden="true"><span class="ph">${placeCatIcon(p.cat)}</span></div>
+      <div class="d-card-body">
+        <div class="d-card-top">
+          <div class="d-card-chips"><span class="chip tag d-tl-place-badge">맛집 기록</span></div>
+          <div class="d-card-title">${esc(m.title)}</div>
+        </div>
+        <div class="d-place-badges d-tl-place-badges">
+          ${p.rating ? `<span class="d-place-stars" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : ''}
+          <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
+          ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
+        </div>
+        ${region ? `<div class="d-card-loc">📍 ${esc(region)}</div>` : ''}
+        ${memoShow ? `<div class="d-card-memo">${esc(memoShow)}</div>` : ''}
+        <div class="d-tl-place-foot">
+          ${by ? `<span class="d-tl-place-by">${esc(by)}</span>` : '<span></span>'}
+          <a class="d-place-act kakao d-tl-place-kakao" id="tl-place-kakao-${esc(m.id)}" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
+        </div>
       </div>
     </div>`;
   }
@@ -3407,7 +3469,7 @@
     const all = placeEntries();
     const list = placeFiltered();
     if (list.length) return list.map(placeCardHTML).join('');
-    return `<div class="d-place-empty" id="place-empty"><span class="big">🍽️</span>${all.length ? '조건에 맞는 곳이 없어요' : '아직 기록한 맛집·카페가 없어요'}<div>${all.length ? '필터나 검색어를 바꿔 보세요' : '+ 추가 로 가게를 적어 두면 둘 다 함께 볼 수 있어요'}</div></div>`;
+    return `<div class="d-place-empty" id="place-empty"><span class="big">🍽️</span>${all.length ? '조건에 맞는 곳이 없어요' : '아직 기록한 맛집이 없어요'}<div>${all.length ? '필터나 검색어를 바꿔 보세요' : '+ 추가 로 가게를 적어 두면 둘 다 함께 볼 수 있어요'}</div></div>`;
   }
   function placeModalHTML() {
     const all = placeEntries();
@@ -3416,7 +3478,7 @@
     const q = String(S.placeQuery || '');
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-modal" id="place-modal" role="dialog" aria-modal="true" aria-labelledby="place-modal-title">
       <div class="modal-head d-place-modal-head">
-        <h3 class="modal-title" id="place-modal-title">🍽️ 우리 맛집·카페 수첩 <span class="d-place-count" id="place-count">${all.length}</span></h3>
+        <h3 class="modal-title" id="place-modal-title">🍽️ 맛집 기록 <span class="d-place-count" id="place-count">${all.length}</span></h3>
         <div class="d-place-headbtns">
           <button type="button" class="btn btn-primary btn-sm d-place-addbtn" data-act="place-add" id="place-add-btn">+ 추가</button>
           <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
@@ -3424,7 +3486,7 @@
       </div>
       <div class="modal-body d-place-body">
         <div class="d-search d-place-search">
-          <input id="place-search" type="search" data-input="place-search" placeholder="가게명 · 지역 · 메모 검색" value="${esc(q)}" autocomplete="off" aria-label="맛집 수첩 검색">
+          <input id="place-search" type="search" data-input="place-search" placeholder="가게명 · 지역 · 메모 검색" value="${esc(q)}" autocomplete="off" aria-label="맛집 기록 검색">
           <button type="button" class="d-search-clear" data-act="place-search-clear" id="place-search-clear" aria-label="검색어 지우기"${q.trim() ? '' : ' hidden'}>✕</button>
         </div>
         <div class="d-place-filters">
@@ -3439,13 +3501,12 @@
     const d = S.placeDraft; if (!d) return '';
     const isNew = !d.id;
     const sgs = d.sido && SIDO_SET.has(d.sido) ? sigunguNamesOf(d.sido) : [];
-    const ml = placeMapLinks({ sido: d.sido, sigungu: d.sigungu, title: d.title });
     const catBtns = PLACE_CATS.map(c => `<button type="button" class="d-place-opt${d.cat === c.v ? ' on' : ''}" data-act="place-draft-cat" data-val="${esc(c.v)}" id="place-draft-cat-${esc(c.key)}" aria-pressed="${d.cat === c.v}" ${d.busy ? 'disabled' : ''}>${c.icon} ${esc(c.label)}</button>`).join('');
     const statusBtns = [{ v: 'want', l: '가볼 곳', i: '📌' }, { v: 'visited', l: '다녀옴', i: '✅' }].map(s => `<button type="button" class="d-place-opt${d.status === s.v ? ' on' : ''}" data-act="place-draft-status" data-val="${s.v}" id="place-draft-status-${s.v}" aria-pressed="${d.status === s.v}" ${d.busy ? 'disabled' : ''}>${s.i} ${s.l}</button>`).join('');
     const revBtns = [['yes', '또 갈래요'], ['maybe', '보통'], ['no', '패스']].map(([v, l]) => `<button type="button" class="d-place-opt${d.revisit === v ? ' on' : ''}" data-act="place-draft-revisit" data-val="${v}" id="place-draft-rev-${v}" aria-pressed="${d.revisit === v}" ${d.busy ? 'disabled' : ''}>${l}</button>`).join('');
     const stars = [1, 2, 3, 4, 5].map(n => `<button type="button" class="d-place-star${d.rating >= n ? ' on' : ''}" data-act="place-draft-star" data-val="${n}" id="place-star-${n}" aria-label="별점 ${n}점" aria-pressed="${d.rating >= n}" ${d.busy ? 'disabled' : ''}>${d.rating >= n ? '★' : '☆'}</button>`).join('');
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-edit-modal" id="place-edit-modal" role="dialog" aria-modal="true" aria-labelledby="place-edit-title">
-      <div class="modal-head"><h3 class="modal-title" id="place-edit-title">${isNew ? '🍽️ 맛집·카페 추가' : '🍽️ 맛집·카페 수정'}</h3><button type="button" class="icon-btn" data-act="place-cancel" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
+      <div class="modal-head"><h3 class="modal-title" id="place-edit-title">${isNew ? '🍽️ 맛집 기록 추가' : '🍽️ 맛집 기록 수정'}</h3><button type="button" class="icon-btn" data-act="place-cancel" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
         <div class="d-place-ksearch" id="place-ksearch">
           <div class="d-place-ksearch-head"><label class="d-place-ksearch-lbl" for="place-ksearch-input">🔍 지도에서 가게 검색</label><span class="d-opt">카카오맵</span></div>
@@ -3476,11 +3537,6 @@
         </div>
         <div class="field"><label for="place-url">지도 · 가게 링크 <span class="d-opt">(선택)</span></label>
           <input class="input" id="place-url" data-pd="url" type="text" inputmode="url" maxlength="1500" placeholder="https://naver.me/... · 지도앱 공유 텍스트 붙여넣기 OK" value="${esc(d.url)}" ${d.busy ? 'disabled' : ''} autocomplete="off">
-          <div class="d-place-maplinks${ml.q ? '' : ' off'}" id="place-search-links" data-query="${esc(ml.q)}">
-            <span class="d-place-maplinks-lbl">지도에서 찾기</span>
-            <a class="d-place-act sm naver" id="place-search-naver" href="${esc(ml.naver)}" target="_blank" rel="noopener noreferrer" aria-disabled="${ml.q ? 'false' : 'true'}">네이버지도에서 찾기</a>
-            <a class="d-place-act sm kakao" id="place-search-kakao" href="${esc(ml.kakao)}" target="_blank" rel="noopener noreferrer" aria-disabled="${ml.q ? 'false' : 'true'}">카카오맵에서 찾기</a>
-          </div>
         </div>
         <div class="field"><label for="place-memo">한 줄 평 · 추천 메뉴 <span class="d-opt">(선택)</span></label><input class="input" id="place-memo" data-pd="memo" maxlength="200" placeholder="예: 흑임자 콩국수 추천 · 웨이팅 있음" value="${esc(d.memo)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="modal-foot">
@@ -3491,17 +3547,6 @@
       </div>
     </div></div>`;
   }
-  function refreshPlaceSearchLinkHrefs() { // 입력 중인 가게명·지역으로 '네이버지도에서 찾기 / 카카오맵에서 찾기' href 만 갱신 (재렌더 없이 포커스 유지)
-    const d = S.placeDraft; if (!d) return;
-    const box = $('#place-search-links'); if (!box) return;
-    const ml = placeMapLinks({ sido: d.sido, sigungu: d.sigungu, title: d.title });
-    const na = $('#place-search-naver'), ka = $('#place-search-kakao');
-    if (na) { na.setAttribute('href', ml.naver); na.setAttribute('aria-disabled', ml.q ? 'false' : 'true'); }
-    if (ka) { ka.setAttribute('href', ml.kakao); ka.setAttribute('aria-disabled', ml.q ? 'false' : 'true'); }
-    box.classList.toggle('off', !ml.q);
-    box.setAttribute('data-query', ml.q);
-  }
-
   /* ═══════════════ 🔍 카카오맵 장소 검색 → 가게 정보 자동 입력 (v29) ═══════════════
      · 카카오 Maps SDK(services)는 앱 첫 로딩 때가 아니라 「맛집 추가/수정」 폼을 열 때 1회만 동적 로드한다.
      · 키 미설정·오프라인·도메인 미등록·스크립트 오류가 나도 기존 수동 입력·지도 링크 붙여넣기는 그대로 동작한다. */
@@ -3569,7 +3614,7 @@
     const segs = String((p && p.category_name) || '').split('>').map(s => s.trim()).filter(Boolean);
     return segs.length ? segs[segs.length - 1] : '';
   }
-  function placeCatFromKakao(p) { // 카카오 카테고리 → 우리 수첩 유형(맛집·카페·술집·기타)
+  function placeCatFromKakao(p) { // 카카오 카테고리 → 맛집 기록 유형(맛집·카페·술집·기타)
     const code = String((p && p.category_group_code) || '');
     const segs = String((p && p.category_name) || '').split('>').map(s => s.trim()).filter(Boolean);
     const has = kws => kws.some(kw => segs.some(sg => sg === kw || sg.includes(kw)));
@@ -3717,7 +3762,7 @@
     return { lat, lng };
   }
   function placeKdetailMapFallbackHTML(msg) {
-    return `<div class="d-kdetail-map-fb"><span aria-hidden="true">🗺️</span><b>${esc(msg)}</b><small>아래 주소·지도 링크로 확인해 주세요</small></div>`;
+    return `<div class="d-kdetail-map-fb"><span aria-hidden="true">🗺️</span><b>${esc(msg)}</b><small>아래 주소로 확인해 주세요</small></div>`;
   }
   function renderPlacePreviewModal(p, idx) { // 🗺️ 카카오 검색 결과 상세 미리보기 모달 HTML
     if (!p) return '';
@@ -3731,7 +3776,6 @@
     const reg = placeKakaoRegion(p);
     const regText = [reg.sido, reg.sigungu].filter(Boolean).join(' ');
     const placeUrl = placeSafeUrl(p.place_url);
-    const naverUrl = `https://map.naver.com/p/search/${encodeURIComponent(name)}`;
     const addrRows =
       (road ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">도로명</span><span class="d-kdetail-val" id="place-kdetail-road">${esc(road)}</span></div>` : '') +
       ((jibun && jibun !== road) ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">${road ? '지번' : '주소'}</span><span class="d-kdetail-val" id="place-kdetail-jibun">${esc(jibun)}</span></div>` : '');
@@ -3755,10 +3799,9 @@
         </div>
         <div class="d-kdetail-acts">
           <button type="button" class="btn btn-primary d-kdetail-select" data-act="place-kselect" data-idx="${Number(idx) || 0}" id="place-kdetail-select">이 가게로 선택</button>
-          <div class="d-kdetail-links">
-            ${placeUrl ? `<a class="d-kdetail-link kakao" id="place-kdetail-kakaomap" href="${esc(placeUrl)}" target="_blank" rel="noopener noreferrer">카카오맵 크게 보기 ↗</a>` : ''}
-            <a class="d-kdetail-link naver" id="place-kdetail-naver" href="${esc(naverUrl)}" target="_blank" rel="noopener noreferrer">네이버지도 검색 ↗</a>
-          </div>
+          ${placeUrl ? `<div class="d-kdetail-links">
+            <a class="d-kdetail-link kakao" id="place-kdetail-kakaomap" href="${esc(placeUrl)}" target="_blank" rel="noopener noreferrer">카카오맵 크게 보기 ↗</a>
+          </div>` : ''}
         </div>
       </div>
     </div></div>`;
@@ -3887,7 +3930,7 @@
       };
       if (d.id) payload.id = d.id;
       const r = await saveDateMemory(payload);
-      if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '맛집 수첩에 저장하지 못했어요');
+      if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '맛집 기록에 저장하지 못했어요');
       d.busy = false;
       S.placeDraft = null;
       S.modal = { type: 'place' };
@@ -3895,7 +3938,7 @@
       await loadData();
       const y = window.scrollY;
       render(); window.scrollTo(0, y);
-      toast(wasEdit ? '맛집 수첩을 수정했어요' : '맛집 수첩에 추가했어요');
+      toast(wasEdit ? '맛집 기록을 수정했어요' : '맛집 기록에 추가했어요');
     } catch (e) {
       if (e instanceof AuthError) { authLost(); return; }
       d.busy = false;
@@ -3907,7 +3950,7 @@
   async function deletePlace(id) {
     if (!id || placeBusy) return;
     const m = S.data.places.find(x => x.id === id);
-    if (!confirm(`‘${(m && m.title) || '가게'}’을(를) 맛집 수첩에서 삭제할까요?`)) return;
+    if (!confirm(`‘${(m && m.title) || '가게'}’을(를) 맛집 기록에서 삭제할까요?`)) return;
     placeBusy = true;
     try {
       const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
@@ -3917,28 +3960,12 @@
       await loadData();
       const y = window.scrollY;
       render(); window.scrollTo(0, y);
-      toast('맛집 수첩에서 삭제했어요');
+      toast('맛집 기록에서 삭제했어요');
     } catch (e) {
       if (e instanceof AuthError) { placeBusy = false; authLost(); return; }
       toast(e && e.message ? e.message : '삭제하지 못했어요', true);
     } finally { placeBusy = false; }
   }
-  function placeToMap(id) {
-    const m = S.data.places.find(x => x.id === id);
-    if (!m || !m.sido || !SIDO_SET.has(m.sido)) { toast('지역이 지정된 가게만 지도에서 볼 수 있어요', true); return; }
-    S.placeDraft = null;
-    S.modal = null;
-    S.memView = 'map';
-    S.mapSido = m.sido; S.mapSidoPrev = m.sido; S.mapStep = 2;
-    S.mapSigungu = (m.sigungu && sigunguNamesOf(m.sido).includes(m.sigungu)) ? m.sigungu : null;
-    S.mapFocusMem = null;
-    histLastKey = '';
-    pushHist('map2');
-    render();
-    scrollToMap();
-    setTimeout(() => { const el = $('#map-step-2'); if (el) scrollElTop(el, 10); }, 30);
-  }
-
   function memCommentsHTML(m, cmts) {
     const me = currentAuthor();
     const thisYear = todayKST().slice(0, 4);
@@ -5310,7 +5337,7 @@
       case 'check-toggle': await toggleCheckItem(el.dataset.id); break;
       case 'check-delete': await deleteCheckItem(el.dataset.id); break;
       case 'check-clear-done': await clearDoneChecks(); break;
-      /* ── 🍽️ 우리 맛집·카페 수첩 ── */
+      /* ── 🍽️ 맛집 기록 ── */
       case 'place-open': { openPlaceModal(); break; }
       case 'place-add': openPlaceEdit(null); break;
       case 'place-edit': openPlaceEdit(el.dataset.id); break;
@@ -5366,7 +5393,6 @@
         const inp = $('#place-search'); if (inp) { try { inp.focus(); } catch (e) { } }
         break;
       }
-      case 'place-to-map': placeToMap(el.dataset.id); break;
       case 'photo-exif-repick': {
         // 새 기록 모달의 「📂 원본 파일로 다시 고르기」 — 같은 accept 없는 원본 파일 input 을 연다
         const inp = $('#mem-photo-exif-input');
@@ -5758,7 +5784,6 @@
         if (!S.placeDraft) return;
         const v = el.value || '';
         S.placeDraft.sigungu = (v && S.placeDraft.sido && sigunguNamesOf(S.placeDraft.sido).includes(v)) ? v : '';
-        refreshPlaceSearchLinkHrefs();
       }
     } catch (e) { handleErr(e); }
   });
@@ -5771,7 +5796,7 @@
         const pdKey = pdEl.dataset.pd;
         let pv = pdEl.value;
         if (pdKey === 'url' && pv) {
-          // 🗺️ 지도앱 공유 텍스트('[네이버 지도]\n금문도\nhttps://naver.me/...')를 붙여넣으면 https?:// URL만 깔끔하게 추출
+          // 🗺️ 지도앱 공유 텍스트('[지도]\n금문도\nhttps://naver.me/...')를 붙여넣으면 https?:// URL만 깔끔하게 추출
           const ex = placeExtractUrl(pv);
           if (ex && pv !== ex) {
             const trimmed = pv.trim();
@@ -5783,7 +5808,6 @@
           }
         }
         S.placeDraft[pdKey] = pv;
-        if (pdKey === 'title') refreshPlaceSearchLinkHrefs();
       }
       return;
     }
@@ -5817,7 +5841,7 @@
     }
     if (k === 'mem-search') {
       S.memQuery = el.value;
-      const list = filteredMemories();
+      const list = timelineItems();
       const box = $('#mem-timeline');
       if (box) { box.innerHTML = timelineHTML(list); hydratePhotos(box); }
       const st = $('#mem-filter-status-wrap');

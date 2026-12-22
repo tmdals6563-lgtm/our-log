@@ -1001,9 +1001,9 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-wish-empty b{font-weight:800}
 
 /* ═══════════════════════════════════════════
-   v27 — 📝 같이 쓰는 체크리스트 · 🍽️ 우리 맛집·카페 수첩
+   v27 — 📝 같이 쓰는 체크리스트 · 🍽️ 맛집 기록
    ═══════════════════════════════════════════ */
-/* 타임라인·지도 도구 줄: 📝 체크 · 🍽️ 맛집 (📊 통계 버튼과 같은 결) */
+/* 타임라인·지도 도구 줄: 📝 체크 · 🍽️ 맛집 기록 (📊 통계 버튼과 같은 결) */
 .d-head-actions .d-check-btn,.d-head-actions .d-place-btn{height:34px;padding:0 11px;font-size:12.5px;border-radius:11px;border:1.5px solid #ffc9d4;background:var(--rose-bg);color:var(--rose-d);font-weight:800}
 .d-head-actions .d-check-btn:hover,.d-head-actions .d-place-btn:hover{background:var(--rose-weak)}
 .d-head-actions .d-check-btn:active,.d-head-actions .d-place-btn:active{transform:scale(.98)}
@@ -1063,7 +1063,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-check-clear{flex:none;height:34px;padding:0 11px;font-size:12px;border-radius:11px;border:1.5px solid #f7c6cb;background:#fff8f8;color:var(--red);font-weight:800;font-family:inherit}
 .d-check-clear:disabled{opacity:.45}
 
-/* ── 🍽️ 맛집·카페 수첩 모달 ── */
+/* ── 🍽️ 맛집 기록 모달 ── */
 .d-place-modal{max-width:560px}
 .d-place-modal-head{align-items:center;gap:8px}
 .d-place-headbtns{display:flex;align-items:center;gap:4px;flex:none}
@@ -1095,20 +1095,20 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-place-acts{display:flex;gap:5px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
 .d-place-act{height:32px;border:1px solid var(--gray2);background:#fff;border-radius:10px;padding:0 10px;font-family:inherit;font-size:11.5px;font-weight:800;color:var(--sub);white-space:nowrap;line-height:1.2;cursor:pointer}
 .d-place-act:hover{background:var(--gray)}
-.d-place-act.map{border-color:#ffc9d4;background:var(--rose-bg);color:var(--rose-d)}
 .d-place-act.danger{color:var(--red);border-color:#f7c6cb;background:#fff8f8}
 .d-place-act{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box}
-.d-place-act.link{border-color:#cfe0ff;background:#f1f6ff;color:#1b5fbf}
-.d-place-act.naver{border-color:#bfe6cf;background:#f1fbf5;color:#0b7a3e}
 .d-place-act.kakao{border-color:#f0dd86;background:#fffbe6;color:#6b5200}
-.d-place-act.link:hover,.d-place-act.naver:hover,.d-place-act.kakao:hover{filter:brightness(.97)}
-.d-place-act.sm{height:30px;padding:0 9px;font-size:11px;border-radius:9px}
-.d-place-maplinks{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:6px}
-.d-place-maplinks-lbl{font-size:11px;font-weight:700;color:var(--muted);margin-right:1px}
-.d-place-maplinks.off .d-place-act{opacity:.55}
+.d-place-act.kakao:hover{filter:brightness(.97)}
 .d-place-empty{display:flex;flex-direction:column;align-items:center;gap:3px;padding:26px 10px 22px;border-radius:14px;background:var(--gray);color:var(--sub);font-size:13px;font-weight:700;text-align:center;line-height:1.5}
 .d-place-empty .big{font-size:28px}
 .d-place-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
+
+/* 🕒 타임라인 통합 맛집 기록 카드 (v32) — 컴팩트 가로형 */
+.d-tl-place .d-cover.d-tl-place-ico{background:linear-gradient(135deg,#fff0d8,#ffe3e8)}
+.d-tl-place-badges{margin-top:4px}
+.d-tl-place-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;min-width:0}
+.d-tl-place-by{font-size:10.5px;color:var(--muted);font-weight:600;line-height:1.4;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-tl-place-kakao{flex:none;height:30px;padding:0 10px;font-size:11.5px;border-radius:9px;margin-left:auto}
 
 /* 맛집 추가/수정 폼 */
 .d-place-edit-modal{max-width:480px}
@@ -1174,7 +1174,6 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-kdetail-links{display:flex;gap:6px;flex-wrap:wrap}
 .d-kdetail-link{flex:1 1 120px;display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 10px;border:1px solid var(--gray2);border-radius:11px;background:#fff;font-size:12px;font-weight:800;text-decoration:none;white-space:nowrap;box-sizing:border-box}
 .d-kdetail-link.kakao{border-color:#f0dd86;background:#fffbe6;color:#6b5200}
-.d-kdetail-link.naver{border-color:#bfe6cf;background:#f1fbf5;color:#0b7a3e}
 .d-kdetail-link:hover{filter:brightness(.97)}
 
 /* 🔔 알림함 아이콘 색 */
@@ -1190,7 +1189,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   .d-check-list{max-height:44vh}
 }
 
-/* 도구 줄 2그룹: [📊 통계 · 📝 체크 · 🍽️ 맛집] / [📸 · 📷 · + 기록 추가] — 모바일에서 두 줄로 깔끔히 */
+/* 도구 줄 2그룹: [📊 통계 · 📝 체크 · 🍽️ 맛집 기록] / [📸 · 📷 · + 기록 추가] — 모바일에서 두 줄로 깔끔히 */
 .d-head-tools,.d-head-main{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 @media (max-width:760px){
   .d-head-tools,.d-head-main{gap:6px}
