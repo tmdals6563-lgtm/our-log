@@ -391,3 +391,6 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   .d-set-head h3{font-size:15px}
   .d-set-card .input{height:46px;border-radius:13px}
 }
+
+/* ── 뒤로가기 종료 확인 팝업 ── */
+.d-exit-msg{font-size:14px;color:var(--sub);line-height:1.65;margin:2px 0 16px;word-break:keep-all}

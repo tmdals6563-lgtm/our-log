@@ -214,6 +214,69 @@
     modal: null, draft: null, ddayDraft: null,
   };
 
+  let histLastKey = '';          // 마지막으로 pushState 한 상태 키 (중복 push 방지)
+  let allowExit = false;         // '종료' 확인 후 실제 history.back() 허용
+  let exitConfirmOpen = false;   // '앱을 종료할까요?' 확인 팝업 열림 여부
+
+  function pushHist(key) {
+    if (allowExit || !S.token) return;
+    const k = key || 'step';
+    if (k === histLastKey) return;
+    try { history.pushState({ ourlog: k }, ''); } catch (e) { }
+    histLastKey = k;
+  }
+  function ensureHomeGuard() {
+    if (allowExit || !S.token) return;
+    histLastKey = '';
+    pushHist('home');
+  }
+  function stayAndRestoreGuard() {
+    exitConfirmOpen = false;
+    renderModal();
+    ensureHomeGuard();
+  }
+  function exitApp() {
+    exitConfirmOpen = false;
+    renderModal();
+    allowExit = true;
+    try { history.back(); } catch (e) { }
+    try { window.close(); } catch (e) { }
+  }
+
+  /* 브라우저/안드로이드 뒤로가기(popstate) — 우선순위대로 한 단계씩 되돌린다 */
+  function onPopState() {
+    if (allowExit || !S.token) return;
+    histLastKey = '';
+    // ① 종료 확인 팝업이 열려 있으면 닫고 가드 복구(계속 보기)
+    if (exitConfirmOpen) { stayAndRestoreGuard(); return; }
+    // ② 사진 라이트박스
+    if (S.modal && S.modal.type === 'mem-view' && S.modal.zoom) {
+      S.modal.zoom = false; renderModal(); return;
+    }
+    // ③ 일반 모달(상세·작성/수정·기념일 등)
+    if (S.modal) {
+      if (S.draft && S.draft.busy) return;
+      if (S.ddayDraft && S.ddayDraft.busy) return;
+      closeModal();
+      return;
+    }
+    // ④ 지도 2단계 → 1단계(전국 시·도 지도)
+    if (S.memView === 'map' && S.mapStep === 2 && S.mapSido && S.mapSido !== OVERSEAS) {
+      S.mapStep = 1; S.mapSigungu = null; S.mapFocusMem = null;
+      render(); scrollElTop($('#map-step-1'), 10);
+      return;
+    }
+    // ⑤ map·dday·settings 탭 → 전국 타임라인 첫 화면
+    if (S.memView !== 'timeline') {
+      S.memView = 'timeline'; S.mapFocusMem = null;
+      render(); window.scrollTo(0, 0);
+      return;
+    }
+    // ⑥ 첫 화면(timeline, 모달 없음)에서 뒤로가기 → 앱 종료 확인 팝업
+    exitConfirmOpen = true;
+    renderModal();
+  }
+
   function memoryDate(m) { return m.start_date || (m.created_at ? dateKey(m.created_at) : ''); }
   function memoryMonths() { return [...new Set(S.data.memories.map(m => (memoryDate(m) || '').slice(0, 7)).filter(Boolean))].sort().reverse(); }
   function memoryTags() { return [...new Set(S.data.memories.map(m => m.tag).filter(Boolean))]; }
@@ -242,7 +305,7 @@
       try {
         S.token = saved;
         await loadData();
-        S.ready = true; render(); return;
+        S.ready = true; render(); ensureHomeGuard(); return;
       } catch (e) { /* 인증 만료 → 로그인 화면 */ }
       S.token = null; localStorage.removeItem(DATE_TOKEN_KEY);
     }
@@ -273,6 +336,7 @@
   function authLost() {
     localStorage.removeItem(DATE_TOKEN_KEY);
     S.token = null; S.modal = null; S.ddayDraft = null; closeDraftCleanup();
+    exitConfirmOpen = false; allowExit = false; histLastKey = '';
     clearPhotoCache();
     render();
     toast('다시 로그인해 주세요', true);
@@ -971,13 +1035,29 @@
     closeDraftCleanup();
     S.ddayDraft = null;
     S.modal = null;
+    histLastKey = '';
     renderModal();
+  }
+
+  function exitConfirmModalHTML() {
+    return `<div class="modal-backdrop" data-act="exit-stay" id="exit-confirm-backdrop"><div class="modal" id="exit-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="exit-confirm-title" style="max-width:360px" data-act="noop">
+      <div class="modal-head"><h3 class="modal-title" id="exit-confirm-title">앱을 종료할까요?</h3><button type="button" class="icon-btn" data-act="exit-stay" aria-label="닫기">✕</button></div>
+      <div class="modal-body">
+        <p class="d-exit-msg">우리, 기록을 닫고 나갈까요?<br>남긴 기록은 그대로 안전하게 보관돼요.</p>
+        <div class="modal-foot">
+          <button type="button" class="btn" data-act="exit-stay" id="exit-stay-btn">계속 보기</button>
+          <button type="button" class="btn btn-primary" data-act="exit-go" id="exit-go-btn">종료</button>
+        </div>
+      </div>
+    </div></div>`;
   }
 
   function renderModal() {
     const root = $('#modal-root'); if (!root) return;
     let html = '';
-    if (S.modal) {
+    if (exitConfirmOpen) {
+      html = exitConfirmModalHTML();
+    } else if (S.modal) {
       if (S.modal.type === 'mem-view') {
         const m = S.data.memories.find(x => x.id === S.modal.id);
         if (m) html = memViewModalHTML(m);
@@ -989,7 +1069,7 @@
     }
     root.innerHTML = html;
     document.body.style.overflow = html ? 'hidden' : '';
-    if (html) hydratePhotos(root);
+    if (html && !exitConfirmOpen) hydratePhotos(root);
   }
 
   function memViewModalHTML(m) {
@@ -1153,6 +1233,7 @@
   function openDdayDraft(d) {
     S.ddayDraft = d;
     S.modal = { type: 'dday-edit' };
+    pushHist('modal:dday');
     renderModal();
     setTimeout(() => {
       const el = $('#dd-title'); if (!el || el.disabled) return;
@@ -1219,7 +1300,7 @@
       if (!r || !r.ok) throw new Error(r && r.error === 'title' ? '제목을 확인해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '기념일을 저장하지 못했어요');
       if (removeId) await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: removeId });
       d.busy = false;
-      S.modal = null; S.ddayDraft = null;
+      S.modal = null; S.ddayDraft = null; histLastKey = '';
       await loadData();
       keepScrollRender();
       toast(d.repeat === DD_MAIN ? '대표 디데이를 저장했어요' : wasNew ? '기념일을 추가했어요' : '기념일을 수정했어요');
@@ -1240,7 +1321,7 @@
     if (!confirm(msg)) return;
     const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
     if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('기념일을 삭제하지 못했어요');
-    S.modal = null; S.ddayDraft = null;
+    S.modal = null; S.ddayDraft = null; histLastKey = '';
     await loadData();
     keepScrollRender();
     toast(isMain ? '대표 디데이를 삭제했어요' : '기념일을 삭제했어요');
@@ -1269,6 +1350,7 @@
     };
     S.draft = d;
     S.modal = { type: 'mem-edit' };
+    pushHist('modal:edit');
     renderModal();
     // 모달이 열린 직후 제목으로 포커스 — 이미 다른 입력란을 누르고 입력 중이면 포커스를 빼앗지 않는다
     setTimeout(() => {
@@ -1425,6 +1507,7 @@
     if (mem) dropPhotoCache((mem.photos || []).map(p => p.id));
     closeDraftCleanup();
     S.modal = null; S.draft = null;
+    histLastKey = '';
     if (S.mapFocusMem === id) S.mapFocusMem = null;
     await loadData();
     keepScrollRender();
@@ -1457,6 +1540,7 @@
         S.token = null; S.modal = null; S.ddayDraft = null; S.memQuery = ''; S.memMonth = 'all'; S.memTag = 'all';
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
         S.data = { memories: [], ddays: [] };
+        exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
         break;
       }
@@ -1471,6 +1555,7 @@
         if (S.memView === v) break;
         S.memView = v;
         if (v === 'map') ensureMapSelection();
+        pushHist('view:' + v);
         render();
         if (v === 'map') scrollToMap(); else window.scrollTo(0, 0);
         break;
@@ -1517,6 +1602,7 @@
         S.mapSidoPrev = sido;
         S.mapStep = 2;
         S.mapFocusMem = null;
+        pushHist('map2');
         render();
         scrollElTop($('#map-step-2'), 10);
         break;
@@ -1525,6 +1611,7 @@
         const sido = S.mapSido;
         if (!sido || sido === OVERSEAS || !SIDO_SET.has(sido)) break;
         S.mapStep = 2; S.mapSigungu = null; S.mapFocusMem = null; S.mapSidoPrev = sido;
+        pushHist('map2');
         render(); scrollElTop($('#map-step-2'), 10);
         break;
       }
@@ -1575,6 +1662,7 @@
           S.mapSigungu = (m.sigungu && sigunguNamesOf(m.sido).includes(m.sigungu)) ? m.sigungu : null;
         }
         S.mapFocusMem = id;
+        pushHist(m.sido === OVERSEAS ? 'mapov' : 'map2');
         render(); scrollToMap();
         break;
       }
@@ -1582,6 +1670,7 @@
         const id = el.dataset.id;
         closeDraftCleanup();
         S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false };
+        pushHist('modal:view');
         renderModal();
         break;
       }
@@ -1594,8 +1683,10 @@
       case 'photo-prev': stepPhoto(-1); break;
       case 'photo-next': stepPhoto(1); break;
       case 'photo-pick': S.modal.photoIdx = Number(el.dataset.idx) || 0; renderModal(); break;
-      case 'photo-zoom': if (S.modal && S.modal.type === 'mem-view') { S.modal.zoom = true; renderModal(); } break;
-      case 'photo-zoom-close': if (S.modal && S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; renderModal(); } break;
+      case 'photo-zoom': if (S.modal && S.modal.type === 'mem-view' && !S.modal.zoom) { S.modal.zoom = true; pushHist('zoom'); renderModal(); } break;
+      case 'photo-zoom-close': if (S.modal && S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); } break;
+      case 'exit-stay': stayAndRestoreGuard(); break;
+      case 'exit-go': exitApp(); break;
       case 'noop': break;
       case 'pick-author': {
         if (!S.draft) break;
@@ -1650,7 +1741,7 @@
         S.token = r.token;
         await loadData();
         S.loginBusy = false;
-        render(); return;
+        render(); ensureHomeGuard(); return;
       }
       S.loginErr = (r && r.error === 'locked') ? lockedMsg(r.locked_until)
         : (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? 'PIN이 맞지 않아요'
@@ -1673,6 +1764,7 @@
         if (v) {
           S.mapSidoPrev = v;
           S.mapStep = 2;
+          pushHist('map2');
           render();
           scrollElTop($('#map-step-2'), 10);
         } else {
@@ -1721,6 +1813,7 @@
   });
 
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
@@ -1734,6 +1827,7 @@
     }
   });
 
+  window.addEventListener('popstate', onPopState);
   window.addEventListener('pagehide', () => { /* Blob URL 은 페이지 종료 시 브라우저가 정리 */ });
 
   /* ═══════════════ start ═══════════════ */
