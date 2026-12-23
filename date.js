@@ -4266,7 +4266,7 @@
       </div>
     </div>`;
   }
-  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41) — 일반 기록 카드와 같은 5줄 리듬(배지→제목→날짜→위치→액션)으로 통일
+  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42) — 일반 기록 카드와 같은 5줄 리듬(배지→제목→날짜→위치→액션) · 작성자 배지는 1줄 배지 줄로 통일
     const p = placeParse(m);
     const region = placeRegionText(m);
     const locText = p.address || region; // 상세주소가 있으면 빨간 핀 자리에 주소, 없을 때만 시·도/시·군·구
@@ -4275,7 +4275,7 @@
     const kakaoHref = placeKakaoOpenUrl(m, p);
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
     const authorTxt = m.author_label ? shownAuthor(m.author_label) : '';
-    const metaTxt = [dateTxt, authorTxt ? `✍️ ${authorTxt}` : ''].filter(Boolean).join(' · ');
+    const metaTxt = dateTxt; // v42: 작성자(✍️)는 1줄 배지 줄로 옮겨 날짜 줄은 날짜만 표시
     const sum = placeRateSummary(m.id);
     const avg = placeRateAvgLabel(sum, true);
     const yesN = sum.list.filter(x => x.revisit === 'yes').length;
@@ -4292,7 +4292,7 @@
       <div class="d-cover is-empty d-tl-place-ico" aria-hidden="true"><span class="ph">${placeCatIcon(p.cat)}</span></div>
       <div class="d-card-body">
         <div class="d-card-top">
-          <div class="d-card-chips d-tl-place-chips"><span class="chip tag d-tl-place-badge">맛집 기록</span><span class="d-place-badge ${want ? 'want' : 'visited'} d-tl-place-status">${want ? '가볼 곳' : '다녀옴'}</span>${revHtml}</div>
+          <div class="d-card-chips d-tl-place-chips"><span class="chip tag d-tl-place-badge">맛집 기록</span><span class="d-place-badge ${want ? 'want' : 'visited'} d-tl-place-status">${want ? '가볼 곳' : '다녀옴'}</span>${authorTxt ? `<span class="chip author d-tl-place-author">✍️ ${esc(authorTxt)}</span>` : ''}${revHtml}</div>
           <div class="d-card-title">${esc(m.title)}</div>
         </div>
         ${metaTxt ? `<div class="d-card-meta d-tl-place-meta">${esc(metaTxt)}</div>` : ''}
@@ -5094,7 +5094,7 @@
         ${(p.address || placeRecordCoords(m)) ? `<div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>` : ''}
         <div class="d-pv-actions">
           ${want
-            ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✅ 다녀옴으로 표시</button>`
+            ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✓ 다녀옴으로 표시</button>`
             : `<button type="button" class="d-pv-status-toggle" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="가볼 곳으로 되돌리기">가볼 곳으로 되돌리기</button>`}
           <a class="d-place-act kakao d-pv-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>
         </div>
