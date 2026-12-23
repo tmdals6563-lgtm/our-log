@@ -4654,16 +4654,12 @@
     try {
       clearPlaceKdetailMap();
       const pos = new km.LatLng(co.lat, co.lng);
-      // v41 — 검색 상세 미니 지도도 드래그·휠·더블클릭/핀치 줌 + 우측 +/- 버튼 허용
+      // v41 — 검색 상세 미니 지도도 드래그·휠·더블클릭/핀치 줌 허용 (우측 상단 닫기 버튼과 겹치지 않게 ZoomControl 은 두지 않는다)
       const map = new km.Map(el, { center: pos, level: 3, draggable: true, scrollwheel: true, disableDoubleClickZoom: false, keyboardShortcuts: true });
       const marker = new km.Marker({ position: pos, map });
       try {
         if (typeof map.setDraggable === 'function') map.setDraggable(true);
         if (typeof map.setZoomable === 'function') map.setZoomable(true);
-        if (typeof km.ZoomControl === 'function' && km.ControlPosition) {
-          map.addControl(new km.ZoomControl(), km.ControlPosition.RIGHT);
-          el.setAttribute('data-zoom-control', '1');
-        }
         if (km.event && typeof km.event.addListener === 'function') {
           km.event.addListener(map, 'zoom_changed', () => { try { el.setAttribute('data-level', String(map.getLevel())); } catch (e) { } });
         }
@@ -4681,7 +4677,7 @@
       el.innerHTML = placeKdetailMapFallbackHTML('지도를 표시하지 못했어요');
     }
   }
-  /* v40 — 🍽️ 맛집 상세(place-view) 모달의 실시간 카카오 미니 지도 + 핀 마커 (높이 168px · v41 에서 드래그/휠/더블클릭·핀치 줌 + 우측 +/- 버튼 허용)
+  /* v40 — 🍽️ 맛집 상세(place-view) 모달의 실시간 카카오 미니 지도 + 핀 마커 (v41: 높이 200px · 드래그/휠/더블클릭·핀치 줌 + 우측 +/- 버튼 허용)
      · 저장된 좌표(m.lat·m.lng)가 있으면 그대로 사용, 없으면 주소를 kakao.maps.services.Geocoder 로 지오코딩
      · 지오코딩 실패 시 Places.keywordSearch 폴백 · 그래도 실패하면 깨진 박스 없이 지도 박스만 조용히 제거 */
   function mountPlaceDetailMap() {

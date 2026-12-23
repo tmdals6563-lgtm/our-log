@@ -1458,7 +1458,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-pv-status-toggle:not(.primary){height:32px;padding:0 10px;font-size:11.5px;border-color:var(--gray2);background:#fff;color:var(--sub)}
 .d-pv-status-toggle:active{transform:scale(.97)}
 .d-pv-status-toggle:disabled{opacity:.55;cursor:default}
-.d-pv-map{position:relative;width:100%;height:168px;margin-top:10px;border-radius:13px;overflow:hidden;border:1px solid var(--line);background:#eef1f5}
+.d-pv-map{position:relative;width:100%;height:200px;margin-top:10px;border-radius:13px;overflow:hidden;border:1px solid var(--line);background:#eef1f5}
 .d-pv-map.loading{display:flex;align-items:center;justify-content:center}
 .d-pv-map.ready{display:block}
 .d-pv-map-load{font-size:12px;font-weight:700;color:var(--muted)}
