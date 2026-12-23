@@ -2294,6 +2294,15 @@
     yeon: { bg: '#fef3c7', fg: '#92400e', bd: '#fcd34d' }, // 연차 : 노랑
     etc: { bg: '#fce7f3', fg: '#9d174d', bd: '#f9a8d4' },
   };
+  /* v48 — 다크 모드용 근무 코드 색(어두운 배경 위에서도 읽히는 채도) */
+  const SHIFT_COLORS_DARK = {
+    ju: { bg: '#17253f', fg: '#9dc0ff', bd: '#2c4a7a' },
+    ya: { bg: '#231f4a', fg: '#b6b4ff', bd: '#484391' },
+    bi: { bg: '#232b36', fg: '#b6c2d1', bd: '#3c4a5c' },
+    hyu: { bg: '#12302a', fg: '#5fe0b4', bd: '#1f5a4b' },
+    yeon: { bg: '#33290f', fg: '#f0c36a', bd: '#594a1e' },
+    etc: { bg: '#3b2030', fg: '#ff9ec2', bd: '#6b3452' },
+  };
   const SHIFT_PRESETS = ['주', '야', '비번', '휴무', '연차'];
   const SHIFT_PATTERN_PRESETS = [
     { label: '2교대 6일 (주주야야비휴)', val: '주,주,야,야,비,휴' },
@@ -2303,12 +2312,13 @@
 
   function shiftColor(title) {
     const t = String(title || '').trim();
-    if (/^주/.test(t) || t === '데이' || t === 'D') return SHIFT_COLORS.ju;
-    if (/^야/.test(t) || t === '나이트' || t === 'N') return SHIFT_COLORS.ya;
-    if (/^비/.test(t) || /^오프/.test(t) || /^OFF$/i.test(t)) return SHIFT_COLORS.bi;
-    if (/^휴/.test(t)) return SHIFT_COLORS.hyu;
-    if (/^연/.test(t)) return SHIFT_COLORS.yeon;
-    return SHIFT_COLORS.etc;
+    const C = themeResolved() === 'dark' ? SHIFT_COLORS_DARK : SHIFT_COLORS;
+    if (/^주/.test(t) || t === '데이' || t === 'D') return C.ju;
+    if (/^야/.test(t) || t === '나이트' || t === 'N') return C.ya;
+    if (/^비/.test(t) || /^오프/.test(t) || /^OFF$/i.test(t)) return C.bi;
+    if (/^휴/.test(t)) return C.hyu;
+    if (/^연/.test(t)) return C.yeon;
+    return C.etc;
   }
   function schedParse(m) {
     const loc = String((m && m.location) || '');
