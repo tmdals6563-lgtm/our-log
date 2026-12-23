@@ -1988,3 +1988,61 @@ html[data-theme="dark"] .d-place-badge.revisit{background:var(--gray);color:var(
 html[data-theme="dark"] .d-wish-btn{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
 html[data-theme="dark"] .d-wish-btn.on{background:var(--rose-bg);border-color:var(--rose);color:var(--rose-d)}
 html[data-theme="dark"] .d-dday-setup-btn{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+
+/* ═══════════════════════════════════════════
+   v49 — 🧭 트리플 스타일: DAY 빠른 이동 칩 · 구간 거리·이동시간 · ↑↓ 순서 · 길찾기
+   ═══════════════════════════════════════════ */
+/* ── DAY 빠른 이동 칩 (세부 기록 타임라인 상단 sticky · 동선 지도 알약과 같은 모양) ── */
+.d-sub-days{position:sticky;top:0;z-index:6;display:flex;gap:5px;flex-wrap:wrap;padding:5px 0 6px;margin:-5px 0 5px;background:var(--surface);border-bottom:1px solid var(--line)}
+.d-sub-daypill{height:30px;padding:0 12px;border-radius:999px;border:1.5px solid var(--gray2);background:var(--surface);color:var(--sub);font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-daypill:hover{background:var(--gray);color:var(--text)}
+.d-sub-daypill.on{border-color:var(--rose);background:var(--rose);color:#fff}
+.d-sub-daypill.on:hover{background:var(--rose);color:#fff}
+/* ── 세부 기록 카드(메인 버튼 + 오른쪽 ↑↓·길찾기 열) ── */
+.d-sub-main{flex:1;min-width:0;display:flex;align-items:stretch;gap:8px;border:0;background:transparent;padding:0;font-family:inherit;text-align:left;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-ops{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:50px}
+.d-sub-order{display:flex;gap:2px}
+.d-sub-move{width:25px;height:25px;padding:0;border:1px solid var(--gray2);border-radius:8px;background:var(--surface-2);color:var(--sub);font-family:inherit;font-size:12.5px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-move:hover:not(:disabled){background:var(--rose-weak);border-color:var(--rose);color:var(--rose-d)}
+.d-sub-move:active:not(:disabled){transform:scale(.94)}
+.d-sub-move:disabled{opacity:.3;cursor:default}
+.d-sub-nav{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 6px;border-radius:8px;border:1px solid #f0c777;background:#fff7e0;color:#7a4f00;font-size:10.5px;font-weight:800;white-space:nowrap;text-decoration:none;line-height:1.1}
+.d-sub-nav:hover{background:var(--rose-weak)}
+/* ── 구간 배지 (점선 연결 + 🚗 약 12분 · 5.4km) ── */
+.d-sub-seg,.d-route-seg{display:flex;align-items:center;min-height:26px;margin:-3px 0;padding-left:12px}
+.d-route-seg{min-height:24px;margin:-2px 0;padding-left:12px}
+.d-sub-segline{flex:none;width:0;height:20px;border-left:2px dotted var(--rose);opacity:.55;margin:0 10px 0 12px}
+.d-route-seg .d-sub-segline{height:16px;margin:0 10px 0 11px}
+.d-seg-badge{display:inline-flex;align-items:center;gap:4px;min-height:24px;margin:2px 0;padding:0 9px;border-radius:999px;border:1px solid var(--gray2);background:var(--surface-2);color:var(--sub);font-size:11px;font-weight:800;line-height:1.2;white-space:nowrap;text-decoration:none;font-variant-numeric:tabular-nums}
+.d-seg-badge:hover{border-color:var(--rose);color:var(--rose-d);background:var(--rose-bg)}
+.d-seg-badge.walk{border-color:#a9d8b6;background:#f0faf3;color:#1f7a4d}
+.d-seg-badge.car{border-color:#ffc9d4;background:#fff6f8;color:#c2375a}
+.d-seg-badge.walk:hover,.d-seg-badge.car:hover{border-color:var(--rose);background:var(--rose-weak);color:var(--rose-d)}
+.d-seg-go{font-size:10px;font-weight:800;opacity:.8}
+.d-trip-note{font-size:10.5px;color:var(--muted);font-weight:600;line-height:1.5;margin-top:8px}
+/* ── 동선 지도 목록의 길찾기 ↗ ── */
+.d-route-nav{flex:none;display:inline-flex;align-items:center;height:28px;padding:0 7px;border-radius:9px;border:1px solid #f0c777;background:#fff7e0;color:#7a4f00;font-size:10.5px;font-weight:800;white-space:nowrap;text-decoration:none;line-height:1.1}
+.d-route-nav:hover{background:var(--rose-weak)}
+/* ── 🌙 다크 모드 ── */
+html[data-theme="dark"] .d-sub-days{background:var(--surface);border-bottom-color:var(--line)}
+html[data-theme="dark"] .d-sub-daypill{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-sub-daypill.on{border-color:var(--rose);background:var(--rose);color:#fff}
+html[data-theme="dark"] .d-sub-daypill:hover{background:var(--gray);color:var(--text)}
+html[data-theme="dark"] .d-sub-daypill.on:hover{background:var(--rose);color:#fff}
+html[data-theme="dark"] .d-sub-move{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-sub-move:hover:not(:disabled){background:var(--rose-bg);border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="dark"] .d-sub-nav,
+html[data-theme="dark"] .d-route-nav{background:#33290f;border-color:#5c4a1c;color:#f0c36a}
+html[data-theme="dark"] .d-sub-nav:hover,
+html[data-theme="dark"] .d-route-nav:hover{background:#452530;border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="dark"] .d-seg-badge{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-seg-badge.walk{background:#12302a;border-color:#2a5a48;color:#5fe0b4}
+html[data-theme="dark"] .d-seg-badge.car{background:var(--rose-bg);border-color:#4a2a33;color:var(--rose-d)}
+html[data-theme="dark"] .d-seg-badge:hover{background:#14283a;border-color:#2d5a78;color:#7cc4f8}
+html[data-theme="dark"] .d-sub-segline{border-left-color:var(--rose)}
+html[data-theme="dark"] .d-trip-note{color:var(--muted)}
+@media (max-width:420px){
+  .d-sub-ops{min-width:46px}
+  .d-sub-move{width:23px;height:24px;font-size:12px}
+  .d-sub-nav{padding:0 5px;font-size:10px}
+}
