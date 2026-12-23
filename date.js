@@ -560,8 +560,8 @@
     histLastKey = '';
     // ① 종료 확인 팝업이 열려 있으면 닫고 가드 복구(계속 보기)
     if (exitConfirmOpen) { stayAndRestoreGuard(); return; }
-    // ② 사진 라이트박스
-    if (S.modal && S.modal.type === 'mem-view' && S.modal.zoom) {
+    // ② 사진 라이트박스 (v45: 맛집 상세 place-view 도 같은 라이트박스를 쓴다)
+    if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) {
       S.modal.zoom = false; renderModal(); return;
     }
     // ②-b v35 기록 작성 플로팅 메뉴가 열려 있으면 닫기
@@ -3869,6 +3869,15 @@
     }
     S.draft = null;
   }
+  /* v45 — 🍽️ 맛집 등록/수정 초안의 새 사진 미리보기(objectURL) 정리 */
+  function cleanupPlaceDraft() {
+    if (S.placeDraft) {
+      for (const p of S.placeDraft.newPhotos || []) {
+        try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { }
+      }
+    }
+    S.placeDraft = null;
+  }
 
   function closeModal() {
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
@@ -3914,7 +3923,7 @@
     // 🍽️ 맛집 기록 추가/수정 폼에서 뒤로가기·취소 → v38: 수정이면 그 맛집 상세 모달(place-view)로, 새 추가면 맛집 탭 목록으로
     if (S.modal && S.modal.type === 'place-edit') {
       if (S.placeDraft && S.placeDraft.busy) return;
-      S.placeDraft = null;
+      cleanupPlaceDraft();
       S.modal = placeBackModal();
       S.placeBack = null;
       histLastKey = '';
@@ -3935,7 +3944,7 @@
     S.schedDraft = null;
     S.shiftDraft = null;
     S.shiftBulk = null;
-    S.placeDraft = null;
+    cleanupPlaceDraft();
     S.placeBack = null;
     S.tripDraft = null;
     S.modal = null;
@@ -4233,6 +4242,8 @@
   }
   function placeCardHTML(x) {
     const m = x.m, p = x.p;
+    const photos = m.photos || [];
+    const first = photos.length ? photos[0].id : null;
     const region = placeRegionText(m);
     const want = p.status === 'want';
     const kakaoHref = placeKakaoOpenUrl(m, p);
@@ -4240,16 +4251,17 @@
     const liked = isLikedByMe(m.id);
     const heartN = heartsFor(m.id).length;
     const cmN = commentCountFor(m.id);
+    const sumBadges = placeSummaryBadgesHTML(m, p, 'place-');
     return `<div class="d-place-card" id="place-card-${esc(m.id)}" data-place-id="${esc(m.id)}" role="button" tabindex="0" data-act="place-view" data-id="${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 상세 보기">
       <div class="d-place-top">
-        <span class="d-place-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
+        <span class="d-place-ico${first ? ' has-photo' : ''}"${first ? '' : ' aria-hidden="true"'}>${first ? `<img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진">` : placeCatIcon(p.cat)}</span>
         <div class="d-place-main">
-          <div class="d-place-name">${esc(m.title)}</div>
-          <div class="d-place-badges">
+          <div class="d-place-titlerow">
             <span class="d-place-badge cat">${esc(placeCatLabel(p.cat))}</span>
             <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
-            ${placeSummaryBadgesHTML(m, p, 'place-')}
+            <span class="d-place-name">${esc(m.title)}</span>
           </div>
+          ${sumBadges ? `<div class="d-place-badges d-place-sum-badges">${sumBadges}</div>` : ''}
           ${(p.address || region) ? `<div class="d-place-region d-place-addr" id="place-addr-${esc(m.id)}">📍 ${esc(p.address || region)}</div>` : ''}
           ${memoShow ? `<div class="d-place-memo">${esc(memoShow)}</div>` : ''}
           <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
@@ -4266,8 +4278,10 @@
       </div>
     </div>`;
   }
-  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42) — 일반 기록 카드와 같은 5줄 리듬(배지→제목→날짜→위치→액션) · 작성자 배지는 1줄 배지 줄로 통일
+  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42 → v45) — 1줄 작성자 배지, 2줄 [맛집] [가볼 곳/다녀옴] + 가게 이름(배지를 이름 왼쪽에), 3줄 날짜, 4줄 위치, 5줄 ♥·💬·별점·카카오맵
     const p = placeParse(m);
+    const photos = m.photos || [];
+    const first = photos.length ? photos[0].id : null;
     const region = placeRegionText(m);
     const locText = p.address || region; // 상세주소가 있으면 빨간 핀 자리에 주소, 없을 때만 시·도/시·군·구
     const want = p.status === 'want';
@@ -4289,11 +4303,18 @@
     const heartN = heartsFor(m.id).length;
     const cmN = commentCountFor(m.id);
     return `<div class="d-card d-card-row d-tl-place" role="button" tabindex="0" data-act="place-view" data-id="${esc(m.id)}" id="tl-place-${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 상세 보기">
-      <div class="d-cover is-empty d-tl-place-ico" aria-hidden="true"><span class="ph">${placeCatIcon(p.cat)}</span></div>
+      <div class="d-cover${first ? '' : ' is-empty'} d-tl-place-ico"${first ? '' : ' aria-hidden="true"'}>
+        ${first ? `<img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진">` : `<span class="ph">${placeCatIcon(p.cat)}</span>`}
+        ${photos.length > 1 ? `<span class="cnt">📷 ${photos.length}</span>` : ''}
+      </div>
       <div class="d-card-body">
         <div class="d-card-top">
-          <div class="d-card-chips d-tl-place-chips"><span class="chip tag d-tl-place-badge">맛집 기록</span><span class="d-place-badge ${want ? 'want' : 'visited'} d-tl-place-status">${want ? '가볼 곳' : '다녀옴'}</span>${authorTxt ? `<span class="chip author d-tl-place-author">✍️ ${esc(authorTxt)}</span>` : ''}${revHtml}</div>
-          <div class="d-card-title">${esc(m.title)}</div>
+          ${authorTxt ? `<div class="d-card-chips d-tl-place-chips"><span class="chip author d-tl-place-author">✍️ ${esc(authorTxt)}</span></div>` : ''}
+          <div class="d-tl-place-titlerow">
+            <span class="d-place-badge cat d-tl-place-badge">${esc(placeCatLabel(p.cat))}</span>
+            <span class="d-place-badge ${want ? 'want' : 'visited'} d-tl-place-status">${want ? '가볼 곳' : '다녀옴'}</span>
+            <span class="d-tl-place-name">${esc(m.title)}</span>
+          </div>
         </div>
         ${metaTxt ? `<div class="d-card-meta d-tl-place-meta">${esc(metaTxt)}</div>` : ''}
         ${locText ? `<div class="d-card-loc d-tl-place-addr" id="tl-place-addr-${esc(m.id)}">📍 ${esc(locText)}</div>` : ''}
@@ -4301,6 +4322,7 @@
         <div class="d-card-social d-tl-place-actions">
           <button type="button" class="d-heart-pill${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="tl-place-heart-${esc(m.id)}" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${heartN}</button>
           ${cmN ? `<span class="d-cm-pill">💬 ${cmN}</span>` : ''}
+          ${revHtml}
           ${starHtml}
           <a class="d-place-act kakao d-tl-place-kakao" id="tl-place-kakao-${esc(m.id)}" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
         </div>
@@ -4322,6 +4344,9 @@
   function placeEditModalHTML() {
     const d = S.placeDraft; if (!d) return '';
     const isNew = !d.id;
+    const visibleExisting = (d.existingPhotos || []).filter(p => !d.removedPhotoIds.has(p.id));
+    const newPhotos = d.newPhotos || [];
+    const photoCount = visibleExisting.length + newPhotos.length;
     const catBtns = PLACE_CATS.map(c => `<button type="button" class="d-place-opt${d.cat === c.v ? ' on' : ''}" data-act="place-draft-cat" data-val="${esc(c.v)}" id="place-draft-cat-${esc(c.key)}" aria-pressed="${d.cat === c.v}" ${d.busy ? 'disabled' : ''}>${c.icon} ${esc(c.label)}</button>`).join('');
     const statusBtns = [{ v: 'want', l: '가볼 곳', i: '📌' }, { v: 'visited', l: '다녀옴', i: '✅' }].map(s => `<button type="button" class="d-place-opt${d.status === s.v ? ' on' : ''}" data-act="place-draft-status" data-val="${s.v}" id="place-draft-status-${s.v}" aria-pressed="${d.status === s.v}" ${d.busy ? 'disabled' : ''}>${s.i} ${s.l}</button>`).join('');
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-edit-modal" id="place-edit-modal" role="dialog" aria-modal="true" aria-labelledby="place-edit-title">
@@ -4340,6 +4365,16 @@
         <div class="field"><label>상태</label><div class="d-place-opts" role="group" aria-label="방문 상태">${statusBtns}</div></div>
         <div class="field"><label for="place-addr">주소 <span class="d-opt">(선택)</span></label><input class="input" id="place-addr" data-pd="address" maxlength="150" placeholder="예: 인천광역시 강화군 길상면 강화동로 187" value="${esc(d.address || '')}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="field"><label for="place-memo">한 줄 평 · 추천 메뉴 <span class="d-opt">(선택)</span></label><input class="input" id="place-memo" data-pd="memo" maxlength="200" placeholder="예: 흑임자 콩국수 추천 · 웨이팅 있음" value="${esc(d.memo)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
+        <div class="field">
+          <label>사진 <span style="font-weight:600;color:var(--muted)">(${photoCount}장 · 최대 너비 1200px JPEG 자동 압축)</span></label>
+          <div class="d-photo-grid" id="place-photo-grid">
+            ${visibleExisting.map(p => `<div class="d-photo-item" data-photo-item="${p.id}"><img data-photo="${p.id}" data-thumb="1" alt="기존 사진"><button type="button" data-act="place-photo-remove-existing" data-id="${p.id}" aria-label="사진 삭제" ${d.busy ? 'disabled' : ''}>✕</button></div>`).join('')}
+            ${newPhotos.map((p, i) => `<div class="d-photo-item" data-new-photo="${i}"><img src="${p.thumbUrl}" alt="새 사진 ${i + 1}"><button type="button" data-act="place-photo-remove-new" data-idx="${i}" aria-label="사진 삭제" ${d.busy ? 'disabled' : ''}>✕</button></div>`).join('')}
+            <label class="d-add-photo"><input type="file" id="place-photo-input" accept="image/*" multiple data-change="place-photos" ${d.busy ? 'disabled' : ''}><span>＋ 사진 추가</span></label>
+          </div>
+          ${d.compressing ? `<div class="d-progress">사진 처리 중…</div>` : ''}
+          ${d.progress ? `<div class="d-progress">${esc(d.progress)}</div>` : ''}
+        </div>
         <!-- v34: 시·도/시·군·구 선택 드롭다운과 지도·가게 링크 입력란은 폼에서 숨기고 내부 상태(hidden input)로만 유지한다.
              카카오 검색 선택 시 채워지는 sido/sigungu/url 이 지역 표시·필터·카카오맵으로 열기에 그대로 쓰인다. -->
         <div id="place-hidden-meta" hidden aria-hidden="true">
@@ -4811,7 +4846,7 @@
   /* v38 — 맛집 수정 폼을 닫을 때 돌아갈 모달: 수정이면 그 맛집 상세(place-view · 출처 유지), 새 추가면 null(맛집 탭) */
   function placeBackModal() {
     const b = S.placeBack;
-    if (b && b.type === 'view' && b.id) return { type: 'place-view', id: b.id, from: b.from || 'page', tripId: b.tripId || null };
+    if (b && b.type === 'view' && b.id) return { type: 'place-view', id: b.id, from: b.from || 'page', tripId: b.tripId || null, photoIdx: 0, zoom: false };
     return null;
   }
   function openPlaceDetail(id, from, tripId) {
@@ -4819,7 +4854,7 @@
     if (!m) { toast('맛집 기록을 찾을 수 없어요', true); return; }
     const f = from || 'page';
     S.placeRateOpen = false; // 모달을 새로 열면 「우리의 평가」는 기본 접힘
-    S.modal = { type: 'place-view', id, from: f, tripId: (f === 'trip-view' && tripId) ? tripId : null };
+    S.modal = { type: 'place-view', id, from: f, tripId: (f === 'trip-view' && tripId) ? tripId : null, photoIdx: 0, zoom: false };
     pushHist('modal:place-view');
     renderModal();
   }
@@ -4847,7 +4882,10 @@
       memo: m ? placeMemoText(m, p) : '',
       start_date: m ? (m.start_date || todayKST()) : todayKST(),
       author_label: (m && m.author_label) || currentAuthor(),
-      busy: false,
+      existingPhotos: m ? (m.photos || []).slice() : [],   // v45: 저장된 사진 보존 + 추가/삭제
+      removedPhotoIds: new Set(),
+      newPhotos: [],
+      busy: false, compressing: false, progress: '',
     };
     placeKakaoSearchReset();
     S.modal = { type: 'place-edit' };
@@ -4901,10 +4939,41 @@
       if (d.id) payload.id = d.id;
       const r = await saveDateMemory(payload);
       if (!r || !r.ok) throw new Error(r && r.error === 'bad_region' ? '지역을 다시 선택해 주세요' : r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '맛집 기록에 저장하지 못했어요');
+      d.id = (r.memory && r.memory.id) || d.id;
+
+      // v45: 새 사진 업로드 (한 장씩, 실패하면 남은 사진을 들고 다시 시도) — 일반 기록과 같은 사진 파이프라인(ledger_date_photo_add)
+      const totalNew = d.newPhotos.length;
+      let up = 0;
+      while (d.newPhotos.length) {
+        const ph = d.newPhotos[0];
+        d.progress = `사진 ${up + 1}/${totalNew} 저장 중…`; renderModalKeepScroll();
+        const rr = await rpc('ledger_date_photo_add', {
+          p_token: S.token, p_memory_id: d.id, p_data: ph.base64, p_thumb: ph.thumbBase64,
+          p_mime: 'image/jpeg', p_width: ph.width, p_height: ph.height,
+        });
+        if (!rr || !rr.ok) throw new Error(rr && rr.error === 'too_large' ? '사진 용량이 너무 커요 (한 장 4MB 이하)' : '사진을 저장하지 못했어요');
+        d.existingPhotos.push(rr.photo);
+        d.newPhotos.shift();
+        up++;
+        try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e) { }
+      }
+
+      // 삭제 표시한 기존 사진 정리
+      for (const pid of [...d.removedPhotoIds]) {
+        const rr = await rpc('ledger_date_photo_delete', { p_token: S.token, p_id: pid });
+        if (rr && (rr.ok || rr.error === 'not_found')) {
+          d.removedPhotoIds.delete(pid);
+          d.existingPhotos = d.existingPhotos.filter(p => p.id !== pid);
+          dropPhotoCache([pid]);
+        } else {
+          throw new Error('사진을 삭제하지 못했어요');
+        }
+      }
+
       d.busy = false;
       const back = S.placeBack;
-      const savedId = (r.memory && r.memory.id) || d.id || null;
-      S.placeDraft = null;
+      const savedId = d.id || null;
+      cleanupPlaceDraft();
       S.placeBack = null;
       await loadData();
       // v38: 수정 완료 → 최신 수정값으로 그 맛집 상세 모달(place-view)로 바로 복귀 · 새 추가 → 맛집 탭 목록
@@ -4916,7 +4985,7 @@
       toast(wasEdit ? '맛집 기록을 수정했어요' : '맛집 기록에 추가했어요');
     } catch (e) {
       if (e instanceof AuthError) { authLost(); return; }
-      d.busy = false;
+      d.busy = false; d.progress = '';
       try { await loadData(); } catch (e2) { }
       if (S.placeDraft === d) renderModal();
       toast(e && e.message ? e.message : '저장하지 못했어요', true);
@@ -4930,7 +4999,7 @@
     try {
       const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
       if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('삭제하지 못했어요');
-      if (S.placeDraft && S.placeDraft.id === id) S.placeDraft = null;
+      if (S.placeDraft && S.placeDraft.id === id) cleanupPlaceDraft();
       if (S.placeBack && S.placeBack.id === id) S.placeBack = null;
       if (S.modal && ((S.modal.type === 'place-view' && S.modal.id === id) || S.modal.type === 'place-edit')) { S.modal = null; histLastKey = ''; }
       await loadData();
@@ -5079,6 +5148,9 @@
      v34: 우리의 평가(__place_rate__) 섹션 추가 — 승민/교영 각자 별점·재방문 의사를 여기서 바로 남긴다. */
   function placeDetailModalHTML(m) {
     const p = placeParse(m);
+    const photos = m.photos || [];
+    const zoomIdx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
+    const zoomPhoto = photos[zoomIdx] || null;
     const region = placeRegionText(m);
     const want = p.status === 'want';
     const memoShow = placeMemoText(m, p);
@@ -5090,19 +5162,29 @@
     const heartLabel = heartN ? `공감 ${heartN}명${heartNames.length ? ` (${heartNames.join(', ')})` : ''}` : '공감 0명';
     const cmts = commentsFor(m.id);
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
+    // v45: 저장된 사진 갤러리 + 기존 라이트박스(일반 기록과 같은 DOM) — 사진이 있을 때만
+    const zoom = (S.modal && S.modal.zoom && zoomPhoto)
+      ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
+          <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
+          <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img"></div>
+          ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
+        </div>`
+      : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal" id="place-view-modal" role="dialog" aria-modal="true" aria-labelledby="place-view-title">
       <div class="modal-head"><h3 class="modal-title" id="place-view-title">${placeCatIcon(p.cat)} ${esc(m.title)}</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
       <div class="modal-body">
         <div class="d-pv-hero">
           <span class="d-pv-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
           <div class="d-pv-main">
-            <div class="d-pv-name" id="place-view-name">${esc(m.title)}</div>
-            <div class="d-place-badges d-pv-badges">
+            <div class="d-pv-head">
               <span class="d-place-badge cat" id="place-view-cat">${esc(placeCatLabel(p.cat))}</span>
               <span class="d-place-badge ${want ? 'want' : 'visited'}" id="place-view-status">${want ? '가볼 곳' : '다녀옴'}</span>
+              <span class="d-pv-name" id="place-view-name">${esc(m.title)}</span>
+            </div>
+            ${(p.rating || p.revisit) ? `<div class="d-place-badges d-pv-badges">
               ${p.rating ? `<span class="d-place-stars" id="place-view-stars" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : ''}
               ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}" id="place-view-revisit">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
-            </div>
+            </div>` : ''}
             <div class="d-pv-meta">
               ${(p.address || region) ? `<span class="d-pv-meta-item d-pv-meta-pin" id="place-view-region">📍 ${esc(p.address || region)}</span>` : ''}
               ${dateTxt ? `<span class="d-pv-meta-item" id="place-view-date">🗓️ ${esc(dateTxt)}</span>` : ''}
@@ -5110,6 +5192,12 @@
             </div>
           </div>
         </div>
+        ${photos.length ? `<section class="d-pv-photos" id="place-view-photos" aria-label="${esc(m.title)} 사진">
+          <div class="d-pv-photos-head"><span>📷 사진</span><span class="cnt">${photos.length}장</span></div>
+          <div class="d-pv-photo-grid">
+            ${photos.map((ph, i) => `<button type="button" class="d-pv-photo" data-act="photo-zoom" data-idx="${i}" id="place-photo-${esc(ph.id)}" aria-label="${esc(m.title)} 사진 ${i + 1} 크게 보기"><img data-photo="${ph.id}" data-thumb="1" alt="${esc(m.title)} 사진 ${i + 1}"></button>`).join('')}
+          </div>
+        </section>` : ''}
         ${hasMap ? `<div class="d-pv-map-wrap" id="place-view-map-wrap">
           <div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>
           <a class="d-pv-map-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="카카오맵으로 열기" title="카카오맵으로 열기">↗</a>
@@ -5133,7 +5221,7 @@
           <button class="btn btn-primary" data-act="place-edit" data-id="${esc(m.id)}" id="place-view-edit-btn">수정</button>
         </div>
       </div>
-    </div></div>`;
+    </div></div>${zoom}`;
   }
   function memCommentsHTML(m, cmts) {
     const me = currentAuthor();
@@ -5489,11 +5577,13 @@
     });
   }
 
-  async function addPhotoFiles(files) {
-    const d = S.draft; if (!d || d.busy) return;
+  async function addPhotoFiles(files, draftTarget) {
+    const d = draftTarget || S.draft; if (!d || d.busy) return;
     const list = Array.from(files || []);
     if (!list.length) return;
-    d.compressing = true; renderModal();
+    // v45: 일반 기록 초안(S.draft)과 맛집 초안(S.placeDraft) 모두 같은 압축·미리보기 파이프라인을 쓴다
+    const redraw = () => (S.placeDraft === d ? renderModalKeepScroll() : renderModal());
+    d.compressing = true; redraw();
     let failed = 0;
     for (const file of list) {
       if (!file) continue;
@@ -5515,7 +5605,7 @@
       finally { if (loaded) URL.revokeObjectURL(loaded.url); }
     }
     d.compressing = false;
-    if (S.draft === d) renderModal();
+    if (S.draft === d || S.placeDraft === d) redraw();
     if (failed) toast(`사진 ${failed}장을 불러오지 못했어요 (지원하지 않는 형식이거나 손상된 사진)`, true);
   }
 
@@ -6183,9 +6273,16 @@
     toast('기록을 삭제했어요');
   }
 
+  /* v45: 사진 라이트박스 이전/다음 — 일반 기록 상세(mem-view)와 맛집 상세(place-view) 모두 지원 */
+  function modalPhotoRecord() {
+    if (!S.modal) return null;
+    if (S.modal.type === 'mem-view') return S.data.memories.find(x => x.id === S.modal.id) || null;
+    if (S.modal.type === 'place-view') return (S.data.places || []).find(x => x.id === S.modal.id) || null;
+    return null;
+  }
   function stepPhoto(delta) {
-    if (!S.modal || S.modal.type !== 'mem-view') return;
-    const m = S.data.memories.find(x => x.id === S.modal.id);
+    if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view')) return;
+    const m = modalPhotoRecord();
     if (!m) return;
     const n = (m.photos || []).length;
     if (n < 2) return;
@@ -6420,7 +6517,7 @@
         S.tripSub = 'trip'; S.tripDraft = null; S.fabOpen = false; S.filterOpen = false; S.placeBack = null;
         S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [] };
-        S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.placeDraft = null;
+        S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; cleanupPlaceDraft();
         exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
         break;
@@ -6850,8 +6947,13 @@
       case 'photo-prev': stepPhoto(-1); break;
       case 'photo-next': stepPhoto(1); break;
       case 'photo-pick': S.modal.photoIdx = Number(el.dataset.idx) || 0; renderModal(); break;
-      case 'photo-zoom': if (S.modal && S.modal.type === 'mem-view' && !S.modal.zoom) { S.modal.zoom = true; pushHist('zoom'); renderModal(); } break;
-      case 'photo-zoom-close': if (S.modal && S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); } break;
+      case 'photo-zoom': {
+        if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view') || S.modal.zoom) break;
+        if (el.dataset && el.dataset.idx != null && el.dataset.idx !== '') S.modal.photoIdx = Math.max(0, Number(el.dataset.idx) || 0);
+        S.modal.zoom = true; pushHist('zoom'); renderModal();
+        break;
+      }
+      case 'photo-zoom-close': if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); } break;
       case 'exit-stay': stayAndRestoreGuard(); break;
       case 'exit-go': exitApp(); break;
       case 'noop': break;
@@ -6873,6 +6975,20 @@
         const p = S.draft.newPhotos[i];
         if (p) { try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { } S.draft.newPhotos.splice(i, 1); }
         renderModal();
+        break;
+      }
+      case 'place-photo-remove-existing': {
+        if (!S.placeDraft) break;
+        S.placeDraft.removedPhotoIds.add(el.dataset.id);
+        renderModalKeepScroll();
+        break;
+      }
+      case 'place-photo-remove-new': {
+        if (!S.placeDraft) break;
+        const i = Number(el.dataset.idx);
+        const p = S.placeDraft.newPhotos[i];
+        if (p) { try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { } S.placeDraft.newPhotos.splice(i, 1); }
+        renderModalKeepScroll();
         break;
       }
       case 'draft-save': acting = true; try { await saveMemoryDraft(); } finally { acting = false; } break;
@@ -6974,6 +7090,7 @@
       else if (k === 'mem-author') { S.memAuthor = el.value; render(); }
       else if (k === 'mem-tag') { S.memTag = el.value; render(); }
       else if (k === 'mem-photos') { await addPhotoFiles(el.files); }
+      else if (k === 'place-photos') { await addPhotoFiles(el.files, S.placeDraft); try { el.value = ''; } catch (e) { } }
       else if (k === 'photo-exif') {
         const files = Array.from(el.files || []);
         try { el.value = ''; } catch (e) { }
@@ -7136,13 +7253,13 @@
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'user-select') return;
-      if (S.modal.type === 'mem-view' && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
+      if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
     }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches && ev.target.matches('[data-act][role="button"]')) {
       ev.preventDefault(); ev.target.click(); return;
     }
-    if (S.modal && S.modal.type === 'mem-view') {
+    if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view')) {
       if (ev.key === 'ArrowLeft') stepPhoto(-1);
       if (ev.key === 'ArrowRight') stepPhoto(1);
     }
