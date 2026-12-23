@@ -460,6 +460,7 @@
   function cacheUser() { try { localStorage.setItem(USER_CACHE_KEY, JSON.stringify({ user_key: S.userKey, user_name: S.userName })); } catch (e) { } }
   function readCachedUser() { try { const o = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null'); if (o && o.user_name) { S.userKey = o.user_key || null; S.userName = o.user_name; } } catch (e) { } }
   function socialAuthor(m) { return String((m && (m.author_label || m.title)) || '').trim(); }
+  function findRecordAny(id) { return S.data.memories.find(x => x.id === id) || (S.data.places || []).find(x => x.id === id) || null; }
   function commentsFor(parentId) {
     return S.data.comments.filter(c => c.location === parentId)
       .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
@@ -504,7 +505,7 @@
     const partner = me === '승민' ? '교영' : (me === '교영' ? '승민' : null);
     if (!partner) return [];
     const out = [];
-    const byId = new Map(S.data.memories.map(m => [m.id, m]));
+    const byId = new Map(S.data.memories.concat(S.data.places || []).map(m => [m.id, m]));
     const add = n => { if (n.author && n.author === partner) out.push(n); };
     for (const m of S.data.memories) {
       add({ id: 'm:' + m.id, kind: 'memory', icon: '📸', ts: m.created_at || '', author: notifItemAuthor(m, 'memory'),
@@ -512,13 +513,15 @@
     }
     for (const c of S.data.comments) {
       const p = byId.get(c.location); if (!p) continue;
+      const tgt = isPlace(p) ? { type: 'place', id: p.id, focus: 'comment' } : { type: 'memory', id: p.id, focus: 'comment' };
       add({ id: 'c:' + c.id, kind: 'comment', icon: '💬', ts: c.created_at || '', author: notifItemAuthor(c, 'comment'),
-        title: '코멘트', text: `‘${p.title || '기록'}’에 코멘트: ${String(c.memo || '').slice(0, 90)}`, target: { type: 'memory', id: p.id, focus: 'comment' } });
+        title: '코멘트', text: `‘${p.title || '기록'}’에 코멘트: ${String(c.memo || '').slice(0, 90)}`, target: tgt });
     }
     for (const h of S.data.hearts) {
       const p = byId.get(h.location); if (!p) continue;
+      const tgt = isPlace(p) ? { type: 'place', id: p.id, focus: 'heart' } : { type: 'memory', id: p.id, focus: 'heart' };
       add({ id: 'h:' + h.id, kind: 'heart', icon: '♥', ts: h.created_at || '', author: notifItemAuthor(h, 'heart'),
-        title: '하트', text: `‘${p.title || '기록'}’에 하트를 눌렀어요`, target: { type: 'memory', id: p.id, focus: 'heart' } });
+        title: '하트', text: `‘${p.title || '기록'}’에 하트를 눌렀어요`, target: tgt });
     }
     for (const w of S.data.wishes) {
       add({ id: 'w:' + w.id, kind: 'wish', icon: '★', ts: w.created_at || '', author: notifItemAuthor(w, 'wish'),
@@ -653,9 +656,12 @@
       return;
     }
     if (t.type === 'place') {
-      S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.modal = { type: 'place' }; histLastKey = ''; pushHist('modal:place');
+      const pl = (S.data.places || []).find(x => x.id === t.id);
+      if (!pl) { toast('이미 삭제된 맛집 기록이에요', true); closeModal(); return; }
+      S.modal = { type: 'place-view', id: pl.id, from: 'notif' };
+      pushHist('modal:place-view');
       keepScrollRender();
-      if (t.id) setTimeout(() => { const el = $('#place-card-' + t.id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 80);
+      if (t.focus === 'comment') setTimeout(() => { const el = $('#mem-comments'); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { el.scrollIntoView(); } } }, 60);
       return;
     }
     S.modal = null; render();
@@ -3126,6 +3132,14 @@
       renderModal();
       return;
     }
+    // 🍽️ 맛집 기록 상세 — 맛집 목록 모달에서 열었으면 뒤로가기·닫기 시 목록 모달로, 아니면 그대로 닫는다
+    if (S.modal && S.modal.type === 'place-view') {
+      if (S.modal.from === 'place') { S.modal = { type: 'place' }; histLastKey = ''; renderModal(); return; }
+      closeDraftCleanup();
+      S.modal = null; histLastKey = '';
+      renderModal();
+      return;
+    }
     // 🍽️ 맛집 기록 추가/수정 폼에서 뒤로가기·취소 → 맛집 기록 목록으로 한 단계만 돌아간다
     if (S.modal && S.modal.type === 'place-edit') {
       if (S.placeDraft && S.placeDraft.busy) return;
@@ -3209,6 +3223,9 @@
         const kp = PLACE_KS.results[S.modal.idx];
         if (kp) html = renderPlacePreviewModal(kp, S.modal.idx);
         else { S.modal = { type: 'place-edit' }; html = placeEditModalHTML(); }
+      } else if (S.modal.type === 'place-view') {
+        const pl = (S.data.places || []).find(x => x.id === S.modal.id);
+        if (pl) html = placeDetailModalHTML(pl);
       }
     }
     clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
@@ -3414,7 +3431,10 @@
     const want = p.status === 'want';
     const kakaoHref = placeKakaoOpenUrl(m, p);
     const memoShow = placeMemoText(m, p);
-    return `<div class="d-place-card" id="place-card-${esc(m.id)}" data-place-id="${esc(m.id)}">
+    const liked = isLikedByMe(m.id);
+    const heartN = heartsFor(m.id).length;
+    const cmN = commentCountFor(m.id);
+    return `<div class="d-place-card" id="place-card-${esc(m.id)}" data-place-id="${esc(m.id)}" role="button" tabindex="0" data-act="place-view" data-id="${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 상세 보기">
       <div class="d-place-top">
         <span class="d-place-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
         <div class="d-place-main">
@@ -3428,10 +3448,14 @@
           ${region ? `<div class="d-place-region">📍 ${esc(region)}</div>` : ''}
           ${memoShow ? `<div class="d-place-memo">${esc(memoShow)}</div>` : ''}
           <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
+          <div class="d-card-social d-place-social">
+            <button type="button" class="d-heart-pill${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-pill-${esc(m.id)}" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${heartN}</button>
+            ${cmN ? `<span class="d-cm-pill">💬 ${cmN}</span>` : ''}
+          </div>
         </div>
       </div>
       <div class="d-place-acts">
-        <a class="d-place-act kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" id="place-kakao-${esc(m.id)}" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
+        <a class="d-place-act kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" id="place-kakao-${esc(m.id)}" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
         <button type="button" class="d-place-act" data-act="place-edit" data-id="${esc(m.id)}" id="place-edit-${esc(m.id)}">수정</button>
         <button type="button" class="d-place-act danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-del-${esc(m.id)}">삭제</button>
       </div>
@@ -3444,7 +3468,10 @@
     const memoShow = placeMemoText(m, p);
     const kakaoHref = placeKakaoOpenUrl(m, p);
     const by = [m.author_label ? `✍️ ${shownAuthor(m.author_label)}` : '', m.start_date ? shortDate(m.start_date) : ''].filter(Boolean).join(' · ');
-    return `<div class="d-card d-card-row d-tl-place" role="button" tabindex="0" data-act="place-edit" data-id="${esc(m.id)}" id="tl-place-${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 수정">
+    const liked = isLikedByMe(m.id);
+    const heartN = heartsFor(m.id).length;
+    const cmN = commentCountFor(m.id);
+    return `<div class="d-card d-card-row d-tl-place" role="button" tabindex="0" data-act="place-view" data-id="${esc(m.id)}" id="tl-place-${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 상세 보기">
       <div class="d-cover is-empty d-tl-place-ico" aria-hidden="true"><span class="ph">${placeCatIcon(p.cat)}</span></div>
       <div class="d-card-body">
         <div class="d-card-top">
@@ -3458,6 +3485,10 @@
         </div>
         ${region ? `<div class="d-card-loc">📍 ${esc(region)}</div>` : ''}
         ${memoShow ? `<div class="d-card-memo">${esc(memoShow)}</div>` : ''}
+        <div class="d-card-social">
+          <button type="button" class="d-heart-pill${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="tl-place-heart-${esc(m.id)}" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${heartN}</button>
+          ${cmN ? `<span class="d-cm-pill">💬 ${cmN}</span>` : ''}
+        </div>
         <div class="d-tl-place-foot">
           ${by ? `<span class="d-tl-place-by">${esc(by)}</span>` : '<span></span>'}
           <a class="d-place-act kakao d-tl-place-kakao" id="tl-place-kakao-${esc(m.id)}" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
@@ -3867,6 +3898,13 @@
     pushHist('modal:place');
     renderModal();
   }
+  function openPlaceDetail(id, from) {
+    const m = (S.data.places || []).find(x => x.id === id);
+    if (!m) { toast('맛집 기록을 찾을 수 없어요', true); return; }
+    S.modal = { type: 'place-view', id, from: from || 'page' };
+    pushHist('modal:place-view');
+    renderModal();
+  }
   function openPlaceEdit(id) {
     let m = null;
     if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
@@ -3956,6 +3994,7 @@
       const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: id });
       if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('삭제하지 못했어요');
       if (S.placeDraft && S.placeDraft.id === id) S.placeDraft = null;
+      if (S.modal && S.modal.type === 'place-view' && S.modal.id === id) { S.modal = null; histLastKey = ''; }
       if (S.modal && S.modal.type === 'place-edit') { S.modal = { type: 'place' }; histLastKey = ''; }
       await loadData();
       const y = window.scrollY;
@@ -3965,6 +4004,68 @@
       if (e instanceof AuthError) { placeBusy = false; authLost(); return; }
       toast(e && e.message ? e.message : '삭제하지 못했어요', true);
     } finally { placeBusy = false; }
+  }
+  function placeHeartPeopleHTML(m) {
+    const names = [];
+    for (const h of heartsFor(m.id)) {
+      const n = shownAuthor(socialAuthor(h));
+      if (n && names.indexOf(n) < 0) names.push(n);
+    }
+    if (!names.length) return `<span class="d-pv-none">아직 공감한 사람이 없어요 · 첫 ♥ 를 눌러 보세요</span>`;
+    return `<span class="d-pv-people">♥ <b>${names.map(esc).join(' · ')}</b>님이 공감했어요</span>`;
+  }
+  /* 🍽️ 맛집 기록 상세정보 모달 (v33) — 타임라인·목록 카드 본문을 누르면 수정 폼 대신 이 상세 모달을 먼저 연다.
+     공감(__heart__)·코멘트(__comment__)는 일반 기록과 같은 레코드를 location=이 맛집 기록 id 로 재활용한다. */
+  function placeDetailModalHTML(m) {
+    const p = placeParse(m);
+    const region = placeRegionText(m);
+    const want = p.status === 'want';
+    const memoShow = placeMemoText(m, p);
+    const kakaoHref = placeKakaoOpenUrl(m, p);
+    const liked = isLikedByMe(m.id);
+    const heartN = heartsFor(m.id).length;
+    const cmts = commentsFor(m.id);
+    const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal" id="place-view-modal" role="dialog" aria-modal="true" aria-labelledby="place-view-title">
+      <div class="modal-head"><h3 class="modal-title" id="place-view-title">${placeCatIcon(p.cat)} ${esc(m.title)}</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+      <div class="modal-body">
+        <div class="d-pv-hero">
+          <span class="d-pv-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
+          <div class="d-pv-main">
+            <div class="d-pv-name" id="place-view-name">${esc(m.title)}</div>
+            <div class="d-place-badges d-pv-badges">
+              <span class="d-place-badge cat" id="place-view-cat">${esc(placeCatLabel(p.cat))}</span>
+              <span class="d-place-badge ${want ? 'want' : 'visited'}" id="place-view-status">${want ? '가볼 곳' : '다녀옴'}</span>
+              ${p.rating ? `<span class="d-place-stars" id="place-view-stars" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : ''}
+              ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}" id="place-view-revisit">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
+            </div>
+            <div class="d-pv-meta">
+              ${region ? `<span class="d-pv-meta-item" id="place-view-region">📍 ${esc(region)}</span>` : ''}
+              ${dateTxt ? `<span class="d-pv-meta-item" id="place-view-date">🗓️ ${esc(dateTxt)}</span>` : ''}
+              <span class="d-pv-meta-item" id="place-view-author">✍️ ${esc(shownAuthor(m.author_label) || currentAuthor())}</span>
+            </div>
+          </div>
+        </div>
+        <div class="d-pv-actions">
+          <a class="d-place-act kakao d-pv-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>
+        </div>
+        ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
+        <section class="d-pv-heart" id="place-view-heart" aria-label="공감">
+          <div class="d-pv-heart-head">
+            <h4>♥ 공감</h4><span class="cnt" id="place-view-heart-cnt">${heartN}명</span>
+            <button type="button" class="d-heart-btn${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-btn" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${liked ? '공감 취소' : '공감'} ${heartN}</button>
+          </div>
+          <div class="d-pv-heart-people" id="place-view-heart-people">${placeHeartPeopleHTML(m)}</div>
+        </section>
+        ${memCommentsHTML(m, cmts)}
+        <div class="modal-foot" style="margin-top:16px">
+          <button class="btn btn-danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-view-del-btn">삭제</button>
+          <span class="spacer"></span>
+          <button class="btn" data-act="modal-close" id="place-view-close-btn">닫기</button>
+          <button class="btn btn-primary" data-act="place-edit" data-id="${esc(m.id)}" id="place-view-edit-btn">수정</button>
+        </div>
+      </div>
+    </div></div>`;
   }
   function memCommentsHTML(m, cmts) {
     const me = currentAuthor();
@@ -5062,7 +5163,7 @@
 
   async function toggleHeart(id) {
     if (!id || socialBusy) return;
-    const m = S.data.memories.find(x => x.id === id);
+    const m = findRecordAny(id);
     if (!m) return;
     socialBusy = true;
     try {
@@ -5099,7 +5200,7 @@
     const text = String(inp.value || '').trim();
     if (!text) { toast('코멘트 내용을 입력해 주세요', true); inp.focus(); return; }
     if (text.length > 300) { toast('코멘트는 300자 이하로 입력해 주세요', true); return; }
-    const m = S.data.memories.find(x => x.id === id);
+    const m = findRecordAny(id);
     if (!m) return;
     commentBusy = true;
     const btn = $('#comment-submit-btn'); if (btn) { btn.disabled = true; btn.textContent = '남기는 중…'; }
@@ -5339,6 +5440,7 @@
       case 'check-clear-done': await clearDoneChecks(); break;
       /* ── 🍽️ 맛집 기록 ── */
       case 'place-open': { openPlaceModal(); break; }
+      case 'place-view': openPlaceDetail(el.dataset.id, (S.modal && S.modal.type === 'place') ? 'place' : 'page'); break;
       case 'place-add': openPlaceEdit(null); break;
       case 'place-edit': openPlaceEdit(el.dataset.id); break;
       case 'place-cancel': closeModal(); break;
@@ -5867,7 +5969,7 @@
     }
     if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'comment-input') {
       ev.preventDefault();
-      if (S.modal && S.modal.type === 'mem-view' && !commentBusy) addComment(S.modal.id).catch(handleErr);
+      if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && !commentBusy) addComment(S.modal.id).catch(handleErr);
       return;
     }
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
