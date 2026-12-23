@@ -2046,3 +2046,118 @@ html[data-theme="dark"] .d-trip-note{color:var(--muted)}
   .d-sub-move{width:23px;height:24px;font-size:12px}
   .d-sub-nav{padding:0 5px;font-size:10px}
 }
+
+/* ═══════════════════════════════════════════
+   v50 — 🗑️ 휴지통 · 🔍 통합 검색 · ⭐ 즐겨찾기 · 📋 여행 복제 · 🌤️ 날씨 미리보기
+   ═══════════════════════════════════════════ */
+/* 헤더 🔍 통합 검색 버튼 (알림 종과 같은 모양) */
+.d-gsearch-btn{font-size:17px}
+@media (max-width:760px){ .d-gsearch-btn{width:30px;height:30px;font-size:15px} }
+
+/* ⭐ 즐겨찾기 고정 버튼 (상세 모달 헤더·히어로) */
+.d-pin-btn{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--sub);border-radius:10px;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;font-size:16px;line-height:1;cursor:pointer;padding:0;margin-left:auto;-webkit-tap-highlight-color:transparent}
+.d-pin-btn:hover{background:var(--gray)}
+.d-pin-btn.on{background:#fff4d6;border-color:#ffd27a;color:#b26a00}
+.d-pin-btn:active{transform:scale(.95)}
+.d-month-pin{color:#b26a00}
+.d-month-pin span{font-weight:800}
+@media (max-width:760px){ .d-pin-btn{width:30px;height:30px;font-size:15px} }
+
+/* 🔍 통합 검색 모달 */
+.d-gs-modal{max-width:520px}
+.d-gs-search{margin-bottom:8px}
+.d-gs-pills{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.d-gs-pill{padding:5px 10px;font-size:12px}
+.d-gs-pill b{font-weight:800;font-size:11px;margin-left:2px;opacity:.8}
+.d-gs-pill.on b{color:#fff;opacity:.95}
+.d-gs-pinpill.on{background:#b26a00;border-color:#b26a00;color:#fff}
+.d-gs-count{font-size:11.5px;color:var(--muted);font-weight:700;margin:2px 2px 6px}
+.d-gs-count b{color:var(--text)}
+.d-gs-list{display:flex;flex-direction:column;gap:6px;max-height:min(60vh,520px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.d-gs-row{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:9px 10px;text-align:left;min-width:0;font-family:inherit;cursor:pointer;color:inherit}
+.d-gs-row:hover{background:var(--rose-bg)}
+.d-gs-row:active{transform:scale(.995)}
+.d-gs-ico{flex:none;width:36px;height:36px;border-radius:12px;background:var(--rose-weak);display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1}
+.d-gs-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.d-gs-top{display:flex;align-items:center;gap:5px;min-width:0}
+.d-gs-badge{flex:none;border-radius:7px;padding:1px 6px;font-size:10px;font-weight:800;line-height:1.5;background:var(--rose-weak);color:var(--rose-d)}
+.d-gs-badge.place{background:#fff3d6;color:#8a5a00}
+.d-gs-badge.trip{background:#e3f2fd;color:#0b63a8}
+.d-gs-badge.sub{background:var(--gray);color:var(--sub)}
+.d-gs-pin{flex:none;font-size:11px;line-height:1}
+.d-gs-title{font-size:13.5px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.d-gs-sub{font-size:11.5px;color:var(--sub);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-gs-arr{flex:none;color:var(--muted);font-size:16px;line-height:1}
+.d-gs-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:26px 10px;text-align:center;color:var(--sub);font-size:13px;font-weight:700;line-height:1.5}
+.d-gs-empty .big{font-size:28px}
+.d-gs-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
+
+/* 🗑️ 휴지통 카드·모달 */
+.d-trash-modal{max-width:500px}
+.d-trash-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--rose);color:#fff;font-size:11px;font-weight:800;vertical-align:1px;margin-left:3px}
+.d-trash-desc{font-size:12px;color:var(--sub);line-height:1.55;margin:0 0 10px}
+.d-trash-desc b{color:var(--text)}
+.d-trash-list{display:flex;flex-direction:column;gap:8px;max-height:min(58vh,520px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.d-trash-row{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:10px 12px;min-width:0}
+.d-trash-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.d-trash-kind{border-radius:7px;padding:2px 7px;font-size:10.5px;font-weight:800;line-height:1.4;background:var(--rose-weak);color:var(--rose-d)}
+.d-trash-kind.place{background:#fff3d6;color:#8a5a00}
+.d-trash-kind.trip{background:#e3f2fd;color:#0b63a8}
+.d-trash-kind.sub{background:var(--gray);color:var(--sub)}
+.d-trash-old{border-radius:7px;padding:2px 7px;font-size:10.5px;font-weight:800;background:#fff3d6;color:#8a5a00}
+.d-trash-title{font-size:14px;font-weight:800;margin-top:5px;color:var(--text);overflow-wrap:anywhere;line-height:1.35}
+.d-trash-title small{font-size:11px;font-weight:700;color:var(--muted)}
+.d-trash-meta{font-size:11.5px;color:var(--sub);font-weight:600;margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
+.d-trash-btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.d-trash-btns .btn{height:32px;padding:0 12px;font-size:12.5px;border-radius:10px}
+.d-trash-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:28px 10px;text-align:center;color:var(--sub);font-size:13px;font-weight:700;line-height:1.5}
+.d-trash-empty .big{font-size:30px}
+.d-trash-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
+.d-trash-foot{align-items:center;margin-top:12px}
+.d-trash-foot .btn{height:38px;font-size:13.5px;border-radius:12px}
+
+/* 📋 여행 복제 */
+.d-dup-modal{max-width:480px}
+.d-dup-src{background:var(--gray);border-radius:14px;padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.d-dup-srclbl{font-size:10.5px;font-weight:800;color:var(--rose-d)}
+.d-dup-src b{font-size:14px;font-weight:800;color:var(--text);overflow-wrap:anywhere}
+.d-dup-src small{font-size:11.5px;color:var(--sub);font-weight:600;line-height:1.45}
+.d-dup-opts{display:flex;flex-direction:column;gap:6px;margin:10px 0 4px}
+.d-dup-check{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--line);border-radius:13px;padding:9px 11px;cursor:pointer;background:var(--surface)}
+.d-dup-check input{accent-color:var(--rose);width:17px;height:17px;margin:1px 0 0;flex:none}
+.d-dup-check span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.d-dup-check b{font-size:12.5px;font-weight:800;color:var(--text);line-height:1.4}
+.d-dup-check small{font-size:11px;color:var(--sub);font-weight:600;line-height:1.45}
+.d-dup-check.off{opacity:.55}
+.d-dup-row{display:flex;justify-content:flex-end;margin-top:10px}
+.d-dup-openbtn{border:1px solid var(--line);background:var(--surface);color:var(--rose-d);border-radius:11px;height:34px;padding:0 12px;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.d-dup-openbtn:hover{background:var(--rose-bg)}
+.d-dup-openbtn:active{transform:scale(.98)}
+.d-trip-modal .modal-foot .d-dup-openbtn{height:auto;min-height:44px;padding:0 13px;font-size:12.5px}
+
+/* 🌤️ 날씨 미리보기 */
+.d-weather{margin:10px 0 2px}
+.d-weather[hidden]{display:none}
+.d-weather-inner{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;background:var(--gray);border:1px solid var(--line);border-radius:13px;padding:8px 11px;min-width:0}
+.d-weather-title{font-size:11.5px;font-weight:800;color:var(--text);white-space:nowrap}
+.d-weather-chips{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+.d-wx-chip{display:inline-flex;align-items:center;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700;color:var(--text);white-space:nowrap;line-height:1.4}
+.d-wx-chip b{font-weight:800}
+.d-wx-ico{font-size:13px;line-height:1}
+.d-wx-temp{font-variant-numeric:tabular-nums}
+.d-wx-rain{color:var(--blue);font-weight:700}
+.d-weather-src{font-size:10px;color:var(--muted);font-weight:700;margin-left:auto;white-space:nowrap}
+.d-weather-note{font-size:11.5px;color:var(--sub);font-weight:700;line-height:1.45}
+
+/* v50 다크 모드 대응 */
+html[data-theme="dark"] .d-wx-rain{color:#7fb5ff}
+html[data-theme="dark"] .d-pin-btn.on{background:#3a2f16;border-color:#6b5520;color:#ffd27a}
+html[data-theme="dark"] .d-gs-badge.place,
+html[data-theme="dark"] .d-trash-kind.place{background:#3a2f16;color:#ffd27a}
+html[data-theme="dark"] .d-gs-badge.trip,
+html[data-theme="dark"] .d-trash-kind.trip{background:#16283f;color:#8fc0ff}
+html[data-theme="dark"] .d-gs-pinpill.on{background:#8a5a00;border-color:#8a5a00;color:#fff}
+html[data-theme="dark"] .d-gs-row:hover{background:#1d2733}
+html[data-theme="dark"] .d-month-pin{color:#ffd27a}
+html[data-theme="dark"] .d-trash-old{background:#3a2f16;color:#ffd27a}
+html[data-theme="dark"] .d-dup-openbtn{background:var(--surface);color:var(--rose-d)}
