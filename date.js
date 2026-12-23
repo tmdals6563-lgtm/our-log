@@ -4250,8 +4250,7 @@
             <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
             ${placeSummaryBadgesHTML(m, p, 'place-')}
           </div>
-          ${region ? `<div class="d-place-region">📍 ${esc(region)}</div>` : ''}
-          ${p.address ? `<div class="d-place-addr" id="place-addr-${esc(m.id)}">🏠 ${esc(p.address)}</div>` : ''}
+          ${(p.address || region) ? `<div class="d-place-region d-place-addr" id="place-addr-${esc(m.id)}">📍 ${esc(p.address || region)}</div>` : ''}
           ${memoShow ? `<div class="d-place-memo">${esc(memoShow)}</div>` : ''}
           <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
           <div class="d-card-social d-place-social">
@@ -4267,13 +4266,25 @@
       </div>
     </div>`;
   }
-  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 — 컴팩트 가로형 (아이콘 썸네일 + 정보 + 카카오맵으로 열기)
+  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41) — 일반 기록 카드와 같은 5줄 리듬(배지→제목→날짜→위치→액션)으로 통일
     const p = placeParse(m);
     const region = placeRegionText(m);
+    const locText = p.address || region; // 상세주소가 있으면 빨간 핀 자리에 주소, 없을 때만 시·도/시·군·구
     const want = p.status === 'want';
     const memoShow = placeMemoText(m, p);
     const kakaoHref = placeKakaoOpenUrl(m, p);
-    const by = [m.author_label ? `✍️ ${shownAuthor(m.author_label)}` : '', m.start_date ? shortDate(m.start_date) : ''].filter(Boolean).join(' · ');
+    const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
+    const authorTxt = m.author_label ? shownAuthor(m.author_label) : '';
+    const metaTxt = [dateTxt, authorTxt ? `✍️ ${authorTxt}` : ''].filter(Boolean).join(' · ');
+    const sum = placeRateSummary(m.id);
+    const avg = placeRateAvgLabel(sum, true);
+    const yesN = sum.list.filter(x => x.revisit === 'yes').length;
+    const starHtml = sum.count
+      ? `<span class="d-place-stars d-place-avg d-tl-place-avg" id="tl-place-avg-${esc(m.id)}" aria-label="${esc(avg)}">${esc(avg)}</span>`
+      : (p.rating ? `<span class="d-place-stars d-tl-place-avg" id="tl-place-legacy-stars-${esc(m.id)}" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : '');
+    const revHtml = sum.any
+      ? (yesN ? `<span class="d-place-badge revisit yes" id="tl-place-revisit-agree-${esc(m.id)}">⭐ ${esc(PLACE_RATE_REVISIT.yes)}${yesN > 1 ? ' ' + yesN + '명' : ''}</span>` : '')
+      : (p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : '');
     const liked = isLikedByMe(m.id);
     const heartN = heartsFor(m.id).length;
     const cmN = commentCountFor(m.id);
@@ -4281,22 +4292,16 @@
       <div class="d-cover is-empty d-tl-place-ico" aria-hidden="true"><span class="ph">${placeCatIcon(p.cat)}</span></div>
       <div class="d-card-body">
         <div class="d-card-top">
-          <div class="d-card-chips"><span class="chip tag d-tl-place-badge">맛집 기록</span></div>
+          <div class="d-card-chips d-tl-place-chips"><span class="chip tag d-tl-place-badge">맛집 기록</span><span class="d-place-badge ${want ? 'want' : 'visited'} d-tl-place-status">${want ? '가볼 곳' : '다녀옴'}</span>${revHtml}</div>
           <div class="d-card-title">${esc(m.title)}</div>
         </div>
-        <div class="d-place-badges d-tl-place-badges">
-          <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
-          ${placeSummaryBadgesHTML(m, p, 'tl-place-')}
-        </div>
-        ${region ? `<div class="d-card-loc">📍 ${esc(region)}</div>` : ''}
-        ${p.address ? `<div class="d-card-loc d-tl-place-addr" id="tl-place-addr-${esc(m.id)}">🏠 ${esc(p.address)}</div>` : ''}
+        ${metaTxt ? `<div class="d-card-meta d-tl-place-meta">${esc(metaTxt)}</div>` : ''}
+        ${locText ? `<div class="d-card-loc d-tl-place-addr" id="tl-place-addr-${esc(m.id)}">📍 ${esc(locText)}</div>` : ''}
         ${memoShow ? `<div class="d-card-memo">${esc(memoShow)}</div>` : ''}
-        <div class="d-card-social">
+        <div class="d-card-social d-tl-place-actions">
           <button type="button" class="d-heart-pill${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="tl-place-heart-${esc(m.id)}" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${heartN}</button>
           ${cmN ? `<span class="d-cm-pill">💬 ${cmN}</span>` : ''}
-        </div>
-        <div class="d-tl-place-foot">
-          ${by ? `<span class="d-tl-place-by">${esc(by)}</span>` : '<span></span>'}
+          ${starHtml}
           <a class="d-place-act kakao d-tl-place-kakao" id="tl-place-kakao-${esc(m.id)}" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">카카오맵으로 열기</a>
         </div>
       </div>
@@ -4600,7 +4605,7 @@
       (road ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">도로명</span><span class="d-kdetail-val" id="place-kdetail-road">${esc(road)}</span></div>` : '') +
       ((jibun && jibun !== road) ? `<div class="d-kdetail-row"><span class="d-kdetail-lbl">${road ? '지번' : '주소'}</span><span class="d-kdetail-val" id="place-kdetail-jibun">${esc(jibun)}</span></div>` : '');
     const mapHTML = hasCoord
-      ? `<div class="d-kdetail-map" id="place-kdetail-map" role="img" aria-label="${esc(name || '가게')} 위치 미니 지도"></div>`
+      ? `<div class="d-kdetail-map" id="place-kdetail-map" role="application" aria-label="${esc(name || '가게')} 위치 미니 지도 (드래그·확대/축소 가능)"></div>`
       : `<div class="d-kdetail-map fallback" id="place-kdetail-map">${placeKdetailMapFallbackHTML('지도로 표시할 위치 좌표가 없어요')}</div>`;
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-kdetail-modal" id="place-kdetail-modal" role="dialog" aria-modal="true" aria-labelledby="place-kdetail-title">
       <div class="d-kdetail-mapwrap">
@@ -4649,8 +4654,20 @@
     try {
       clearPlaceKdetailMap();
       const pos = new km.LatLng(co.lat, co.lng);
-      const map = new km.Map(el, { center: pos, level: 3 });
+      // v41 — 검색 상세 미니 지도도 드래그·휠·더블클릭/핀치 줌 + 우측 +/- 버튼 허용
+      const map = new km.Map(el, { center: pos, level: 3, draggable: true, scrollwheel: true, disableDoubleClickZoom: false, keyboardShortcuts: true });
       const marker = new km.Marker({ position: pos, map });
+      try {
+        if (typeof map.setDraggable === 'function') map.setDraggable(true);
+        if (typeof map.setZoomable === 'function') map.setZoomable(true);
+        if (typeof km.ZoomControl === 'function' && km.ControlPosition) {
+          map.addControl(new km.ZoomControl(), km.ControlPosition.RIGHT);
+          el.setAttribute('data-zoom-control', '1');
+        }
+        if (km.event && typeof km.event.addListener === 'function') {
+          km.event.addListener(map, 'zoom_changed', () => { try { el.setAttribute('data-level', String(map.getLevel())); } catch (e) { } });
+        }
+      } catch (e) { }
       placeKdetailMap = map; placeKdetailMarker = marker;
       el.classList.add('ready');
       el.setAttribute('data-level', '3');
@@ -4664,7 +4681,7 @@
       el.innerHTML = placeKdetailMapFallbackHTML('지도를 표시하지 못했어요');
     }
   }
-  /* v40 — 🍽️ 맛집 상세(place-view) 모달의 실시간 카카오 미니 지도 + 핀 마커 (높이 168px · 드래그/휠 잠금)
+  /* v40 — 🍽️ 맛집 상세(place-view) 모달의 실시간 카카오 미니 지도 + 핀 마커 (높이 168px · v41 에서 드래그/휠/더블클릭·핀치 줌 + 우측 +/- 버튼 허용)
      · 저장된 좌표(m.lat·m.lng)가 있으면 그대로 사용, 없으면 주소를 kakao.maps.services.Geocoder 로 지오코딩
      · 지오코딩 실패 시 Places.keywordSearch 폴백 · 그래도 실패하면 깨진 박스 없이 지도 박스만 조용히 제거 */
   function mountPlaceDetailMap() {
@@ -4688,11 +4705,24 @@
         if (placeDetailMarker) { try { placeDetailMarker.setMap(null); } catch (e) { } placeDetailMarker = null; }
         el.innerHTML = '';
         const pos = new km.LatLng(co.lat, co.lng);
-        const map = new km.Map(el, { center: pos, level: 3, draggable: false, scrollwheel: false, disableDoubleClickZoom: true, keyboardShortcuts: false });
+        // v41 — 지도 이동·확대/축소 허용: 드래그, 마우스 휠, 더블클릭·모바일 핀치 줌 + 우측 +/- 버튼
+        const map = new km.Map(el, { center: pos, level: 3, draggable: true, scrollwheel: true, disableDoubleClickZoom: false, keyboardShortcuts: true });
         const marker = new km.Marker({ position: pos, map });
+        try {
+          if (typeof map.setDraggable === 'function') map.setDraggable(true);
+          if (typeof map.setZoomable === 'function') map.setZoomable(true);
+          if (typeof km.ZoomControl === 'function' && km.ControlPosition) {
+            map.addControl(new km.ZoomControl(), km.ControlPosition.RIGHT);
+            el.setAttribute('data-zoom-control', '1');
+          }
+          if (km.event && typeof km.event.addListener === 'function') {
+            km.event.addListener(map, 'zoom_changed', () => { try { el.setAttribute('data-level', String(map.getLevel())); } catch (e) { } });
+          }
+        } catch (e) { }
         placeDetailMap = map; placeDetailMarker = marker;
         el.classList.remove('loading');
         el.classList.add('ready');
+        el.setAttribute('data-level', '3');
         el.setAttribute('data-lat', String(co.lat));
         el.setAttribute('data-lng', String(co.lng));
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { try { map.relayout(); } catch (e) { } });
@@ -5059,14 +5089,13 @@
               ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}" id="place-view-revisit">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
             </div>
             <div class="d-pv-meta">
-              ${region ? `<span class="d-pv-meta-item" id="place-view-region">📍 ${esc(region)}</span>` : ''}
+              ${(p.address || region) ? `<span class="d-pv-meta-item d-pv-meta-pin" id="place-view-region">📍 ${esc(p.address || region)}</span>` : ''}
               ${dateTxt ? `<span class="d-pv-meta-item" id="place-view-date">🗓️ ${esc(dateTxt)}</span>` : ''}
               <span class="d-pv-meta-item" id="place-view-author">✍️ ${esc(shownAuthor(m.author_label) || currentAuthor())}</span>
             </div>
           </div>
         </div>
-        ${p.address ? `<div class="d-pv-addr" id="place-view-addr">🏠 ${esc(p.address)}</div>` : ''}
-        ${(p.address || placeRecordCoords(m)) ? `<div class="d-pv-map loading" id="place-view-map" role="img" aria-label="${esc(m.title)} 위치 미니 지도"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>` : ''}
+        ${(p.address || placeRecordCoords(m)) ? `<div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>` : ''}
         <div class="d-pv-actions">
           ${want
             ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✅ 다녀옴으로 표시</button>`

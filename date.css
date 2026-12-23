@@ -67,7 +67,7 @@ body.date-body{background:var(--date-bg)}
 .d-cover .cnt{position:absolute;right:4px;bottom:4px;background:rgba(25,31,40,.62);color:#fff;font-size:10px;font-weight:700;padding:2px 5px;border-radius:6px;line-height:1.3}
 .d-card-body{flex:1;min-width:0;padding:1px 4px 1px 0;display:flex;flex-direction:column;justify-content:center;gap:2px}
 .d-card-top{min-width:0}
-.d-card-chips{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:3px}
+.d-card-chips{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:3px}
 .d-card-chips .chip.tag,.d-card-chips .chip.author{padding:2px 7px;font-size:10.5px;border-radius:7px}
 .d-card-title{font-size:15.5px;font-weight:800;letter-spacing:-.02em;line-height:1.32;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .d-card-meta{font-size:12px;color:var(--sub);font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1099,12 +1099,14 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-place-empty .big{font-size:28px}
 .d-place-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
 
-/* 🕒 타임라인 통합 맛집 기록 카드 (v32) — 컴팩트 가로형 */
+/* 🕒 타임라인 통합 맛집 기록 카드 (v32 → v41: 일반 기록 카드와 같은 5줄 리듬으로 통일) */
 .d-tl-place .d-cover.d-tl-place-ico{background:linear-gradient(135deg,#fff0d8,#ffe3e8)}
-.d-tl-place-badges{margin-top:4px}
-.d-tl-place-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;min-width:0}
-.d-tl-place-by{font-size:10.5px;color:var(--muted);font-weight:600;line-height:1.4;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.d-tl-place-kakao{flex:none;height:30px;padding:0 10px;font-size:11.5px;border-radius:9px;margin-left:auto}
+.d-tl-place .d-card-chips{gap:4px;align-items:center}
+.d-tl-place .d-tl-place-badge{padding:2px 7px;font-size:10.5px;border-radius:7px}
+.d-tl-place .d-card-chips .d-place-badge{padding:2px 7px;font-size:10.5px;border-radius:7px}
+.d-tl-place-actions{align-items:center;gap:6px}
+.d-tl-place-avg{font-size:11px;line-height:1.35}
+.d-tl-place-kakao{flex:none;height:28px;padding:0 9px;font-size:11px;border-radius:8px;margin-left:auto}
 
 /* 🍽️ 맛집 기록 상세정보 모달 (v33) — 공감·코멘트 포함 */
 .d-place-card[role="button"]{cursor:pointer}
@@ -1117,6 +1119,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-pv-badges{margin-top:5px}
 .d-pv-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:7px;font-size:12px;color:var(--sub);font-weight:700;line-height:1.45}
 .d-pv-meta-item{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.d-pv-meta-pin{flex:1 1 100%;white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
 .d-pv-actions{display:flex;justify-content:flex-end;margin-top:10px}
 .d-pv-kakao{height:36px;padding:0 14px;font-size:12.5px;border-radius:11px;gap:4px}
 .d-pv-heart{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
@@ -1225,8 +1228,8 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 /* ═══════════════════════════════════════════
    v34 — 🍽️ 맛집 등록 폼 정리(주소란·숨김) · ⭐ 우리의 평가 · 도구 줄 정리
    ═══════════════════════════════════════════ */
-.d-place-addr,.d-tl-place-addr{font-size:12px;color:var(--sub);font-weight:600;line-height:1.45;margin-top:3px;overflow-wrap:anywhere;white-space:normal}
-.d-pv-addr{font-size:12.5px;font-weight:700;color:var(--sub);line-height:1.5;margin-top:9px;background:var(--gray);border-radius:11px;padding:8px 11px;overflow-wrap:anywhere}
+.d-place-addr{font-size:12px;color:var(--sub);font-weight:700;line-height:1.45;margin-top:4px;overflow-wrap:anywhere;white-space:normal}
+/* v41: 타임라인 맛집 카드 위치 줄은 일반 기록의 .d-card-loc(한 줄 말줄임) 스타일을 그대로 상속한다 */
 .d-pv-rate{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 .d-pv-rate-head{display:flex;align-items:center;gap:7px;margin-bottom:7px;flex-wrap:wrap}
 .d-pv-rate-head h4{margin:0;font-size:14.5px;font-weight:800;letter-spacing:-.02em}
