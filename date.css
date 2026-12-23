@@ -1278,3 +1278,149 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   .d-pv-rate{margin-top:12px;padding-top:11px}
   .d-pv-rate-head h4{font-size:14px}
 }
+
+/* ═══════════════════════════════════════════
+   v35 — 하단 6탭(타임라인·캘린더·여행·맛집·기념일·설정) · 🧳 여행 탭 ·
+   🍽️ 맛집 탭 · 우측 하단 플로팅 버튼(FAB 스피드 다이얼) · 필터 열기(접힘)
+   ═══════════════════════════════════════════ */
+/* ── 하단 6탭: 390px에서도 한 줄에 겹침·넘침·줄바꿈 없이 ── */
+@media (max-width:760px){
+  .d-bottom{gap:2px;padding-left:6px;padding-right:6px}
+  .d-bottom-btn{font-size:10.5px;padding:6px 2px 4px;gap:1px;letter-spacing:-.02em;overflow:hidden}
+  .d-bottom-btn .ico{font-size:18px}
+}
+@media (max-width:380px){
+  .d-bottom{gap:1px;padding-left:4px;padding-right:4px}
+  .d-bottom-btn{font-size:10px;padding-left:1px;padding-right:1px}
+  .d-bottom-btn .ico{font-size:17px}
+}
+@media (min-width:761px) and (max-width:900px){
+  .d-top-in{gap:8px;padding-left:14px;padding-right:14px}
+  .d-top-in .d-nav button{padding:7px 8px;font-size:12px}
+}
+
+/* ── 필터 접기: 검색창 옆 [필터 열기 / 필터 닫기] · 활성 배지(필터 N) + 초기화 ── */
+.d-filter-top{display:flex;align-items:center;gap:6px;min-width:0}
+.d-filter-top .d-search{flex:1 1 auto;min-width:0}
+.d-filter-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:42px;padding:0 12px;border-radius:12px;border:1.5px solid var(--gray2);background:#fff;color:var(--sub);font-family:inherit;font-size:12.5px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer}
+.d-filter-toggle:hover{background:var(--gray)}
+.d-filter-toggle.has,.d-filter-toggle.open{border-color:#ffc9d4;background:var(--rose-bg);color:var(--rose-d)}
+.d-filter-toggle .ico{font-size:13px;line-height:1}
+.d-filter-toggle-txt{display:inline-flex;align-items:center;gap:2px}
+.d-filter-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:2px;border-radius:999px;background:var(--rose);color:#fff;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.d-filter-quick{height:42px;padding:0 10px;font-size:12px}
+.d-filter-selects[hidden]{display:none}
+@media (max-width:760px){
+  .d-filter-toggle{height:40px;padding:0 10px;font-size:12px;gap:3px}
+  .d-filter-quick{height:40px;padding:0 9px}
+}
+
+/* ── 우측 하단 플로팅 버튼(FAB) + 스피드 다이얼 ── */
+.d-fab-backdrop{position:fixed;inset:0;z-index:58;background:rgba(17,24,39,.34);animation:fadeIn .12s}
+.d-fab-backdrop[hidden]{display:none}
+.d-fab-wrap{position:fixed;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:59;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+.d-fab-wrap > *{pointer-events:auto}
+.d-fab-menu{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.d-fab-menu[hidden]{display:none}
+.d-fab-item{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 15px 0 13px;border:0;border-radius:999px;background:#fff;color:var(--text);font-family:inherit;font-size:13.5px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.2);cursor:pointer}
+.d-fab-item:active{transform:scale(.97)}
+.d-fab-item .ico{font-size:16px;line-height:1}
+.d-fab-btn{width:56px;height:56px;border:0;border-radius:50%;background:var(--rose);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(255,92,122,.45);cursor:pointer;padding:0;-webkit-tap-highlight-color:transparent;transition:transform .18s ease,background .12s}
+.d-fab-btn:hover{background:var(--rose-d)}
+.d-fab-plus{display:block;font-size:30px;font-weight:600;line-height:1;transform:translateY(-1px)}
+.d-fab-wrap.open .d-fab-btn{transform:rotate(45deg)}
+.d-fab-wrap.open .d-fab-plus{transform:none}
+@media (min-width:761px){
+  .d-fab-wrap{right:max(24px, calc((100vw - 960px) / 2 + 14px));bottom:28px}
+}
+
+/* ── 🧳 여행 탭 ── */
+.d-tripview{scroll-margin-top:76px}
+.d-tripsub{margin:0 2px 12px}
+.d-trip-card{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:var(--shadow);margin-bottom:10px;cursor:pointer;min-width:0;transition:box-shadow .12s}
+.d-trip-card:hover{box-shadow:0 8px 24px rgba(25,31,40,.08)}
+.d-trip-card.past{opacity:.86}
+.d-trip-dday{flex:none;min-width:58px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;padding:8px;background:var(--rose-weak);color:var(--rose-d);font-size:13px;font-weight:800;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-trip-dday.today{background:var(--rose);color:#fff}
+.d-trip-dday.past{background:var(--gray);color:var(--sub)}
+.d-trip-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.d-trip-title{font-size:15px;font-weight:800;letter-spacing:-.02em;line-height:1.35;overflow-wrap:anywhere}
+.d-trip-meta{font-size:12px;color:var(--sub);font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-trip-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:3px}
+.d-trip-pill{display:inline-flex;align-items:center;font-size:11px;font-weight:800;color:var(--sub);background:var(--gray);border-radius:8px;padding:2px 7px;line-height:1.4;white-space:nowrap}
+.d-trip-bar{display:block;height:6px;border-radius:999px;background:#eef1f5;overflow:hidden;margin-top:3px}
+.d-trip-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ff9cb0,#ff5c7a)}
+.d-trip-arr{flex:none;color:#d88a9b;font-size:18px;line-height:1}
+.d-trip-empty{display:flex;flex-direction:column;align-items:center;gap:3px;padding:24px 12px;border-radius:16px;background:var(--gray);color:var(--sub);font-size:13px;font-weight:700;text-align:center;line-height:1.5;margin-bottom:6px}
+.d-trip-empty.small{padding:16px 12px}
+.d-trip-empty .big{font-size:28px}
+.d-trip-empty div{font-size:11.5px;color:var(--muted);font-weight:600}
+/* 타임라인 상단 다가오는 여행 배너 */
+.d-trip-banner{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid #bee3f8;background:linear-gradient(135deg,#eef8ff 0%,#fff3f6 100%);border-radius:18px;padding:11px 13px;margin-bottom:12px;box-shadow:var(--shadow);font-family:inherit;min-width:0}
+.d-trip-banner:hover{filter:brightness(.99)}
+.d-trip-banner-badge{flex:none;min-width:56px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;padding:8px;background:var(--rose);color:#fff;font-size:13.5px;font-weight:800;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-trip-banner-badge.today{background:#f6b73c}
+.d-trip-banner-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-trip-banner-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.d-trip-banner-tag{font-size:11.5px;font-weight:800;color:#1a6fa8;letter-spacing:-.01em}
+.d-trip-banner-prog{margin-left:auto;font-size:11px;font-weight:800;color:var(--rose-d);background:#fff;border-radius:8px;padding:1px 7px;line-height:1.4;white-space:nowrap}
+.d-trip-banner-title{font-size:15px;font-weight:800;letter-spacing:-.02em;color:var(--text);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-trip-banner-meta{font-size:11.5px;color:var(--sub);font-weight:600;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
+.d-trip-banner-arr{flex:none;font-size:18px;color:#7bb8dc;line-height:1}
+/* 여행 상세·편집 모달 */
+.d-trip-modal,.d-trip-edit-modal{max-width:560px}
+.d-tripv-hero{display:flex;align-items:center;gap:12px;background:var(--gray);border-radius:16px;padding:12px 13px}
+.d-tripv-dday{flex:none;min-width:64px;display:inline-flex;align-items:center;justify-content:center;border-radius:13px;padding:9px;background:var(--rose);color:#fff;font-size:14px;font-weight:800;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-tripv-dday.today{background:#f6b73c}
+.d-tripv-dday.past{background:#aab3bf}
+.d-tripv-heroinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.d-tripv-date{font-size:13px;font-weight:800;color:var(--text);line-height:1.4;overflow-wrap:anywhere}
+.d-tripv-region{font-size:12.5px;font-weight:700;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.d-tripv-by{font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.4}
+.d-tripv-note{margin-top:10px}
+.d-tripv-sec{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.d-tripv-sechead{margin:0 0 8px;font-size:14.5px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.d-tripv-secsub{font-size:11px;color:var(--muted);font-weight:600}
+.d-tripv-none{font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.5;background:var(--gray);border-radius:12px;padding:11px 12px}
+.d-tripv-day{border:1px solid var(--line);border-radius:14px;padding:9px 11px;margin-bottom:7px;background:#fff}
+.d-tripv-dayhead{display:flex;align-items:baseline;gap:6px;margin-bottom:5px}
+.d-tripv-dayhead b{font-size:12.5px;font-weight:800;color:var(--rose-d);background:var(--rose-weak);border-radius:8px;padding:1px 7px;line-height:1.5}
+.d-tripv-dayhead span{font-size:11.5px;font-weight:700;color:var(--sub)}
+.d-tripv-dayhead small{margin-left:auto;font-size:11px;color:var(--muted);font-weight:600}
+.d-tripv-planlist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.d-tripv-planlist li{position:relative;padding-left:13px;font-size:13.5px;font-weight:600;color:#333d4b;line-height:1.5;overflow-wrap:anywhere}
+.d-tripv-planlist li::before{content:"";position:absolute;left:2px;top:8px;width:5px;height:5px;border-radius:50%;background:#ff9cb0}
+.d-tripv-prog{background:var(--gray);border-radius:14px;padding:10px 12px 11px;margin-bottom:8px}
+.d-tripv-chklist{display:flex;flex-direction:column;gap:6px}
+.d-tripv-chk{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:13px;padding:8px 10px;background:#fff;min-width:0}
+.d-tripv-chk .d-check-box{margin-top:0}
+.d-tripv-chk.done{background:#fbfbfc;border-color:#eef0f3}
+.d-tripv-chk-text{flex:1;min-width:0;font-size:14px;font-weight:700;letter-spacing:-.02em;line-height:1.4;overflow-wrap:anywhere}
+.d-tripv-chk.done .d-tripv-chk-text{text-decoration:line-through;color:var(--muted);font-weight:600}
+.d-tripd-dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.d-tripd-day{border:1px solid var(--line);border-radius:14px;padding:8px 9px;margin-bottom:7px}
+.d-tripd-dayhead{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.d-tripd-dayhead b{font-size:12.5px;font-weight:800;color:var(--rose-d);background:var(--rose-weak);border-radius:8px;padding:1px 7px;line-height:1.5}
+.d-tripd-dayhead span{font-size:11.5px;font-weight:700;color:var(--sub)}
+.d-tripd-miniadd{margin-left:auto;border:1px solid #ffc9d4;background:var(--rose-bg);color:var(--rose-d);border-radius:9px;padding:4px 8px;font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer}
+.d-tripd-row,.d-tripd-chkrow{display:flex;align-items:center;gap:5px;margin-top:5px;min-width:0}
+.d-tripd-row .d-tripd-input,.d-tripd-chkrow .d-tripd-input{flex:1;min-width:0;height:38px;border-radius:11px;font-size:13px;padding:0 10px}
+.d-tripd-del{flex:none;width:32px;height:32px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:12px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.d-tripd-del:hover{background:#fff0f1;color:var(--red)}
+.d-tripd-none{font-size:12px;color:var(--muted);font-weight:600;padding:5px 2px 2px}
+.d-tripd-chkrow.done .d-tripd-input{color:var(--muted);text-decoration:line-through}
+.d-tripd-chklist{margin-bottom:8px}
+.d-tripd-addrow{display:flex;gap:6px;align-items:center}
+.d-tripd-addrow .d-tripd-addbtn{flex:none;height:38px;padding:0 13px;border-radius:11px;font-size:13px}
+.d-trip-edit-modal .field{margin-bottom:10px}
+@media (max-width:420px){
+  .d-tripd-dates{grid-template-columns:1fr 1fr;gap:6px}
+  .d-tripd-row .d-tripd-input,.d-tripd-chkrow .d-tripd-input{font-size:12.5px}
+}
+
+/* ── 🍽️ 맛집 탭 (하단 메뉴 승격) ── */
+.d-place-head{align-items:center}
+.d-place-tabcard{padding:13px 14px;margin-bottom:14px;border-radius:18px}
+.d-place-tabcard .d-place-search{margin-bottom:9px}
+.d-place-list-page{max-height:none!important;overflow:visible!important}
+.d-notif-ico.trip{background:#e6f4ff}
