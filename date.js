@@ -1917,9 +1917,6 @@
     return `<div class="d-ddayview" id="d-ddayview">
         <div class="d-sec-head">
           <h2>🎉 기념일 · 디데이</h2>
-          <div class="d-head-actions">
-            <button class="btn btn-primary btn-sm" data-act="dday-add" id="btn-dday-add">+ 기념일 추가</button>
-          </div>
         </div>
         <div class="d-sec-head d-subhead"><h2>다가오는 기념일</h2><span class="sub" id="d-dday-count">${items.length ? `${items.length}개 · 자동 마일스톤 포함` : '0개'}</span></div>
         ${mainHint}
@@ -2334,12 +2331,7 @@
     S.modal = { type: 'sched-edit' };
     pushHist('modal:sched');
     renderModal();
-    setTimeout(() => {
-      const el = $('#sc-title'); if (!el || el.disabled) return;
-      const ae = document.activeElement;
-      if (ae && ae !== document.body && ae.closest && ae.closest('#sched-edit-modal')) return;
-      el.focus();
-    }, 30);
+    // v37: 모달 오픈 시 자동 제목 포커스(키보드 자동 팝업) 제거
   }
   function schedEditModalHTML() {
     const d = S.schedDraft;
@@ -2991,12 +2983,9 @@
   function tripViewHTML() {
     const sub = tripSubView();
     const today = todayKST();
+    // v37: 헤더의 ✅ 체크리스트·+ 여행 만들기 버튼 제거 — 여행 만들기는 우측 하단 FAB, 체크리스트는 여행 상세 모달 안으로 이동
     const head = `<div class="d-sec-head">
         <h2>🧳 여행</h2>
-        <div class="d-head-actions">
-          <button type="button" class="btn btn-sm d-check-btn" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 체크리스트</button>
-          <button type="button" class="btn btn-primary btn-sm d-trip-addbtn" data-act="trip-add" id="btn-trip-add">+ 여행 만들기</button>
-        </div>
       </div>
       <div class="d-tripsub d-viewtoggle" id="trip-subtabs" role="group" aria-label="여행 보기 전환">
         <button type="button" class="${sub === 'trip' ? 'on' : ''}" data-act="trip-sub" data-val="trip" id="trip-sub-trip" aria-pressed="${sub === 'trip'}">📋 일정</button>
@@ -3088,7 +3077,10 @@
             <div id="trip-view-plan">${tripPlanViewHTML(t)}</div>
           </section>
           <section class="d-tripv-sec" id="trip-view-chk-sec" aria-label="체크리스트">
-            <h4 class="d-tripv-sechead">✅ 체크리스트 <span class="d-tripv-secsub">누르면 바로 저장돼요</span></h4>
+            <div class="d-tripv-chkheadrow">
+              <h4 class="d-tripv-sechead">🎒 여행 준비물 <span class="d-tripv-secsub">누르면 바로 저장돼요</span></h4>
+              <button type="button" class="d-tripv-sharedbtn" data-act="check-open" data-from="trip-view" data-id="${esc(m.id)}" id="trip-view-check-btn" aria-label="같이 쓰는 공용 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 공용 체크리스트</button>
+            </div>
             ${chkBody}
           </section>
           <div class="modal-foot" style="margin-top:16px">
@@ -3166,7 +3158,7 @@
     S.modal = { type: 'trip-edit' };
     pushHist('modal:trip-edit');
     renderModal();
-    setTimeout(() => { const el = $('#trip-title'); if (el && !el.disabled) { try { el.focus(); } catch (e) { } } }, 40);
+    // v37: 모달 오픈 시 자동 제목 포커스(키보드 자동 팝업) 제거
   }
   function openTripEdit(id) {
     const m = (S.data.trips || []).find(x => x.id === id); if (!m) return;
@@ -3288,9 +3280,6 @@
     return `<div class="d-placeview" id="d-placeview">
       <div class="d-sec-head d-place-head">
         <h2 id="place-tab-title">🍽️ 맛집 기록 <span class="d-place-count" id="place-count">${all.length}</span></h2>
-        <div class="d-head-actions">
-          <button type="button" class="btn btn-primary btn-sm d-place-addbtn" data-act="place-add" id="place-add-btn">+ 맛집 추가</button>
-        </div>
       </div>
       <section class="card d-place-tabcard" id="place-tab-card">
         <div class="d-search d-place-search">
@@ -3786,6 +3775,13 @@
     if (S.modal && S.modal.type === 'shift-edit' && S.shiftDraft && S.shiftDraft.busy) return;
     if (S.modal && S.modal.type === 'shift-bulk' && S.shiftBulk && S.shiftBulk.busy) return;
     if (S.modal && S.modal.type === 'trip-edit' && S.tripDraft && S.tripDraft.busy) return;
+    // 📝 공용 체크리스트를 여행 상세 모달에서 열었으면 닫기·뒤로가기(popstate) 시 여행 상세로 복귀
+    if (S.modal && S.modal.type === 'check' && S.modal.from === 'trip-view') {
+      S.modal = S.modal.tripId ? { type: 'trip-view', id: S.modal.tripId } : null;
+      histLastKey = '';
+      renderModal();
+      return;
+    }
     // 🗺️ 카카오 검색 결과 상세 미리보기 → 닫기·뒤로가기(popstate) 시 검색어·결과·폼 입력 그대로 추가/수정 폼으로 복귀
     if (S.modal && S.modal.type === 'place-kdetail') {
       S.modal = { type: 'place-edit' };
@@ -3976,8 +3972,9 @@
     </div></div>`;
   }
 
-  function openCheckModal() {
-    S.modal = { type: 'check' };
+  function openCheckModal(from, tripId) {
+    // 여행 상세 모달에서 열었으면 닫기·뒤로가기 시 여행 상세로 복귀할 수 있게 출처를 기억한다
+    S.modal = (from === 'trip-view' && tripId) ? { type: 'check', from: 'trip-view', tripId } : { type: 'check' };
     pushHist('modal:check');
     renderModal();
   }
@@ -4001,7 +3998,7 @@
       if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '항목이 너무 길어요' : '항목을 추가하지 못했어요');
       await loadData();
       renderModalKeepScroll();
-      const i2 = $('#check-add-input'); if (i2) { try { i2.focus(); } catch (e) { } }
+      // v37: 항목 추가 후 입력란 자동 재포커스 제거
       toast('체크리스트에 추가했어요');
     } catch (e) {
       if (e instanceof AuthError) { checkBusy = false; authLost(); return; }
@@ -4603,12 +4600,7 @@
     pushHist('modal:place-edit');
     renderModal();
     loadKakaoMaps(); // 카카오 Maps SDK(services)는 「맛집 추가/수정」 폼을 열 때만 1회 지연 로드
-    setTimeout(() => {
-      const el = $('#place-title'); if (!el || el.disabled) return;
-      const ae = document.activeElement;
-      if (ae && ae !== document.body && ae.closest && ae.closest('#place-edit-modal')) return;
-      el.focus();
-    }, 30);
+    // v37: 모달 오픈 시 자동 제목 포커스(키보드 자동 팝업) 제거
   }
   async function savePlaceDraft() {
     const d = S.placeDraft; if (!d || d.busy) return;
@@ -5033,12 +5025,7 @@
     S.modal = { type: 'dday-edit' };
     pushHist('modal:dday');
     renderModal();
-    setTimeout(() => {
-      const el = $('#dd-title'); if (!el || el.disabled) return;
-      const ae = document.activeElement;
-      if (ae && ae !== document.body && ae.closest && ae.closest('#dday-edit-modal')) return;
-      el.focus();
-    }, 30);
+    // v37: 모달 오픈 시 자동 제목 포커스(키보드 자동 팝업) 제거
   }
 
   function openDdayEdit(id) {
@@ -5153,13 +5140,7 @@
     S.modal = { type: 'mem-edit' };
     pushHist('modal:edit');
     renderModal();
-    // 모달이 열린 직후 제목으로 포커스 — 이미 다른 입력란을 누르고 입력 중이면 포커스를 빼앗지 않는다
-    setTimeout(() => {
-      const el = $('#mem-title'); if (!el || el.disabled) return;
-      const ae = document.activeElement;
-      if (ae && ae !== document.body && ae.closest && ae.closest('#mem-edit-modal')) return;
-      el.focus();
-    }, 30);
+    // v37: 모달이 열린 직후 제목 자동 포커스(키보드 자동 팝업) 제거
   }
 
   function loadImageFile(file) {
@@ -5690,14 +5671,7 @@
     const a = await analyzePhotoFiles(list);
     openMemoryEdit(null, { sido: a.sido, sigungu: a.sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, photoNotice: a.notice });
     await addPhotoFiles(list);
-    // 사진 첨부가 끝난 뒤 제목 입력란으로 포커스(이미 다른 곳을 입력 중이면 유지)
-    setTimeout(() => {
-      if (!S.draft || !S.modal) return;
-      const el = $('#mem-title'); if (!el || el.disabled) return;
-      const ae = document.activeElement;
-      if (ae && ae !== document.body && ae.closest && ae.closest('#mem-edit-modal')) return;
-      el.focus();
-    }, 30);
+    // v37: 사진 첨부 후 제목 입력란 자동 포커스 제거
   }
 
   /* 새 기록 모달이 열린 상태에서 「📂 원본 파일로 다시 고르기」 → 원본 사진을 다시 분석해 첨부 사진을 교체하고
@@ -5788,14 +5762,7 @@
     }
     openMemoryEdit(null, { sido, sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, photoNotice: notice });
     await addPhotoFiles(list);
-    // 사진 첨부가 끝난 뒤 제목 입력란으로 포커스(이미 다른 곳을 입력 중이면 유지)
-    setTimeout(() => {
-      if (!S.draft || !S.modal) return;
-      const el = $('#mem-title'); if (!el || el.disabled) return;
-      const ae = document.activeElement;
-      if (ae && ae !== document.body && ae.closest && ae.closest('#mem-edit-modal')) return;
-      el.focus();
-    }, 30);
+    // v37: 사진 첨부 후 제목 입력란 자동 포커스 제거
   }
 
   async function saveMemoryDraft() {
@@ -6206,9 +6173,8 @@
         const d = S.tripDraft; if (!d || d.busy) break;
         const day = Math.max(1, Number(el.dataset.day) || 1);
         d.plan.push({ day, text: '' });
-        const idx = d.plan.length - 1;
         renderModalKeepScroll();
-        setTimeout(() => { const inp = document.querySelector('[data-tp-idx="' + idx + '"]'); if (inp) { try { inp.focus(); } catch (e) { } } }, 30);
+        // v37: 일정 행 추가 후 새 입력란 자동 포커스(키보드 자동 팝업) 제거
         break;
       }
       case 'trip-plan-del': {
@@ -6224,7 +6190,7 @@
         if (d.checklist.length >= 80) { toast('체크리스트 항목은 80개까지 넣을 수 있어요', true); break; }
         d.checklist.push({ text, done: false }); d.chkAdd = '';
         renderModalKeepScroll();
-        setTimeout(() => { const inp = $('#trip-chk-add-input'); if (inp) { try { inp.focus(); } catch (e) { } } }, 30);
+        // v37: 체크리스트 항목 추가 후 입력란 자동 포커스(키보드 자동 팝업) 제거
         break;
       }
       case 'trip-chk-toggle': {
@@ -6262,7 +6228,7 @@
       case 'random-wish': { await randomToggleWish(); break; }
       case 'random-to-cal': { randomToCalendar(); break; }
       /* ── 📝 같이 쓰는 체크리스트 ── */
-      case 'check-open': { openCheckModal(); break; }
+      case 'check-open': { openCheckModal(el.dataset.from || '', el.dataset.id || ''); break; }
       case 'check-cat': {
         const v = el.dataset.val;
         S.checkCat = (v === 'all' || CHECK_CAT_MAP[v]) ? v : 'all';

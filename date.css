@@ -1386,6 +1386,12 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-tripv-sec{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 .d-tripv-sechead{margin:0 0 8px;font-size:14.5px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .d-tripv-secsub{font-size:11px;color:var(--muted);font-weight:600}
+/* v37 — 여행 상세 모달: 여행 준비물(개별)과 구분되는 공용 체크리스트 열기 버튼 */
+.d-tripv-chkheadrow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.d-tripv-chkheadrow .d-tripv-sechead{margin:0}
+.d-tripv-sharedbtn{flex:none;display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px;border-radius:10px;border:1.5px solid #ffc9d4;background:var(--rose-bg);color:var(--rose-d);font-family:inherit;font-size:12px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer}
+.d-tripv-sharedbtn:hover{background:var(--rose-weak)}
+.d-tripv-sharedbtn:active{transform:scale(.98)}
 .d-tripv-none{font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.5;background:var(--gray);border-radius:12px;padding:11px 12px}
 .d-tripv-day{border:1px solid var(--line);border-radius:14px;padding:9px 11px;margin-bottom:7px;background:#fff}
 .d-tripv-dayhead{display:flex;align-items:baseline;gap:6px;margin-bottom:5px}
