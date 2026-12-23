@@ -1977,9 +1977,9 @@
              location='06:30~19:30 · T2 1출'(시간·근무지), memo=세부 메모, author_label=대상자(교영/승민) */
   const SCHED_TYPES = [
     { v: '약속', color: '#3182f6' },
-    { v: '여행', color: '#8b5cf6' },
-    { v: '기념', color: '#6366f1' },
-    { v: '할일', color: '#38bdf8' },
+    { v: '여행', color: '#3182f6' },
+    { v: '기념', color: '#3182f6' },
+    { v: '할일', color: '#3182f6' },
   ];
   const SCHED_TYPE_SET = new Set(SCHED_TYPES.map(t => t.v));
   const SCHED_TYPE_COLOR = Object.fromEntries(SCHED_TYPES.map(t => [t.v, t.color]));
@@ -2077,10 +2077,10 @@
     return { s, e };
   }
   function calItemColor(it) {
-    if (it.kind === 'schedule') return SCHED_TYPE_COLOR[it.sched.type] || SCHED_TYPE_COLOR['약속'];
-    if (it.kind === 'dday') return ddayRepeat(it.m) === DD_ANNUAL ? '#ff6b9a' : '#f6b73c';
+    if (it.kind === 'schedule') return '#3182f6';
+    if (it.kind === 'dday') return '#ff6b9a';
     if (it.kind === 'trip') return '#0ea5e9';
-    return (it.m && it.m.start_date && it.m.end_date && it.m.end_date > it.m.start_date) ? '#ff7a59' : '#10b981';
+    return '#10b981';
   }
   function calItemTime(it) {
     if (it.kind === 'schedule') return it.sched.time || '';
@@ -2204,9 +2204,9 @@
           </div>
         </div>
         <div class="d-callegend" id="cal-legend" aria-label="범례">
-          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#3182f6"></i><i class="d-cal-dot" style="background:#8b5cf6"></i>약속 일정</span>
-          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#10b981"></i><i class="d-cal-dot" style="background:#ff7a59"></i>기록</span>
-          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#ff6b9a"></i><i class="d-cal-dot" style="background:#f6b73c"></i>기념일</span>
+          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#3182f6"></i>약속 일정</span>
+          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#10b981"></i>기록</span>
+          <span class="d-cal-lg"><i class="d-cal-dot" style="background:#ff6b9a"></i>기념일</span>
           <span class="d-cal-lg"><i class="d-cal-dot" style="background:#0ea5e9"></i>🧳 여행</span>
         </div>
         <div class="d-caldow" aria-hidden="true"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
@@ -2253,7 +2253,7 @@
       const meta = [s.type, (it.m.author_label ? '✍️ ' + shownAuthor(it.m.author_label) : ''), (isMulti ? rangeLabel(it.m) : ''), (it.m.memo ? '📍 ' + it.m.memo : '')].filter(Boolean).join(' · ');
       return `<div class="d-calev d-calev-schedule" id="cal-item-sched-${esc(it.m.id)}">
         <button type="button" class="d-calev-main" data-act="sched-open" data-id="${esc(it.m.id)}" id="cal-sched-open-${esc(it.m.id)}">
-          <i class="d-cal-dot" style="background:${SCHED_TYPE_COLOR[s.type]}"></i>
+          <i class="d-cal-dot" style="background:#3182f6"></i>
           <span class="d-calev-body">
             <span class="d-calev-title">${s.time ? `<b class="d-calev-time">${esc(s.time)}</b> ` : ''}${esc(it.m.title || '일정')}</span>
             <span class="d-calev-meta">${esc(meta)}</span>
