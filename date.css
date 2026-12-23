@@ -1533,3 +1533,61 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-pv-photo img.loaded{opacity:1}
 .d-pv-photo:active{transform:scale(.98)}
 @media (max-width:420px){ .d-pv-photo-grid{grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px} }
+
+/* ═══════════════════════════════════════════
+   v46 — ✍️ 작성자 배지를 날짜 왼쪽 같은 줄로 (타임라인 일반 기록·맛집 카드 · 맛집 탭)
+   ═══════════════════════════════════════════ */
+/* 날짜 줄(.d-card-meta)을 flex 한 줄로: [✍️ 작성자 배지] [날짜 …] — 넘치면 날짜만 말줄임 */
+.d-card-meta{display:flex;align-items:center;gap:5px;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4}
+.d-card-meta-date{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-card-meta .chip.author{flex:none;padding:2px 7px;font-size:10.5px;border-radius:7px;line-height:1.35;font-weight:800}
+.d-tl-place .d-tl-place-meta{display:flex;align-items:center;gap:5px;min-width:0}
+/* 맛집 탭 목록 카드 — 작성자 배지를 날짜 왼쪽에 */
+.d-place-by{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;min-width:0;line-height:1.4}
+.d-place-by .chip.author{flex:none;padding:2px 7px;font-size:10.5px;border-radius:7px;line-height:1.35;font-weight:800}
+.d-place-by-date{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:760px){
+  .d-card-meta{font-size:11.5px;gap:4px}
+  .d-card-meta .chip.author{padding:2px 6px;font-size:10px}
+  .d-place-by .chip.author{padding:2px 6px;font-size:10px}
+}
+
+/* ═══════════════════════════════════════════
+   v46 — 🧳 여행↔기록·맛집 연동 (여행 상세 바로 추가·일자별 미니 카드·기존 기록 연결 피커·여행 배지)
+   ═══════════════════════════════════════════ */
+/* 여행 연결 배지 — 상세 모달(place-view·mem-view) · 타임라인 카드(모바일은 날짜 줄이 빡빡해 상세에만) */
+.chip.trip-link-chip{background:#e8f4fd;border:0;color:#0369a1;padding:2px 7px;font-size:10.5px;font-weight:800;border-radius:7px;line-height:1.35;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:inherit}
+.chip.trip-link-chip:hover{background:#d6ecfb}
+.chip.trip-link-chip:active{transform:scale(.98)}
+.d-card-meta .chip.trip-link-chip{flex:0 1 auto;min-width:0}
+@media (max-width:760px){ .d-card-meta .chip.trip-link-chip{display:none} }
+.d-view-meta .chip.trip-link-chip,.d-pv-meta .chip.trip-link-chip{display:inline-flex;align-items:center}
+/* 여행 상세 — 바로 추가 버튼 줄 */
+.d-tripv-addrow{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+@media (max-width:420px){ .d-tripv-addrow .d-tripv-addbtn{height:30px;padding:0 8px;font-size:11.5px} }
+/* 여행 상세 — 일자별 계획 아래 연결된 맛집·기록 미니 카드 */
+.d-tripv-daylinks{display:flex;flex-direction:column;gap:5px;margin-top:7px}
+.d-tripv-mini{display:flex;align-items:center;gap:7px;width:100%;border:1px solid #ffdbe3;border-radius:11px;padding:6px 8px;background:var(--rose-bg);font-family:inherit;text-align:left;cursor:pointer;min-width:0}
+.d-tripv-mini.is-place{border-color:#ffe4b8;background:#fffaf0}
+.d-tripv-mini:hover{filter:brightness(.985)}
+.d-tripv-mini:active{transform:scale(.995)}
+.d-tripv-miniico{flex:none;width:26px;height:26px;border-radius:8px;background:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1}
+.d-tripv-minibody{flex:1;min-width:0;display:flex;flex-direction:column}
+.d-tripv-minititle{font-size:12.5px;font-weight:800;color:var(--text);letter-spacing:-.02em;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-tripv-minisub{font-size:10.5px;font-weight:600;color:var(--sub);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 기존 기록 연결 피커 모달 */
+.d-trip-link-picker-modal{max-width:520px}
+.d-tlp-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.d-tlp-row{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 9px;background:#fff;font-family:inherit;text-align:left;cursor:pointer;min-width:0}
+.d-tlp-row.on{border-color:#99d4f6;background:#f3faff}
+.d-tlp-row:active{transform:scale(.995)}
+.d-tlp-check{flex:none;width:20px;height:20px;border-radius:6px;border:1.5px solid #c8d0da;background:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff;line-height:1}
+.d-tlp-check.on{background:#0ea5e9;border-color:#0ea5e9}
+.d-tlp-ico{flex:none;width:28px;height:28px;border-radius:9px;background:var(--gray);display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1}
+.d-tlp-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-tlp-titlerow{display:flex;align-items:baseline;gap:6px;min-width:0}
+.d-tlp-title{flex:1;min-width:0;font-size:13px;font-weight:800;color:var(--text);letter-spacing:-.02em;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-tlp-date{flex:none;font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.d-tlp-sub{font-size:11px;font-weight:600;color:var(--sub);line-height:1.35;overflow-wrap:anywhere}
+.d-tlp-state{flex:none;font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+.d-tlp-row.on .d-tlp-state{color:#0369a1}

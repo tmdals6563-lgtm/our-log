@@ -202,14 +202,18 @@
      · 형식: {"_plc":1,"memo":"...","address":"..."} (긴 링크 폴백 시 "url" 추가)
      · 기존 레코드의 평문 memo 는 그대로 읽고, 주소만 들어 있는 평문(예: 금문도 '인천 강화군 길상면 강화동로 187')은
        주소로 분리해 보여 준다 — DB 원본 레코드는 건드리지 않는다. */
-  function placeMemoEncode(memo, address, url) {
+  function placeMemoEncode(memo, address, url, trip) { // v46: 선택 4번째 인자 {tripId, tripEx} — 봉투에 옵셔널 키로 추가
     const m = String(memo == null ? '' : memo).trim();
     const a = String(address == null ? '' : address).trim();
     const u = placeSafeUrl(url);
-    if (!a && !u) return m;
+    const tid = String((trip && trip.tripId) || '');
+    const ex = (trip && Array.isArray(trip.tripEx) ? trip.tripEx : []).filter(x => typeof x === 'string' && x);
+    if (!a && !u && !tid && !ex.length) return m;
     const o = { _plc: 1, memo: m };
     if (a) o.address = a;
     if (u) o.url = u;
+    if (tid) o.tripId = tid;
+    if (ex.length) o.tripEx = ex;
     return JSON.stringify(o);
   }
   function placeLooksLikeAddressOnly(raw) {
@@ -225,12 +229,13 @@
       try {
         const o = JSON.parse(t);
         if (o && o._plc === 1) {
-          return { memo: String(o.memo || ''), address: String(o.address || ''), url: o.url ? placeSafeUrl(o.url) : '', envelope: true };
+          return { memo: String(o.memo || ''), address: String(o.address || ''), url: o.url ? placeSafeUrl(o.url) : '', envelope: true,
+            tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [] };
         }
       } catch (e) { }
     }
-    if (placeLooksLikeAddressOnly(s)) return { memo: '', address: t, url: '', envelope: false };
-    return { memo: s, address: '', url: '', envelope: false };
+    if (placeLooksLikeAddressOnly(s)) return { memo: '', address: t, url: '', envelope: false, tripId: '', tripEx: [] };
+    return { memo: s, address: '', url: '', envelope: false, tripId: '', tripEx: [] };
   }
   function placeParse(m) {
     const loc = String((m && m.location) || '');
@@ -249,7 +254,7 @@
     const mp = placeMemoParts(m && m.memo);
     // url 필드가 없거나 안전하지 않으면 봉투 url · memo 안의 https?:// URL 자동 인식 (기존 레코드 100% 호환)
     if (!url) url = mp.url || placeExtractUrl(mp.memo) || placeExtractUrl(m && m.memo);
-    return { cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || '') };
+    return { cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || ''), tripId: mp.tripId || '', tripEx: mp.tripEx || [] };
   }
   function placeLocation(cat, rating, status, revisit, url) {
     const c = PLACE_CAT_MAP[cat] ? cat : '기타';
@@ -298,6 +303,116 @@
   }
   const PLACE_LOCATION_MAX = 200; // ledger_date_memory_save 의 location 길이 제한
   function placeRegionText(p) { return [p && p.sido, p && p.sigungu].filter(Boolean).join(' '); }
+
+  /* ═══════════════ 🧳 v46 — 여행↔기록·맛집 연동 메타 (DB 스키마 무변경)
+     · 맛집(__place__): 기존 memo JSON 봉투 {"_plc":1,…} 에 옵셔널 "tripId"·"tripEx" 추가(위 placeMemoEncode/Parts).
+     · 일반 기록: 여행 연동이 있을 때만 memo 를 {"_mem":1,"memo":"본문","tripId":"…","tripEx":[…]} 봉투로 저장한다.
+       연동이 없으면 예전처럼 memo 평문 그대로 — 기존 텍스트 100% 호환(memMemoText 로 화면엔 본문만 표시).
+     규칙:
+       · tripId 가 있으면 날짜와 상관없이 그 여행에만 포함(명시 연결)
+       · tripId 가 없으면 여행 기간(start~end)에 날짜가 걸치면 자동 연결
+       · tripEx 에 있는 여행 id 에서는 자동 연결되지 않는다(연결 해제) */
+  function memMemoParts(raw) {
+    const s = String(raw == null ? '' : raw);
+    const t = s.trim();
+    if (t.indexOf('{"_mem":1') === 0 || t.indexOf('{"_mem": 1') === 0) {
+      try {
+        const o = JSON.parse(t);
+        if (o && o._mem === 1) {
+          return { memo: String(o.memo || ''), tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [] };
+        }
+      } catch (e) { }
+    }
+    return { memo: s, tripId: '', tripEx: [] };
+  }
+  function memMemoEncode(memo, tripId, tripEx) {
+    const text = String(memo == null ? '' : memo).trim();
+    const tid = String(tripId || '');
+    const ex = (Array.isArray(tripEx) ? tripEx : []).filter(x => typeof x === 'string' && x);
+    if (!tid && !ex.length) return text;
+    const o = { _mem: 1, memo: text };
+    if (tid) o.tripId = tid;
+    if (ex.length) o.tripEx = ex;
+    return JSON.stringify(o);
+  }
+  function memMemoText(m) { return memMemoParts(m && m.memo).memo; }
+  function itemTripMeta(m) {
+    if (isPlace(m)) { const p = placeParse(m); return { tripId: p.tripId || '', tripEx: p.tripEx || [] }; }
+    const p = memMemoParts(m && m.memo);
+    return { tripId: p.tripId, tripEx: p.tripEx };
+  }
+  function itemTripDateSpan(m) { // 레코드가 걸치는 날짜 범위(맛집은 하루)
+    const rs = TRIP_YMD_RE.test(String((m && m.start_date) || '')) ? m.start_date : (m && m.created_at ? dateKey(m.created_at) : '');
+    if (isPlace(m)) return { s: rs, e: rs };
+    const re0 = TRIP_YMD_RE.test(String((m && m.end_date) || '')) ? m.end_date : rs;
+    return { s: rs, e: (rs && re0 && re0 >= rs) ? re0 : rs };
+  }
+  function tripLinkState(m, tripId, t) {
+    const meta = itemTripMeta(m);
+    if (meta.tripId) return meta.tripId === tripId ? 'explicit' : 'none';
+    if ((meta.tripEx || []).includes(tripId)) return 'excluded';
+    const ts = t && t.start ? String(t.start) : '';
+    if (!TRIP_YMD_RE.test(ts)) return 'none';
+    const te = (t.end && TRIP_YMD_RE.test(String(t.end)) && t.end >= ts) ? t.end : ts;
+    const sp = itemTripDateSpan(m);
+    if (!sp.s) return 'none';
+    return (sp.s <= te && sp.e >= ts) ? 'auto' : 'none';
+  }
+  /* 카드·상세에 붙일 '연결된 여행 1곳' — 명시 연결 우선, 없으면 날짜 자동 연결(출발일 늦은 것 우선) */
+  function tripLinkedTrip(m) {
+    const trips = S.data.trips || [];
+    const meta = itemTripMeta(m);
+    if (meta.tripId) {
+      const tm = trips.find(x => x.id === meta.tripId);
+      return tm ? { trip: tm, state: 'explicit' } : null;
+    }
+    const hits = [];
+    for (const tm of trips) {
+      const t = tripParse(tm);
+      if (tripLinkState(m, tm.id, t) === 'auto') hits.push({ trip: tm, t });
+    }
+    if (!hits.length) return null;
+    hits.sort((a, b) => String(b.t.start).localeCompare(String(a.t.start)));
+    return { trip: hits[0].trip, state: 'auto' };
+  }
+  function tripBadgeHTML(m, idPrefix) {
+    const hit = tripLinkedTrip(m);
+    if (!hit) return '';
+    const title = hit.trip.title || '여행';
+    return `<button type="button" class="chip trip-link-chip" data-act="trip-open-from-item" data-id="${esc(hit.trip.id)}" id="${esc(idPrefix || 'trip-link-badge')}-${esc(hit.trip.id)}" title="${hit.state === 'auto' ? '날짜로 자동 연결된 여행 · 눌러서 보기' : '연결된 여행 · 눌러서 보기'}" aria-label="연결된 여행 ${esc(title)} 보기">🧳 ${esc(title)}</button>`;
+  }
+  function tripOptionsHTML(selectedId) {
+    const list = tripEntries().sort((a, b) => String(b.t.start).localeCompare(String(a.t.start)) || String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')));
+    return `<option value=""${!selectedId ? ' selected' : ''}>연결 안 함</option>` + list.map(x => {
+      const rng = x.t.start ? (x.t.end && x.t.end !== x.t.start ? `${x.t.start} ~ ${x.t.end}` : x.t.start) : '';
+      return `<option value="${esc(x.m.id)}"${selectedId === x.m.id ? ' selected' : ''}>🧳 ${esc(x.m.title || '여행')}${rng ? ` (${esc(rng)})` : ''}</option>`;
+    }).join('');
+  }
+  function tripLinkHintHTML(tripId, startDs, endDs, tripEx) {
+    if (tripId) {
+      const tm = (S.data.trips || []).find(x => x.id === tripId);
+      return tm ? `‘${tm.title || '여행'}’에 연결돼 있어요. 날짜와 상관없이 이 여행에 포함돼요.` : '선택한 여행을 찾을 수 없어요.';
+    }
+    const rs = TRIP_YMD_RE.test(String(startDs || '')) ? String(startDs) : '';
+    if (!rs) return '날짜를 정하면 기간이 겹치는 여행에 자동으로 연결돼요.';
+    const re0 = TRIP_YMD_RE.test(String(endDs || '')) ? String(endDs) : rs;
+    const re = re0 >= rs ? re0 : rs;
+    const hits = tripEntries().filter(x => {
+      const ts = x.t.start; if (!TRIP_YMD_RE.test(ts)) return false;
+      const te = (x.t.end && x.t.end >= ts) ? x.t.end : ts;
+      if (!(rs <= te && re >= ts)) return false;
+      return !(tripEx || []).includes(x.m.id);
+    });
+    return hits.length ? `날짜로 자동 연결돼요: ${hits.map(h => '🧳 ' + (h.m.title || '여행')).join(', ')}` : '선택한 여행이 없으면 타임라인에만 보여요.';
+  }
+  /* 여행 상세 '바로 추가' 프리필 날짜 — 오늘이 여행 기간 안이면 오늘, 아니면 출발일 */
+  function tripDefaultDate(t) {
+    const today = todayKST();
+    const s = (t && t.start) || '';
+    if (!TRIP_YMD_RE.test(s)) return today;
+    const e = (t.end && t.end >= s) ? t.end : s;
+    return (today >= s && today <= e) ? today : s;
+  }
   /* ── ⭐ 맛집 각자 평가(__place_rate__) 헬퍼 — 1인 1레코드 (location=맛집 id, memo=JSON) ── */
   function rateParse(m) {
     let rating = 0, revisit = '';
@@ -1134,7 +1249,7 @@
     if (S.memTag !== 'all') list = list.filter(m => (m.tag || '') === S.memTag);
     const q = String(S.memQuery || '').trim().toLowerCase();
     if (q) {
-      list = list.filter(m => [m.title, m.memo, m.location, m.sido, m.sigungu, m.tag, m.author_label]
+      list = list.filter(m => [m.title, memMemoText(m), m.location, m.sido, m.sigungu, m.tag, m.author_label]
         .filter(Boolean).join(' ').toLowerCase().includes(q));
     }
     list.sort(byDateDesc);
@@ -1231,10 +1346,13 @@
   function memoryCardHTML(m) {
     const photos = m.photos || [];
     const first = photos.length ? photos[0].id : null;
+    // v46: 작성자 배지(✍️)는 날짜 왼쪽 같은 줄로 이동 — 1줄 칩 줄에는 태그 등 다른 칩만 남기고, 없으면 칩 줄 자체를 그리지 않는다(빈 줄 방지)
     const chips = [
       m.tag ? `<span class="chip tag">${esc(m.tag)}</span>` : '',
-      m.author_label ? `<span class="chip author">✍️ ${esc(shownAuthor(m.author_label))}</span>` : '',
     ].filter(Boolean).join('');
+    const authorHtml = m.author_label ? `<span class="chip author d-card-author">✍️ ${esc(shownAuthor(m.author_label))}</span>` : '';
+    const dateTxt = rangeLabel(m);
+    const tripBadge = tripBadgeHTML(m, 'card-trip'); // v46: 여행 연결 배지(데스크톱 메타 줄 · 모바일은 CSS로 숨겨 상세에만)
     // 가로형 컴팩트 카드: 왼쪽 정사각형 썸네일 + 오른쪽 텍스트 (사진 없으면 이모지 플레이스홀더)
     return `<div class="d-card d-card-row" role="button" tabindex="0" data-act="mem-open" data-id="${m.id}" aria-label="${esc(m.title)} 상세 보기">
       <div class="d-cover${first ? '' : ' is-empty'}">
@@ -1246,7 +1364,7 @@
           ${chips ? `<div class="d-card-chips">${chips}</div>` : ''}
           <div class="d-card-title">${esc(m.title)}</div>
         </div>
-        <div class="d-card-meta">${esc(rangeLabel(m))}</div>
+        ${(authorHtml || dateTxt || tripBadge) ? `<div class="d-card-meta">${authorHtml}${dateTxt ? `<span class="d-card-meta-date">${esc(dateTxt)}</span>` : ''}${tripBadge}</div>` : ''}
         ${regionLine(m) ? `<div class="d-card-loc">📍 ${esc(regionLine(m))}</div>` : ''}
         <div class="d-card-social">
           <button type="button" class="d-heart-pill${isLikedByMe(m.id) ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" aria-pressed="${isLikedByMe(m.id)}" aria-label="하트 ${heartsFor(m.id).length}개">♥ ${heartsFor(m.id).length}</button>
@@ -3067,53 +3185,84 @@
       </button>`;
   }
 
-  /* 일정 계획(일자별) 읽기 전용 렌더 — 여행 상세 모달 */
-  function tripPlanViewHTML(t) {
-    if (!(t.plan || []).length) return `<div class="d-tripv-none" id="trip-view-plan-empty">아직 일정이 없어요 · 수정에서 일자별 계획을 추가해 보세요</div>`;
-    const days = Math.min(60, Math.max(tripDayCount(t), ...t.plan.map(p => Number(p.day) || 1)));
+  /* 일정 계획(일자별) 읽기 전용 렌더 — 여행 상세 모달 (v46: 그 날짜에 연결된 맛집·기록 미니 카드를 함께 보여 준다) */
+  function tripPlanViewHTML(t, m) {
+    const tripId = m ? m.id : '';
+    const linked = tripId ? tripLinkedItems(t, tripId) : [];
+    const dayLinks = new Map();
+    if (tripId && TRIP_YMD_RE.test(t.start)) {
+      const end = (t.end && t.end >= t.start) ? t.end : t.start;
+      for (const it of linked) {
+        const ds = it.date;
+        if (!ds) continue;
+        let day = null;
+        if (ds >= t.start && ds <= end) day = diffDaysDs(ds, t.start) + 1;
+        else if (it.rangeEnd && it.rangeEnd >= t.start && ds <= end) day = 1; // 기간 전에 시작해 여행과 겹치는 기록
+        if (day != null && day >= 1) {
+          if (!dayLinks.has(day)) dayLinks.set(day, []);
+          dayLinks.get(day).push(it);
+        }
+      }
+    }
+    if (!(t.plan || []).length && !linked.length) return `<div class="d-tripv-none" id="trip-view-plan-empty">아직 일정이 없어요 · 수정에서 일자별 계획을 추가해 보세요</div>`;
+    const planDays = (t.plan || []).map(p => Number(p.day) || 1);
+    const days = Math.min(60, Math.max(tripDayCount(t), ...planDays, ...dayLinks.keys(), 1));
     let html = '';
     for (let d = 1; d <= days; d++) {
-      const items = t.plan.filter(p => (Number(p.day) || 1) === d);
-      if (!items.length) continue;
+      const items = (t.plan || []).filter(p => (Number(p.day) || 1) === d);
+      const lk = dayLinks.get(d) || [];
+      if (!items.length && !lk.length) continue;
       const dateTxt = TRIP_YMD_RE.test(t.start) ? shortDate(addDaysDs(t.start, d - 1)) : '';
       html += `<div class="d-tripv-day" id="trip-view-day-${d}">
-          <div class="d-tripv-dayhead"><b>Day ${d}</b>${dateTxt ? `<span>${esc(dateTxt)}</span>` : ''}<small>${items.length}개</small></div>
-          <ul class="d-tripv-planlist">${items.map(p => `<li>${esc(p.text)}</li>`).join('')}</ul>
+          <div class="d-tripv-dayhead"><b>Day ${d}</b>${dateTxt ? `<span>${esc(dateTxt)}</span>` : ''}<small>${items.length + lk.length}개</small></div>
+          ${items.length ? `<ul class="d-tripv-planlist">${items.map(p => `<li>${esc(p.text)}</li>`).join('')}</ul>` : ''}
+          ${lk.length ? `<div class="d-tripv-daylinks" id="trip-view-day-links-${d}">${lk.map(it => tripMiniCardHTML(it, tripId, d)).join('')}</div>` : ''}
         </div>`;
     }
     return html || `<div class="d-tripv-none" id="trip-view-plan-empty">아직 일정이 없어요</div>`;
   }
 
-  /* v38 — 🧳 여행 기간(start ~ end · 하루짜리면 당일)에 해당하는 일반 기록·맛집 기록을 날짜순으로 모은다.
-     · 일반 기록은 기간이 겹치면 포함(start_date~end_date), 맛집 기록은 start_date 가 기간 안에 있으면 포함 */
-  function tripLinkedItems(t) {
+  /* v46 — 🧳 여행↔기록·맛집 연동: 명시 연결(tripId)은 날짜와 상관없이 포함하고,
+     tripId 가 없는 기존 항목은 v38처럼 여행 기간(start~end)과 날짜가 겹치면 자동 연결한다(tripEx 로 제외 가능). */
+  function tripLinkedItems(t, tripId) {
     const s = t && t.start ? String(t.start) : '';
-    if (!TRIP_YMD_RE.test(s)) return [];
     const e0 = t && t.end ? String(t.end) : '';
-    const end = (TRIP_YMD_RE.test(e0) && e0 >= s) ? e0 : s;
+    const end = (TRIP_YMD_RE.test(s) && TRIP_YMD_RE.test(e0) && e0 >= s) ? e0 : s;
     const out = [];
     for (const m of (S.data.memories || [])) {
-      const rs = TRIP_YMD_RE.test(String(m.start_date || '')) ? m.start_date : (m.created_at ? dateKey(m.created_at) : '');
-      if (!rs) continue;
-      const re0 = TRIP_YMD_RE.test(String(m.end_date || '')) ? m.end_date : rs;
-      const re = re0 >= rs ? re0 : rs;
-      if (rs <= end && re >= s) {
-        const sub = [regionLine(m), (re > rs ? rangeLabel(m) : '')].filter(Boolean).join(' · ');
-        out.push({ kind: 'mem', id: m.id, date: rs, title: m.title || '기록', icon: '📸', sub });
-      }
+      const st = tripId ? tripLinkState(m, tripId, t) : 'none';
+      if (st !== 'explicit' && st !== 'auto') continue;
+      const sp = itemTripDateSpan(m);
+      if (st === 'auto' && (!TRIP_YMD_RE.test(s) || !sp.s)) continue;
+      const sub = [regionLine(m), (sp.e > sp.s ? rangeLabel(m) : '')].filter(Boolean).join(' · ');
+      out.push({ kind: 'mem', id: m.id, date: sp.s, rangeEnd: sp.e, title: m.title || '기록', icon: '📸', sub, linkState: st });
     }
     for (const m of (S.data.places || [])) {
-      const rs = TRIP_YMD_RE.test(String(m.start_date || '')) ? m.start_date : (m.created_at ? dateKey(m.created_at) : '');
-      if (!rs || rs < s || rs > end) continue;
+      const st = tripId ? tripLinkState(m, tripId, t) : 'none';
+      if (st !== 'explicit' && st !== 'auto') continue;
+      const sp = itemTripDateSpan(m);
+      if (st === 'auto' && (!TRIP_YMD_RE.test(s) || !sp.s)) continue;
       const p = placeParse(m);
       const rg = placeRegionText(m);
-      out.push({ kind: 'place', id: m.id, date: rs, title: m.title || '맛집', icon: placeCatIcon(p.cat), sub: `${placeCatLabel(p.cat)}${rg ? ' · ' + rg : ''}` });
+      out.push({ kind: 'place', id: m.id, date: sp.s, rangeEnd: sp.e, title: m.title || '맛집', icon: placeCatIcon(p.cat), sub: `${placeCatLabel(p.cat)}${rg ? ' · ' + rg : ''}`, linkState: st });
     }
     out.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)));
     return out;
   }
+  /* 일자별 계획 아래에 붙는 연결 맛집·기록 미니 카드(클릭 시 상세 · 닫으면 이 여행 상세로 복귀) */
+  function tripMiniCardHTML(it, tripId, day) {
+    const isPlace = it.kind === 'place';
+    const attrs = isPlace
+      ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`
+      : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`;
+    return `<button type="button" class="d-tripv-mini${isPlace ? ' is-place' : ''}" ${attrs} id="trip-mini-${day}-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기">
+        <span class="d-tripv-miniico" aria-hidden="true">${it.icon}</span>
+        <span class="d-tripv-minibody"><b class="d-tripv-minititle">${esc(it.title)}</b>${it.sub ? `<small class="d-tripv-minisub">${esc(it.sub)}</small>` : ''}</span>
+        <span class="d-tripv-linkarr" aria-hidden="true">›</span>
+      </button>`;
+  }
   function tripLinkedSectionHTML(m, t) {
-    const items = tripLinkedItems(t);
+    const items = tripLinkedItems(t, m.id);
     const thisYear = todayKST().slice(0, 4);
     const rows = items.map(it => {
       const isPlace = it.kind === 'place';
@@ -3132,11 +3281,119 @@
     }).join('');
     const body = items.length
       ? `<div class="d-tripv-links" id="trip-view-linked-list">${rows}</div>`
-      : `<div class="d-tripv-linkedempty" id="trip-view-linked-empty"><span>아직 이 기간에 남긴 기록·맛집이 없어요</span><button type="button" class="d-tripv-addbtn" data-act="trip-linked-add" data-id="${esc(m.id)}" id="trip-view-linked-add-btn">＋ 기록 추가</button></div>`;
+      : `<div class="d-tripv-linkedempty" id="trip-view-linked-empty"><span>아직 이 여행에 연결된 기록·맛집이 없어요 · 위 버튼으로 바로 추가하거나 기존 기록을 연결해 보세요</span></div>`;
     return `<section class="d-tripv-sec" id="trip-view-linked-sec" aria-label="이 여행의 기록·맛집">
         <h4 class="d-tripv-sechead">📸 이 여행의 기록·맛집 <span class="d-tripv-secsub" id="trip-view-linked-count">${items.length}개</span></h4>
+        <div class="d-tripv-addrow" id="trip-view-addbtns" role="group" aria-label="이 여행에 기록·맛집 추가">
+          <button type="button" class="d-tripv-addbtn" data-act="trip-add-place" data-id="${esc(m.id)}" id="trip-add-place-btn">🍽️ 맛집·카페 추가</button>
+          <button type="button" class="d-tripv-addbtn" data-act="trip-add-mem" data-id="${esc(m.id)}" id="trip-add-mem-btn">📸 기록·장소 추가</button>
+          <button type="button" class="d-tripv-addbtn" data-act="trip-link-picker" data-id="${esc(m.id)}" id="trip-link-picker-btn">🔗 기존 기록 연결</button>
+        </div>
         ${body}
       </section>`;
+  }
+  /* v46 — 🔗 기존 기록 연결 피커 모달: 아직 이 여행에 안 붙은 기록·맛집을 눌러 연결/해제 */
+  let tripLinkBusy = false;
+  function tripLinkPickerModalHTML(tripRec) {
+    const t = tripParse(tripRec);
+    const thisYear = todayKST().slice(0, 4);
+    const all = [];
+    for (const m of (S.data.memories || [])) all.push({ kind: 'mem', m });
+    for (const m of (S.data.places || [])) all.push({ kind: 'place', m });
+    all.sort((a, b) => String(itemTripDateSpan(b.m).s || '').localeCompare(String(itemTripDateSpan(a.m).s || '')) || String((a.m.title || '')).localeCompare(String(b.m.title || '')));
+    const rows = all.map(({ kind, m }) => {
+      const st = tripLinkState(m, tripRec.id, t);
+      const on = st === 'explicit' || st === 'auto';
+      const isPlace = kind === 'place';
+      const p = isPlace ? placeParse(m) : null;
+      const ds = itemTripDateSpan(m).s;
+      const dateTxt = ds ? (ds.slice(0, 4) === thisYear ? shortDate(ds) : fullDateLabel(ds)) : '';
+      const meta = itemTripMeta(m);
+      let note = '';
+      if (on) note = st === 'explicit' ? '직접 연결됨' : '날짜로 자동 연결';
+      else if (meta.tripId) {
+        const other = (S.data.trips || []).find(x => x.id === meta.tripId);
+        note = other ? `🧳 다른 여행: ${other.title || '여행'}` : '';
+      } else if (st === 'excluded') note = '이 여행에서 뺌';
+      const icon = isPlace ? placeCatIcon(p.cat) : tagEmoji(m.tag);
+      const rg = isPlace ? placeRegionText(m) : '';
+      const sub = isPlace ? `${placeCatLabel(p.cat)}${rg ? ' · ' + rg : ''}` : regionLine(m);
+      return `<button type="button" class="d-tlp-row${on ? ' on' : ''}" data-act="trip-link-toggle" data-trip-id="${esc(tripRec.id)}" data-kind="${kind}" data-id="${esc(m.id)}" id="tlp-row-${kind}-${esc(m.id)}" role="checkbox" aria-checked="${on}" aria-label="${esc(m.title || '기록')} ${on ? '이 여행에서 연결 해제' : '이 여행에 연결'}">
+          <span class="d-tlp-check${on ? ' on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span>
+          <span class="d-tlp-ico" aria-hidden="true">${icon}</span>
+          <span class="d-tlp-body">
+            <span class="d-tlp-titlerow"><b class="d-tlp-title">${esc(m.title || (isPlace ? '맛집' : '기록'))}</b>${dateTxt ? `<span class="d-tlp-date">${esc(dateTxt)}</span>` : ''}</span>
+            <span class="d-tlp-sub">${esc([sub, note].filter(Boolean).join(' · '))}</span>
+          </span>
+          <span class="d-tlp-state">${on ? (st === 'explicit' ? '연결됨' : '자동') : '연결'}</span>
+        </button>`;
+    }).join('');
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-trip-modal d-trip-link-picker-modal" id="trip-link-picker-modal" role="dialog" aria-modal="true" aria-labelledby="trip-link-picker-title">
+        <div class="modal-head"><h3 class="modal-title" id="trip-link-picker-title">🔗 기존 기록 연결 · <span id="trip-link-picker-tripname">${esc(tripRec.title || '여행')}</span></h3><button type="button" class="icon-btn" data-act="modal-close" id="trip-link-picker-close-x" aria-label="닫기">✕</button></div>
+        <div class="modal-body">
+          <div class="d-hint" id="trip-link-picker-hint">이 여행에 붙일 기록·맛집을 눌러 연결하세요. 연결된 항목을 다시 누르면 이 여행에서 빠져요(날짜로 자동 연결된 항목은 해제해도 기억해요).</div>
+          <div class="d-tlp-list" id="trip-link-picker-list" role="group" aria-label="기록·맛집 연결 목록">${rows || `<div class="d-tripv-none" id="trip-link-picker-empty">아직 연결할 기록·맛집이 없어요</div>`}</div>
+          <div class="modal-foot" style="margin-top:14px"><span class="spacer"></span><button type="button" class="btn btn-primary" data-act="modal-close" id="trip-link-picker-close-btn">완료</button></div>
+        </div>
+      </div></div>`;
+  }
+  async function toggleTripLinkItem(tripId, kind, id) {
+    if (!tripId || !id || tripLinkBusy) return;
+    const tr = (S.data.trips || []).find(x => x.id === tripId);
+    if (!tr) return;
+    const t = tripParse(tr);
+    const isPlace = kind === 'place';
+    const list = isPlace ? (S.data.places || []) : (S.data.memories || []);
+    const m = list.find(x => x.id === id);
+    if (!m) return;
+    const meta = itemTripMeta(m);
+    const st = tripLinkState(m, tripId, t);
+    const on = st === 'explicit' || st === 'auto';
+    let nextTripId = meta.tripId || '';
+    let nextEx = (meta.tripEx || []).slice();
+    if (on) {
+      if (st === 'explicit') nextTripId = '';
+      const sp = itemTripDateSpan(m);
+      const ts = t.start, te = (t.end && t.end >= ts) ? t.end : ts;
+      if (TRIP_YMD_RE.test(ts) && sp.s && sp.s <= te && sp.e >= ts) {
+        if (!nextEx.includes(tripId)) nextEx.push(tripId); // 날짜 자동 연결로 다시 붙지 않게 제외 기억
+      }
+    } else {
+      nextTripId = tripId;
+      nextEx = nextEx.filter(x => x !== tripId);
+    }
+    tripLinkBusy = true;
+    try {
+      let payload;
+      if (isPlace) {
+        const p = placeParse(m);
+        const co = placeRecordCoords(m);
+        const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
+        const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: nextTripId, tripEx: nextEx });
+        payload = {
+          id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
+          sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
+          tag: PLACE_TAG, author_label: m.author_label || null, memo: memoField || null,
+          lat: co ? co.lat : null, lng: co ? co.lng : null,
+        };
+      } else {
+        const mm = memMemoParts(m.memo);
+        payload = {
+          id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
+          sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
+          tag: m.tag || null, author_label: m.author_label || null,
+          memo: memMemoEncode(mm.memo, nextTripId, nextEx) || null,
+        };
+      }
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '여행 연결을 저장하지 못했어요');
+      await loadData();
+      rerenderPreserving();
+      toast(on ? `‘${m.title || '기록'}’을(를) 이 여행에서 뺐어요` : `‘${m.title || '기록'}’을(를) 이 여행에 연결했어요`);
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '여행 연결을 저장하지 못했어요', true);
+    } finally { tripLinkBusy = false; }
   }
 
   /* 🧳 여행 상세 모달 — 일정 계획 보기 · 체크리스트 바로 체크 토글(즉시 DB 저장) · 수정/삭제 */
@@ -3172,7 +3429,7 @@
           ${tripLinkedSectionHTML(m, t)}
           <section class="d-tripv-sec" id="trip-view-plan-sec" aria-label="일정 계획">
             <h4 class="d-tripv-sechead">🗓️ 일정 계획</h4>
-            <div id="trip-view-plan">${tripPlanViewHTML(t)}</div>
+            <div id="trip-view-plan">${tripPlanViewHTML(t, m)}</div>
           </section>
           <section class="d-tripv-sec" id="trip-view-chk-sec" aria-label="체크리스트">
             <div class="d-tripv-chkheadrow">
@@ -3270,10 +3527,11 @@
     pushHist('modal:trip-edit');
     renderModal();
   }
-  function openTripView(id) {
+  function openTripView(id, backTo) {
     const m = (S.data.trips || []).find(x => x.id === id);
     if (!m) { toast('여행을 찾을 수 없어요', true); return; }
     S.modal = { type: 'trip-view', id };
+    if (backTo) S.modal.backTo = backTo;
     pushHist('modal:trip-view');
     renderModal();
   }
@@ -3939,6 +4197,22 @@
       renderModal();
       return;
     }
+    // v46 — 🔗 기존 기록 연결 피커 닫기·뒤로가기 → 그 여행 상세 모달로 복귀
+    if (S.modal && S.modal.type === 'trip-link-picker') {
+      const backTripId = S.modal.tripId;
+      S.modal = backTripId ? { type: 'trip-view', id: backTripId } : null;
+      histLastKey = '';
+      renderModal();
+      return;
+    }
+    // v46 — 상세 모달의 여행 배지로 연 여행 상세 → 닫기·뒤로가기 시 원래 상세 모달로 복귀
+    if (S.modal && S.modal.type === 'trip-view' && S.modal.backTo) {
+      const back = S.modal.backTo;
+      S.modal = back;
+      histLastKey = '';
+      renderModal();
+      return;
+    }
     closeDraftCleanup();
     S.ddayDraft = null;
     S.schedDraft = null;
@@ -4023,6 +4297,9 @@
         if (tr) html = tripDetailModalHTML(tr);
       } else if (S.modal.type === 'trip-edit') {
         html = tripEditModalHTML();
+      } else if (S.modal.type === 'trip-link-picker') {
+        const trp = (S.data.trips || []).find(x => x.id === S.modal.tripId);
+        if (trp) html = tripLinkPickerModalHTML(trp);
       }
     }
     clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
@@ -4264,7 +4541,7 @@
           ${sumBadges ? `<div class="d-place-badges d-place-sum-badges">${sumBadges}</div>` : ''}
           ${(p.address || region) ? `<div class="d-place-region d-place-addr" id="place-addr-${esc(m.id)}">📍 ${esc(p.address || region)}</div>` : ''}
           ${memoShow ? `<div class="d-place-memo">${esc(memoShow)}</div>` : ''}
-          <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
+          ${(m.author_label || m.start_date) ? `<div class="d-place-by">${m.author_label ? `<span class="chip author">✍️ ${esc(shownAuthor(m.author_label))}</span>` : ''}${m.start_date ? `<span class="d-place-by-date">${esc(m.start_date)}</span>` : ''}</div>` : ''}
           <div class="d-card-social d-place-social">
             <button type="button" class="d-heart-pill${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-pill-${esc(m.id)}" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${heartN}</button>
             ${cmN ? `<span class="d-cm-pill">💬 ${cmN}</span>` : ''}
@@ -4278,7 +4555,7 @@
       </div>
     </div>`;
   }
-  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42 → v45) — 1줄 작성자 배지, 2줄 [맛집] [가볼 곳/다녀옴] + 가게 이름(배지를 이름 왼쪽에), 3줄 날짜, 4줄 위치, 5줄 ♥·💬·별점·카카오맵
+  function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42 → v45 → v46) — 1줄 [맛집] [가볼 곳/다녀옴] + 가게 이름(배지를 이름 왼쪽에), 2줄 [✍️ 작성자] + 날짜(작성자 배지를 날짜 왼쪽에), 3줄 위치, 4줄 ♥·💬·별점·카카오맵
     const p = placeParse(m);
     const photos = m.photos || [];
     const first = photos.length ? photos[0].id : null;
@@ -4289,7 +4566,9 @@
     const kakaoHref = placeKakaoOpenUrl(m, p);
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
     const authorTxt = m.author_label ? shownAuthor(m.author_label) : '';
-    const metaTxt = dateTxt; // v42: 작성자(✍️)는 1줄 배지 줄로 옮겨 날짜 줄은 날짜만 표시
+    const authorHtml = authorTxt ? `<span class="chip author d-tl-place-author">✍️ ${esc(authorTxt)}</span>` : '';
+    const metaTxt = dateTxt; // v46: 작성자 배지는 날짜 왼쪽 같은 줄로 — 1줄 칩 줄(작성자만 있던 줄)은 없앤다
+    const tripBadge = tripBadgeHTML(m, 'tl-place-trip');
     const sum = placeRateSummary(m.id);
     const avg = placeRateAvgLabel(sum, true);
     const yesN = sum.list.filter(x => x.revisit === 'yes').length;
@@ -4309,14 +4588,13 @@
       </div>
       <div class="d-card-body">
         <div class="d-card-top">
-          ${authorTxt ? `<div class="d-card-chips d-tl-place-chips"><span class="chip author d-tl-place-author">✍️ ${esc(authorTxt)}</span></div>` : ''}
           <div class="d-tl-place-titlerow">
             <span class="d-place-badge cat d-tl-place-badge">${esc(placeCatLabel(p.cat))}</span>
             <span class="d-place-badge ${want ? 'want' : 'visited'} d-tl-place-status">${want ? '가볼 곳' : '다녀옴'}</span>
             <span class="d-tl-place-name">${esc(m.title)}</span>
           </div>
         </div>
-        ${metaTxt ? `<div class="d-card-meta d-tl-place-meta">${esc(metaTxt)}</div>` : ''}
+        ${(authorHtml || metaTxt || tripBadge) ? `<div class="d-card-meta d-tl-place-meta">${authorHtml}${metaTxt ? `<span class="d-card-meta-date">${esc(metaTxt)}</span>` : ''}${tripBadge}</div>` : ''}
         ${locText ? `<div class="d-card-loc d-tl-place-addr" id="tl-place-addr-${esc(m.id)}">📍 ${esc(locText)}</div>` : ''}
         ${memoShow ? `<div class="d-card-memo">${esc(memoShow)}</div>` : ''}
         <div class="d-card-social d-tl-place-actions">
@@ -4364,6 +4642,10 @@
         <div class="field"><label>유형</label><div class="d-place-opts" role="group" aria-label="유형">${catBtns}</div></div>
         <div class="field"><label>상태</label><div class="d-place-opts" role="group" aria-label="방문 상태">${statusBtns}</div></div>
         <div class="field"><label for="place-addr">주소 <span class="d-opt">(선택)</span></label><input class="input" id="place-addr" data-pd="address" maxlength="150" placeholder="예: 인천광역시 강화군 길상면 강화동로 187" value="${esc(d.address || '')}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
+        <div class="field"><label for="place-trip">여행 연결 <span class="d-opt">(선택)</span></label>
+          <select class="select" id="place-trip" data-change="place-trip" ${d.busy ? 'disabled' : ''}>${tripOptionsHTML(d.tripId || '')}</select>
+          <div class="d-hint" id="place-trip-hint">${esc(tripLinkHintHTML(d.tripId || '', d.start_date, d.start_date, d.tripEx || []))}</div>
+        </div>
         <div class="field"><label for="place-memo">한 줄 평 · 추천 메뉴 <span class="d-opt">(선택)</span></label><input class="input" id="place-memo" data-pd="memo" maxlength="200" placeholder="예: 흑임자 콩국수 추천 · 웨이팅 있음" value="${esc(d.memo)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="field">
           <label>사진 <span style="font-weight:600;color:var(--muted)">(${photoCount}장 · 최대 너비 1200px JPEG 자동 압축)</span></label>
@@ -4843,10 +5125,12 @@
     pickPlaceKakaoResult(i); // 가게명·유형·지역·링크·메모 자동 입력 + renderModalKeepScroll()
   }
 
-  /* v38 — 맛집 수정 폼을 닫을 때 돌아갈 모달: 수정이면 그 맛집 상세(place-view · 출처 유지), 새 추가면 null(맛집 탭) */
+  /* v38 — 맛집 수정 폼을 닫을 때 돌아갈 모달: 수정이면 그 맛집 상세(place-view · 출처 유지), 새 추가면 null(맛집 탭)
+     v46 — 여행 상세에서 「🍽️ 맛집·카페 추가」로 연 새 추가면 그 여행 상세(trip-view)로 복귀 */
   function placeBackModal() {
     const b = S.placeBack;
     if (b && b.type === 'view' && b.id) return { type: 'place-view', id: b.id, from: b.from || 'page', tripId: b.tripId || null, photoIdx: 0, zoom: false };
+    if (b && b.type === 'trip' && b.id) return { type: 'trip-view', id: b.id };
     return null;
   }
   function openPlaceDetail(id, from, tripId) {
@@ -4858,18 +5142,20 @@
     pushHist('modal:place-view');
     renderModal();
   }
-  function openPlaceEdit(id) {
+  function openPlaceEdit(id, opts) {
+    const o = opts || {};
     let m = null;
     if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
-    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '', memo: '', address: '' };
+    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '', memo: '', address: '', tripId: '', tripEx: [] };
     const prev = S.modal;
     S.placeRateOpen = false;
     // v38: 수정은 직전 맛집 상세(place-view)로 복귀 — 그 상세가 어디서 왔는지(from·tripId)도 그대로 기억한다
+    // v46: 여행 상세에서 연 새 추가는 저장·취소 시 그 여행 상세로 복귀한다
     S.placeBack = m
       ? ((prev && prev.type === 'place-view' && prev.id === m.id)
         ? { type: 'view', id: m.id, from: prev.from || 'page', tripId: prev.tripId || null }
         : { type: 'view', id: m.id, from: 'page', tripId: null })
-      : null;
+      : (o.tripId ? { type: 'trip', id: o.tripId } : null);
     S.placeDraft = {
       id: m ? m.id : null,
       title: m ? (m.title || '') : '',
@@ -4880,7 +5166,9 @@
       lat: m ? (placeRecordCoords(m) ? placeRecordCoords(m).lat : null) : null,
       lng: m ? (placeRecordCoords(m) ? placeRecordCoords(m).lng : null) : null,
       memo: m ? placeMemoText(m, p) : '',
-      start_date: m ? (m.start_date || todayKST()) : todayKST(),
+      tripId: m ? (p.tripId || '') : (o.tripId || ''), // v46: 여행 연결(선택)
+      tripEx: m ? (p.tripEx || []).slice() : [],
+      start_date: m ? (m.start_date || todayKST()) : (o.start_date || todayKST()),
       author_label: (m && m.author_label) || currentAuthor(),
       existingPhotos: m ? (m.photos || []).slice() : [],   // v45: 저장된 사진 보존 + 추가/삭제
       removedPhotoIds: new Set(),
@@ -4922,7 +5210,8 @@
       urlInMemo = true;
     }
     // v34: memo 컬럼에는 한 줄 평·추천 메뉴와 주소를 호환 JSON 봉투로 함께 보관(주소·긴 링크가 없으면 예전처럼 평문)
-    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '');
+    // v46: 여행 연결(tripId·tripEx)도 같은 봉투에 옵셔널 키로 함께 보관한다
+    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [] });
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     const wasEdit = !!d.id;
     d.busy = true; renderModalKeepScroll();
@@ -4977,8 +5266,11 @@
       S.placeBack = null;
       await loadData();
       // v38: 수정 완료 → 최신 수정값으로 그 맛집 상세 모달(place-view)로 바로 복귀 · 새 추가 → 맛집 탭 목록
+      // v46: 여행 상세에서 연 새 추가는 그 여행 상세(trip-view)로 복귀
       S.placeRateOpen = false;
-      S.modal = (wasEdit && savedId) ? { type: 'place-view', id: savedId, from: (back && back.from) || 'page', tripId: (back && back.tripId) || null } : null;
+      S.modal = (wasEdit && savedId)
+        ? { type: 'place-view', id: savedId, from: (back && back.type === 'view' && back.from) || 'page', tripId: (back && back.type === 'view' && back.tripId) || null }
+        : (back && back.type === 'trip' && back.id ? { type: 'trip-view', id: back.id } : null);
       histLastKey = '';
       const y = window.scrollY;
       render(); window.scrollTo(0, y);
@@ -5189,6 +5481,7 @@
               ${(p.address || region) ? `<span class="d-pv-meta-item d-pv-meta-pin" id="place-view-region">📍 ${esc(p.address || region)}</span>` : ''}
               ${dateTxt ? `<span class="d-pv-meta-item" id="place-view-date">🗓️ ${esc(dateTxt)}</span>` : ''}
               <span class="d-pv-meta-item" id="place-view-author">✍️ ${esc(shownAuthor(m.author_label) || currentAuthor())}</span>
+              ${tripBadgeHTML(m, 'place-view-trip') ? `<span class="d-pv-meta-item" id="place-view-trip-wrap">${tripBadgeHTML(m, 'place-view-trip')}</span>` : ''}
             </div>
           </div>
         </div>
@@ -5292,10 +5585,10 @@
           <div class="d-view-photo">${gallery}${thumbs}</div>
           <div class="d-view-info">
             <div class="d-view-title">${esc(m.title)}</div>
-            <div class="d-view-meta">${chips}<span>${esc(rangeLabel(m))}</span>${regionLine(m) ? `<span>📍 ${esc(regionLine(m))}</span>` : ''}${regionLabel(m) ? `<button type="button" class="d-view-mapbtn" data-act="mem-show-map" data-id="${m.id}" id="mem-show-map-btn">🗺️ 지도에서 보기</button>` : ''}<span class="d-heart-slot" id="mem-heart-slot"><button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>${heartNames.length ? `<span class="d-heart-who" id="mem-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}</span></div>
+            <div class="d-view-meta">${chips}<span>${esc(rangeLabel(m))}</span>${regionLine(m) ? `<span>📍 ${esc(regionLine(m))}</span>` : ''}${tripBadgeHTML(m, 'mem-view-trip')}${regionLabel(m) ? `<button type="button" class="d-view-mapbtn" data-act="mem-show-map" data-id="${m.id}" id="mem-show-map-btn">🗺️ 지도에서 보기</button>` : ''}<span class="d-heart-slot" id="mem-heart-slot"><button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>${heartNames.length ? `<span class="d-heart-who" id="mem-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}</span></div>
           </div>
         </div>
-        ${m.memo ? `<div class="d-view-memo">${esc(m.memo)}</div>` : ''}
+        ${memMemoText(m) ? `<div class="d-view-memo">${esc(memMemoText(m))}</div>` : ''}
         ${memCommentsHTML(m, cmts)}
         <div class="modal-foot" style="margin-top:16px">
           <button class="btn btn-danger" data-act="mem-delete" data-id="${m.id}">삭제</button>
@@ -5324,6 +5617,10 @@
         <div class="field-row">
           <div class="field"><label for="mem-start">시작일</label><input class="input" id="mem-start" type="date" data-input="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
           <div class="field"><label for="mem-end">종료일 (여러 날이면)</label><input class="input" id="mem-end" type="date" data-input="end_date" value="${esc(d.end_date || '')}" ${d.busy ? 'disabled' : ''}></div>
+        </div>
+        <div class="field"><label for="mem-trip">여행 연결 <span class="d-opt">(선택)</span></label>
+          <select class="select" id="mem-trip" data-change="mem-trip" ${d.busy ? 'disabled' : ''}>${tripOptionsHTML(d.tripId || '')}</select>
+          <div class="d-hint" id="mem-trip-hint">${esc(tripLinkHintHTML(d.tripId || '', d.start_date, d.end_date, d.tripEx || []))}</div>
         </div>
         ${d.geoNotice ? `<div class="d-exif-notice ${esc(d.geoNotice.kind || 'gps')}" id="geo-locate-notice" role="status"><span>${esc(d.geoNotice.text)}</span></div>` : ''}
         <div class="field-row">
@@ -5519,6 +5816,7 @@
   function openMemoryEdit(memId, opts) {
     const mem = memId ? S.data.memories.find(m => m.id === memId) : null;
     const o = opts || {};
+    const mm = mem ? memMemoParts(mem.memo) : { memo: '', tripId: '', tripEx: [] };
     const d = {
       id: mem ? mem.id : null,
       title: mem ? mem.title : (o.title || ''),
@@ -5529,7 +5827,10 @@
       location: mem ? (mem.location || '') : (o.location || ''),
       tag: mem ? (mem.tag || '') : '',
       author_label: (mem && mem.author_label) || currentAuthor(),
-      memo: mem ? (mem.memo || '') : (o.memo || ''),
+      memo: mem ? mm.memo : (o.memo || ''),
+      tripId: mem ? mm.tripId : (o.tripId || ''), // v46: 여행 연결(선택)
+      tripEx: mem ? mm.tripEx.slice() : [],
+      fromTripId: o.fromTripId || null, // v46: 여행 상세에서 연 새 기록이면 저장·취소 후 그 여행으로 복귀
       wishId: mem ? null : (o.wishId || null),
       existingPhotos: mem ? (mem.photos || []).slice() : [],
       removedPhotoIds: new Set(),
@@ -6175,6 +6476,10 @@
     const title = String(d.title || '').trim();
     if (!title) { toast('제목을 입력해 주세요', true); const el = $('#mem-title'); if (el) el.focus(); return; }
     if (d.start_date && d.end_date && d.end_date < d.start_date) { toast('종료일이 시작일보다 빨라요', true); return; }
+    const fromTripId = d.fromTripId || null;
+    // v46: 여행 연결이 있으면 memo 를 호환 JSON 봉투로 저장(없으면 예전처럼 평문)
+    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || []);
+    if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     d.busy = true; d.progress = ''; renderModal();
     const wasNew = !d.id;
     const convertedFromWish = !!d.wishId;
@@ -6189,7 +6494,7 @@
         location: String(d.location || '').trim() || null,
         tag: String(d.tag || '').trim() || null,
         author_label: d.author_label || null,
-        memo: String(d.memo || '').trim() || null,
+        memo: memoField || null,
       };
       if (d.id) payload.id = d.id;
       const r = await saveDateMemory(payload);
@@ -6233,6 +6538,8 @@
       d.busy = false;
       closeModal();
       await loadData();
+      // v46: 여행 상세에서 연 새 기록이면 저장 후 그 여행 상세 모달로 복귀
+      if (fromTripId && (S.data.trips || []).some(x => x.id === fromTripId)) { S.modal = { type: 'trip-view', id: fromTripId }; histLastKey = ''; }
       S.mapFocusMem = d.id;
       if (d.sido === OVERSEAS) {
         S.mapSidoPrev = (S.mapSido && SIDO_SET.has(S.mapSido)) ? S.mapSido : S.mapSidoPrev;
@@ -6582,10 +6889,38 @@
       case 'trip-delete': acting = true; try { await deleteTrip(el.dataset.id); } finally { acting = false; } break;
       case 'trip-check-toggle': await toggleTripCheck(el.dataset.id, Number(el.dataset.idx)); break;
       case 'trip-linked-add': {
-        // v38 — 여행 상세 빈 상태의 「＋ 기록 추가」: 이 여행 출발일을 시작일로 새 기록 폼을 연다
+        // v38 — 여행 상세 빈 상태의 「＋ 기록 추가」: 이 여행 출발일을 시작일로 새 기록 폼을 연다 (v46: tripId 도 자동 선택)
         const tr = (S.data.trips || []).find(x => x.id === el.dataset.id);
         const tt = tr ? tripParse(tr) : null;
-        openMemoryEdit(null, { start_date: (tt && tt.start) || todayKST() });
+        openMemoryEdit(null, { start_date: tripDefaultDate(tt), tripId: el.dataset.id, fromTripId: el.dataset.id });
+        break;
+      }
+      /* ── v46 — 여행↔기록·맛집 연동 ── */
+      case 'trip-add-place': {
+        const tr = (S.data.trips || []).find(x => x.id === el.dataset.id);
+        const tt = tr ? tripParse(tr) : null;
+        openPlaceEdit(null, { tripId: el.dataset.id, start_date: tripDefaultDate(tt) });
+        break;
+      }
+      case 'trip-add-mem': {
+        const tr = (S.data.trips || []).find(x => x.id === el.dataset.id);
+        const tt = tr ? tripParse(tr) : null;
+        openMemoryEdit(null, { start_date: tripDefaultDate(tt), tripId: el.dataset.id, fromTripId: el.dataset.id });
+        break;
+      }
+      case 'trip-link-picker': {
+        if (!(S.data.trips || []).some(x => x.id === el.dataset.id)) break;
+        S.modal = { type: 'trip-link-picker', tripId: el.dataset.id };
+        pushHist('modal:trip-link-picker');
+        renderModal();
+        break;
+      }
+      case 'trip-link-toggle': await toggleTripLinkItem(el.dataset.tripId, el.dataset.kind, el.dataset.id); break;
+      case 'trip-open-from-item': {
+        // 상세 모달(맛집·기록)의 🧳 여행 배지 → 여행 상세로 이동, 닫으면 원래 상세 모달로 복귀
+        const back = (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view')) ? Object.assign({}, S.modal) : null;
+        if (back) { back.zoom = false; back.photoIdx = 0; }
+        openTripView(el.dataset.id, back);
         break;
       }
       case 'trip-plan-add': {
@@ -7062,6 +7397,13 @@
         }
         return;
       }
+      if (S.draft && tgt.matches('[data-input="start_date"], [data-input="end_date"]')) {
+        // v46 — 기록 폼 날짜를 바꾸면 여행 연결 힌트(자동 연결 여행)를 바로 갱신
+        S.draft[tgt.dataset.input] = tgt.value;
+        const hint = $('#mem-trip-hint');
+        if (hint) hint.textContent = tripLinkHintHTML(S.draft.tripId || '', S.draft.start_date, S.draft.end_date, S.draft.tripEx || []);
+        return;
+      }
       if (tgt.id === 'check-add-cat') { S.checkAddCat = CHECK_CAT_MAP[tgt.value] ? tgt.value : '기타'; return; }
       if (tgt.matches('[data-sc]')) { if (S.schedDraft) S.schedDraft[tgt.dataset.sc] = tgt.value; return; }
       if (tgt.matches('[data-she]')) { if (S.shiftDraft) S.shiftDraft[tgt.dataset.she] = tgt.value; return; }
@@ -7152,6 +7494,40 @@
         if (!S.placeDraft) return;
         const v = el.value || '';
         S.placeDraft.sigungu = (v && S.placeDraft.sido && sigunguNamesOf(S.placeDraft.sido).includes(v)) ? v : '';
+      }
+      else if (k === 'place-trip') {
+        // v46 — 여행 연결 드롭다운(맛집·카페 폼)
+        if (!S.placeDraft) return;
+        const v = el.value || '';
+        const prev = S.placeDraft.tripId || '';
+        const ex = (S.placeDraft.tripEx || []).slice();
+        S.placeDraft.tripId = v;
+        if (v) { const i = ex.indexOf(v); if (i >= 0) ex.splice(i, 1); }
+        if (prev && prev !== v) { // 명시 연결을 뗐을 때 날짜가 그 여행 기간 안이면 자동 재연결하지 않도록 제외 기억
+          const pt = (S.data.trips || []).find(x => x.id === prev);
+          const ps = S.placeDraft.start_date || '';
+          if (pt) { const tt = tripParse(pt); const te = (tt.end && tt.end >= tt.start) ? tt.end : tt.start; if (TRIP_YMD_RE.test(tt.start) && ps >= tt.start && ps <= te && !ex.includes(prev)) ex.push(prev); }
+        }
+        S.placeDraft.tripEx = ex;
+        renderModalKeepScroll();
+      }
+      else if (k === 'mem-trip') {
+        // v46 — 여행 연결 드롭다운(기록 폼)
+        if (!S.draft) return;
+        const v = el.value || '';
+        const prev = S.draft.tripId || '';
+        const ex = (S.draft.tripEx || []).slice();
+        S.draft.tripId = v;
+        if (v) { const i = ex.indexOf(v); if (i >= 0) ex.splice(i, 1); }
+        if (prev && prev !== v) {
+          const pt = (S.data.trips || []).find(x => x.id === prev);
+          const rs = TRIP_YMD_RE.test(String(S.draft.start_date || '')) ? S.draft.start_date : '';
+          const re0 = TRIP_YMD_RE.test(String(S.draft.end_date || '')) ? S.draft.end_date : rs;
+          const re = (rs && re0 && re0 >= rs) ? re0 : rs;
+          if (pt && rs) { const tt = tripParse(pt); const te = (tt.end && tt.end >= tt.start) ? tt.end : tt.start; if (TRIP_YMD_RE.test(tt.start) && rs <= te && re >= tt.start && !ex.includes(prev)) ex.push(prev); }
+        }
+        S.draft.tripEx = ex;
+        renderModalKeepScroll();
       }
     } catch (e) { handleErr(e); }
   });
