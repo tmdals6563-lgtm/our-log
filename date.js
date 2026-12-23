@@ -1006,29 +1006,64 @@
   /* ═══════════════ v35 — 우측 하단 플로팅 작성 버튼(FAB · 스피드 다이얼) ═══════════════
      타임라인 상단의 고정 작성 버튼 묶음(+ 기록 추가 · 📸 바로 찍어 · 📷 사진으로)을 대신한다.
      · ＋ 버튼 → ✏️ 기록 추가 / 📸 바로 찍어 기록하기 / 📷 사진으로 등록하기 3개 메뉴가 펼쳐진다.
-     · 각 버튼은 기존처럼 data-act(mem-add · mem-camera-add · mem-photo-add)를 그대로 사용한다. */
+     · 각 버튼은 기존처럼 data-act(mem-add · mem-camera-add · mem-photo-add)를 그대로 사용한다.
+     v36 — 탭마다 기능을 다르게 하는 컨텍스트 FAB:
+       · 타임라인 : ＋ → ✏️ 기록 추가 · 📸 바로 찍어 기록하기 · 📷 사진으로 등록하기 (3개 펼침 메뉴)
+       · 캘린더   : ＋ → 📅 일정 추가 · 🗓️ 근무표 등록 (2개 펼침 메뉴)
+       · 여행     : ＋ 여행 만들기 — 바로 여행 만들기 모달
+       · 맛집     : ＋ 맛집 추가 — 바로 맛집 기록 추가 모달
+       · 기념일   : ＋ 기념일 추가 — 바로 기념일 추가 모달
+       · 설정     : FAB 숨김
+       직접 실행 탭(여행·맛집·기념일)은 ＋ 옆에 이름을 붙인 알약(pill) 버튼으로 바뀌어 무슨 버튼인지 한눈에 보인다(title·aria-label 도 같은 이름). */
+  const FAB_TIMELINE_ITEMS = [
+    { act: 'mem-add', id: 'fab-act-add', ico: '✏️', text: '기록 추가' },
+    { act: 'mem-camera-add', id: 'fab-act-camera', ico: '📸', text: '바로 찍어 기록하기' },
+    { act: 'mem-photo-add', id: 'fab-act-photo', ico: '📷', text: '사진으로 등록하기' },
+  ];
+  const FAB_CALENDAR_ITEMS = [
+    { act: 'sched-add', id: 'fab-act-sched', ico: '📅', text: '일정 추가' },
+    { act: 'shift-bulk-open', id: 'fab-act-shift', ico: '🗓️', text: '근무표 등록' },
+  ];
+  function fabTab() { return S.memView === 'map' ? 'trip' : S.memView; }
+  function fabConfig() {
+    const v = fabTab();
+    if (v === 'settings') return null;
+    if (v === 'calendar') return { v, kind: 'menu', label: '일정 추가 메뉴', items: FAB_CALENDAR_ITEMS };
+    if (v === 'trip') return { v, kind: 'direct', act: 'trip-add', label: '여행 만들기' };
+    if (v === 'place') return { v, kind: 'direct', act: 'place-add', label: '맛집 추가' };
+    if (v === 'dday') return { v, kind: 'direct', act: 'dday-add', label: '기념일 추가' };
+    return { v: 'timeline', kind: 'menu', label: '기록 작성 메뉴', items: FAB_TIMELINE_ITEMS };
+  }
   function fabHTML() {
-    if (S.memView === 'settings') return '';
+    const cfg = fabConfig();
+    if (!cfg) return '';
     const open = !!S.fabOpen;
+    if (cfg.kind === 'direct') {
+      // 바로 실행 — ＋ 옆에 이름표(시각적 툴팁)를 붙인 알약 버튼
+      return `<div class="d-fab-wrap d-fab-wrap-direct" id="d-fab" data-fab-tab="${esc(cfg.v)}">
+        <button type="button" class="d-fab-btn d-fab-pill" data-act="${esc(cfg.act)}" id="fab-main" aria-label="${esc(cfg.label)}" title="${esc(cfg.label)}"><span class="d-fab-plus" aria-hidden="true">＋</span><span class="d-fab-label">${esc(cfg.label)}</span></button>
+      </div>`;
+    }
+    const lbl = open ? cfg.label + ' 닫기' : cfg.label + ' 열기';
     return `<div class="d-fab-backdrop" id="fab-backdrop" data-act="fab-close"${open ? '' : ' hidden'}></div>
-      <div class="d-fab-wrap${open ? ' open' : ''}" id="d-fab">
-        <div class="d-fab-menu" id="fab-menu" role="menu" aria-label="기록 작성 메뉴"${open ? '' : ' hidden'}>
-          <button type="button" class="d-fab-item" role="menuitem" data-act="mem-add" id="fab-act-add"><span class="ico" aria-hidden="true">✏️</span> <span>기록 추가</span></button>
-          <button type="button" class="d-fab-item" role="menuitem" data-act="mem-camera-add" id="fab-act-camera"><span class="ico" aria-hidden="true">📸</span> <span>바로 찍어 기록하기</span></button>
-          <button type="button" class="d-fab-item" role="menuitem" data-act="mem-photo-add" id="fab-act-photo"><span class="ico" aria-hidden="true">📷</span> <span>사진으로 등록하기</span></button>
+      <div class="d-fab-wrap${open ? ' open' : ''}" id="d-fab" data-fab-tab="${esc(cfg.v)}">
+        <div class="d-fab-menu" id="fab-menu" role="menu" aria-label="${esc(cfg.label)}"${open ? '' : ' hidden'}>
+          ${cfg.items.map(it => `<button type="button" class="d-fab-item" role="menuitem" data-act="${esc(it.act)}" id="${esc(it.id)}"><span class="ico" aria-hidden="true">${it.ico}</span> <span>${esc(it.text)}</span></button>`).join('\n          ')}
         </div>
-        <button type="button" class="d-fab-btn" data-act="fab-toggle" id="fab-main" aria-expanded="${open}" aria-controls="fab-menu" aria-label="${open ? '기록 작성 메뉴 닫기' : '기록 작성 메뉴 열기'}"><span class="d-fab-plus" aria-hidden="true">＋</span></button>
+        <button type="button" class="d-fab-btn" data-act="fab-toggle" id="fab-main" aria-expanded="${open}" aria-controls="fab-menu" aria-label="${esc(lbl)}" title="${esc(cfg.label)}"><span class="d-fab-plus" aria-hidden="true">＋</span></button>
       </div>`;
   }
   function setFabOpen(open) {
     S.fabOpen = !!open;
     const wrap = $('#d-fab'), menu = $('#fab-menu'), back = $('#fab-backdrop'), btn = $('#fab-main');
+    const cfg = fabConfig();
+    const lbl = cfg ? cfg.label : '기록 작성 메뉴';
     if (wrap) wrap.classList.toggle('open', S.fabOpen);
     if (menu) menu.hidden = !S.fabOpen;
     if (back) back.hidden = !S.fabOpen;
     if (btn) {
       btn.setAttribute('aria-expanded', String(S.fabOpen));
-      btn.setAttribute('aria-label', S.fabOpen ? '기록 작성 메뉴 닫기' : '기록 작성 메뉴 열기');
+      btn.setAttribute('aria-label', S.fabOpen ? lbl + ' 닫기' : lbl + ' 열기');
     }
   }
 
@@ -2168,10 +2203,7 @@
             <button type="button" class="d-calbtn d-caltoday" data-act="cal-today" id="cal-today-btn">오늘</button>
           </div>
           <div class="d-calactions">
-            <button type="button" class="d-calbtn d-calbtn-check" data-act="check-open" id="cal-check-btn">✅ 체크리스트</button>
-            <button type="button" class="d-calbtn d-calbtn-shift" data-act="shift-bulk-open" id="cal-shift-btn">🗓️ 근무표 입력</button>
             <button type="button" class="d-calbtn" data-act="cal-ics" id="cal-ics-btn" aria-label="이 달의 약속 일정과 근무표를 .ics 파일로 내보내기" title="폰 기본 캘린더로 내보내기 (.ics)">📆 .ics</button>
-            <button type="button" class="btn btn-primary btn-sm d-caladd-btn" data-act="sched-add" id="cal-add-btn">+ 일정 추가</button>
           </div>
         </div>
         <div class="d-callegend" id="cal-legend" aria-label="범례">
@@ -2835,6 +2867,11 @@
           <button type="button" class="d-usertoggle-btn${key === 'gyoyeong' ? ' on' : ''}" data-act="pick-active-user" data-val="gyoyeong" id="set-user-gyoyeong" aria-pressed="${key === 'gyoyeong'}"><span class="ico" aria-hidden="true">💗</span><b>교영</b></button>
         </div>
       </section>
+      <section class="card d-set-card" id="set-stats-card">
+        <div class="d-set-head"><h3>📊 우리의 한 해 통계</h3></div>
+        <p class="d-set-desc">그동안 남긴 기록·사진·다녀온 시·도와 월별 기록을 한눈에 모아 봐요.</p>
+        <button class="btn btn-primary btn-sm" type="button" data-act="stats-open" id="set-stats-open-btn">📊 우리의 한 해 통계 보기</button>
+      </section>
       <section class="card d-set-card" id="set-nickname-card">
         <div class="d-set-head"><h3>🏷️ 닉네임 설정</h3></div>
         <p class="d-set-desc">이 기기에서 내 이름 옆에 보여 줄 닉네임이에요. 비워 두면 “${esc(me)}”을 그대로 써요.</p>
@@ -2945,10 +2982,9 @@
         <div class="d-sec-head d-subhead"><h2>지난 여행</h2><span class="sub" id="trip-past-count">${past.length}개</span></div>
         <div id="trip-past-list">${pastHtml}</div>
       </section>
-      <div class="d-tool-row" id="trip-shortcuts" role="group" aria-label="여행 도구">
+      <div class="d-tool-row two" id="trip-shortcuts" role="group" aria-label="여행 도구">
         <button type="button" class="d-tool-chip" data-act="trip-sub" data-val="map" id="trip-shortcut-map"><span class="ico" aria-hidden="true">🗺️</span> 색칠 지도</button>
         <button type="button" class="d-tool-chip" data-act="random-open" id="trip-shortcut-random"><span class="ico" aria-hidden="true">🎲</span> 어디 갈까?</button>
-        <button type="button" class="d-tool-chip" data-act="stats-open" id="trip-shortcut-stats"><span class="ico" aria-hidden="true">📊</span> 통계</button>
       </div>`;
   }
 
@@ -2958,6 +2994,7 @@
     const head = `<div class="d-sec-head">
         <h2>🧳 여행</h2>
         <div class="d-head-actions">
+          <button type="button" class="btn btn-sm d-check-btn" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 체크리스트</button>
           <button type="button" class="btn btn-primary btn-sm d-trip-addbtn" data-act="trip-add" id="btn-trip-add">+ 여행 만들기</button>
         </div>
       </div>
@@ -2968,10 +3005,6 @@
     if (sub === 'map') {
       return `<div class="d-tripview" id="d-tripview" data-sub="map">
           ${head}
-          <div class="d-tool-row two" id="trip-map-tools" role="group" aria-label="모아보기 도구">
-            <button type="button" class="d-tool-chip" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 체크리스트</button>
-            <button type="button" class="d-tool-chip" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기"><span class="ico" aria-hidden="true">📊</span> 통계</button>
-          </div>
           ${mapViewHTML()}
         </div>`;
     }
@@ -3299,17 +3332,12 @@
         </div></div>`;
     } else {
       const filterBar = timelineTotal ? buildFilterHTML() : '';
-      // v35 도구 줄 — 맛집 기록은 하단 ‘맛집’ 탭으로 승격해 중복 칩을 제거, ✅ 체크리스트 · 📊 통계만 슬림하게 유지
-      // (기록 추가·사진·카메라 작성 버튼은 우측 하단 플로팅 + 버튼(FAB)의 스피드 다이얼로 이동)
-      const toolRow = `<div class="d-tool-row two" id="timeline-tool-row" role="group" aria-label="모아보기 도구">
-            <button type="button" class="d-tool-chip" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 체크리스트</button>
-            <button type="button" class="d-tool-chip" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기"><span class="ico" aria-hidden="true">📊</span> 통계</button>
-          </div>`;
+      // v36 — 타임라인 도구 칩 줄 제거: ✅ 체크리스트는 🧳 여행 탭으로, 📊 통계는 ⚙️ 설정 탭으로 옮겨
+      // 검색(필터 열기)과 타임라인 목록이 바로 이어지게 한다(기록 추가·사진·카메라 작성은 우측 하단 FAB 메뉴).
       body = `
       <div class="d-sec-head">
         <h2>기록 타임라인</h2>
       </div>
-      ${toolRow}
       ${filterBar}
       <div id="mem-timeline">${timelineHTML(list)}</div>`;
     }
@@ -6093,6 +6121,8 @@
 
   async function handleAct(act, el) {
     if (acting && GUARDED.has(act)) return;
+    // v36 — 펼침 FAB 메뉴가 열린 상태에서 다른 동작(메뉴 항목·탭 이동 등)을 누르면 먼저 닫는다
+    if (S.fabOpen && act !== 'fab-toggle' && act !== 'fab-close') setFabOpen(false);
     switch (act) {
       case 'logout': {
         acting = true;
@@ -6143,8 +6173,10 @@
         if (inp) { try { inp.value = ''; } catch (e) { } inp.click(); }
         break;
       }
-      /* ── v35 우측 하단 플로팅 + 버튼(스피드 다이얼) ── */
+      /* ── v35 우측 하단 플로팅 + 버튼(스피드 다이얼) ── v36 탭별 컨텍스트 FAB ── */
       case 'fab-toggle': {
+        const cfg = fabConfig();
+        if (!cfg || cfg.kind !== 'menu') break; // 직접 실행 탭은 메뉴 없이 바로 동작한다
         if (S.fabOpen) { setFabOpen(false); histLastKey = ''; }
         else { setFabOpen(true); pushHist('fab'); }
         break;
