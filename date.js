@@ -3236,6 +3236,7 @@
       const r = await saveDateMemory(payload);
       if (!r || !r.ok) throw new Error('체크 상태를 저장하지 못했어요');
       await loadData();
+      tripBusy = false; // 다시 그릴 때 체크 박스가 disabled 로 남지 않게 먼저 풀어 준다
       rerenderPreserving();
       toast(next ? '체크! 준비물을 챙겼어요' : '체크를 풀었어요');
     } catch (e) {
