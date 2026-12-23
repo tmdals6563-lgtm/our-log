@@ -62,7 +62,11 @@
                      location='plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}'
                        (+ 선택 ';url={encodeURIComponent(링크)}' — 200자 제한을 넘는 긴 링크는 memo 안 https?:// URL 로 자동 인식) */
   const CHECK_TAG = '__check__', PLACE_TAG = '__place__';
-  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG];
+  /* v34 내부 보조 레코드(같은 테이블 재활용 · 일반 기록/지도/통계에서 완전 제외)
+     · '__place_rate__' : ⭐ 맛집 기록 각자 평가(승민/교영) — location=맛집 기록 id, title/author_label=작성자,
+                           memo='{"_pr":1,"r":1~5,"v":"yes|maybe|no"}' · 1인 1레코드 upsert(수정은 같은 id) */
+  const RATE_TAG = '__place_rate__';
+  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG, RATE_TAG];
   function tagOf(m) { return String((m && m.tag) || ''); }
   function isDday(m) { return tagOf(m).startsWith(DD_TAG); }
   function isComment(m) { return tagOf(m).startsWith(CM_TAG); }
@@ -72,6 +76,7 @@
   function isShift(m) { return tagOf(m).startsWith(SHIFT_TAG); }
   function isCheck(m) { return tagOf(m).startsWith(CHECK_TAG); }
   function isPlace(m) { return tagOf(m).startsWith(PLACE_TAG); }
+  function isRate(m) { return tagOf(m).startsWith(RATE_TAG); }
   function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
   function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
 
@@ -113,8 +118,45 @@
   const PLACE_CAT_MAP = Object.fromEntries(PLACE_CATS.map(c => [c.v, c]));
   const PLACE_STATUS = { visited: '다녀옴', want: '가볼 곳' };
   const PLACE_REVISIT = { yes: '또 갈래요', maybe: '보통', no: '패스' };
+  /* v34 — 상세정보 모달 각자 평가(__place_rate__)의 재방문 의사 라벨 (기존 레코드의 예전 라벨 PLACE_REVISIT 는 호환 유지) */
+  const PLACE_RATE_REVISIT = { yes: '또 가고 싶음', maybe: '보통', no: '글쎄' };
+  const PLACE_RATE_PEOPLE = ['승민', '교영'];
   function placeCatLabel(v) { return (PLACE_CAT_MAP[v] || PLACE_CAT_MAP['기타']).label; }
   function placeCatIcon(v) { return (PLACE_CAT_MAP[v] || PLACE_CAT_MAP['기타']).icon; }
+  /* v34 — memo 컬럼 하나에 한 줄 평·추천 메뉴(memo)와 주소(address)를 함께 보관하는 호환 JSON 봉투.
+     · 형식: {"_plc":1,"memo":"...","address":"..."} (긴 링크 폴백 시 "url" 추가)
+     · 기존 레코드의 평문 memo 는 그대로 읽고, 주소만 들어 있는 평문(예: 금문도 '인천 강화군 길상면 강화동로 187')은
+       주소로 분리해 보여 준다 — DB 원본 레코드는 건드리지 않는다. */
+  function placeMemoEncode(memo, address, url) {
+    const m = String(memo == null ? '' : memo).trim();
+    const a = String(address == null ? '' : address).trim();
+    const u = placeSafeUrl(url);
+    if (!a && !u) return m;
+    const o = { _plc: 1, memo: m };
+    if (a) o.address = a;
+    if (u) o.url = u;
+    return JSON.stringify(o);
+  }
+  function placeLooksLikeAddressOnly(raw) {
+    const t = String(raw == null ? '' : raw).trim();
+    if (!t || t.length > 80 || t.indexOf('\n') >= 0) return false;
+    if (/(추천|맛있|맛집|웨이팅|주차|분위기|재방문|또\s*갈|가격|메뉴|예약|포장)/.test(t)) return false;
+    return /(?:로|길|동|리|가|읍|면)\s*\d+(?:-\d+)?(?:\s*\(.*\))?$/.test(t) && /(?:특별시|광역시|특별자치시|도|시|군|구)\s/.test(t);
+  }
+  function placeMemoParts(raw) {
+    const s = String(raw == null ? '' : raw);
+    const t = s.trim();
+    if (t.indexOf('{"_plc":1') === 0 || t.indexOf('{"_plc": 1') === 0) {
+      try {
+        const o = JSON.parse(t);
+        if (o && o._plc === 1) {
+          return { memo: String(o.memo || ''), address: String(o.address || ''), url: o.url ? placeSafeUrl(o.url) : '', envelope: true };
+        }
+      } catch (e) { }
+    }
+    if (placeLooksLikeAddressOnly(s)) return { memo: '', address: t, url: '', envelope: false };
+    return { memo: s, address: '', url: '', envelope: false };
+  }
   function placeParse(m) {
     const loc = String((m && m.location) || '');
     let cat = '맛집', rating = 0, status = 'visited', revisit = '', url = '';
@@ -129,9 +171,10 @@
         else if (k === 'url') { try { url = placeSafeUrl(decodeURIComponent(v)); } catch (e) { url = ''; } }
       });
     }
-    // url 필드가 없거나 안전하지 않으면 memo 안의 https?:// URL 자동 인식 (기존 레코드 100% 호환)
-    if (!url) url = placeExtractUrl(m && m.memo);
-    return { cat, rating, status, revisit, url };
+    const mp = placeMemoParts(m && m.memo);
+    // url 필드가 없거나 안전하지 않으면 봉투 url · memo 안의 https?:// URL 자동 인식 (기존 레코드 100% 호환)
+    if (!url) url = mp.url || placeExtractUrl(mp.memo) || placeExtractUrl(m && m.memo);
+    return { cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || '') };
   }
   function placeLocation(cat, rating, status, revisit, url) {
     const c = PLACE_CAT_MAP[cat] ? cat : '기타';
@@ -180,6 +223,41 @@
   }
   const PLACE_LOCATION_MAX = 200; // ledger_date_memory_save 의 location 길이 제한
   function placeRegionText(p) { return [p && p.sido, p && p.sigungu].filter(Boolean).join(' '); }
+  /* ── ⭐ 맛집 각자 평가(__place_rate__) 헬퍼 — 1인 1레코드 (location=맛집 id, memo=JSON) ── */
+  function rateParse(m) {
+    let rating = 0, revisit = '';
+    const raw = String((m && m.memo) || '').trim();
+    try {
+      const o = JSON.parse(raw);
+      if (o && typeof o === 'object') {
+        const n = Math.round(Number(o.r != null ? o.r : o.rating) || 0);
+        rating = isFinite(n) ? Math.max(0, Math.min(5, n)) : 0;
+        const v = String(o.v != null ? o.v : (o.revisit || ''));
+        revisit = PLACE_RATE_REVISIT[v] ? v : '';
+      }
+    } catch (e) { }
+    return { rating, revisit, id: m && m.id, ts: (m && (m.updated_at || m.created_at)) || '', start_date: (m && m.start_date) || '', author: String((m && (m.author_label || m.title)) || '').trim() };
+  }
+  function placeRates(placeId) {
+    return (S.data.rates || []).filter(r => r.location === placeId).map(rateParse)
+      .sort((a, b) => {
+        const ia = PLACE_RATE_PEOPLE.indexOf(a.author), ib = PLACE_RATE_PEOPLE.indexOf(b.author);
+        return (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib) || String(a.id).localeCompare(String(b.id));
+      });
+  }
+  function placeRateSummary(placeId) {
+    const list = placeRates(placeId);
+    const rated = list.filter(x => x.rating > 0);
+    const avg = rated.length ? Math.round((rated.reduce((s, x) => s + x.rating, 0) / rated.length) * 10) / 10 : 0;
+    const byAuthor = {};
+    for (const x of list) if (x.author && !byAuthor[x.author]) byAuthor[x.author] = x;
+    return { list, rated, avg, count: rated.length, any: list.length > 0, byAuthor };
+  }
+  function placeRateAvgLabel(sum, withWord) {
+    if (!sum || !sum.count) return '';
+    return `${withWord ? '평균 ' : ''}★${sum.avg.toFixed(1)} (${sum.count}명)`;
+  }
+  function placeRevisitYesCount(placeId) { return placeRates(placeId).filter(x => x.revisit === 'yes').length; }
   function starsText(n) { const k = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(k) + '☆'.repeat(5 - k); }
   function ddayRepeat(m) { const l = String((m && m.location) || ''); return l === DD_MAIN || l === DD_ANNUAL ? l : DD_ONCE; }
   function ymdUTC(ds) { const p = String(ds).split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
@@ -342,7 +420,7 @@
   /* ═══════════════ state ═══════════════ */
   const S = {
     ready: false, status: null, token: null,
-    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [] },
+    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [] },
     memYear: 'all', memAuthor: 'all', memTag: 'all', memQuery: '',
     memView: 'timeline',          // 보기 방식: 'timeline' | 'calendar' | 'map' | 'dday' | 'settings'
     calYm: null, calSel: null,   // 📅 캘린더: 보고 있는 달(YYYY-MM) · 선택한 날짜(YYYY-MM-DD)
@@ -523,6 +601,15 @@
       add({ id: 'h:' + h.id, kind: 'heart', icon: '♥', ts: h.created_at || '', author: notifItemAuthor(h, 'heart'),
         title: '하트', text: `‘${p.title || '기록'}’에 하트를 눌렀어요`, target: tgt });
     }
+    for (const rt of (S.data.rates || [])) {
+      const p = byId.get(rt.location); if (!p || !isPlace(p)) continue;
+      const rp = rateParse(rt);
+      const bits = [];
+      if (rp.rating) bits.push(`별점 ${starsText(rp.rating)} ${rp.rating}`);
+      if (rp.revisit) bits.push(PLACE_RATE_REVISIT[rp.revisit]);
+      add({ id: 'r:' + rt.id, kind: 'rate', icon: '⭐', ts: rt.updated_at || rt.created_at || '', author: rp.author,
+        title: '평가', text: `‘${p.title || '가게'}’에 ${bits.join(' · ') || '평가를'} 남겼어요`, target: { type: 'place', id: p.id, focus: 'rate' } });
+    }
     for (const w of S.data.wishes) {
       add({ id: 'w:' + w.id, kind: 'wish', icon: '★', ts: w.created_at || '', author: notifItemAuthor(w, 'wish'),
         title: '가고 싶은 곳', text: `${wishRegionName(w)} · ${wishTitle(w)}`, target: { type: 'wish', id: w.id, sido: w.sido || '', sigungu: w.sigungu || '' } });
@@ -592,7 +679,7 @@
         </span>
         <span class="d-notif-arr" aria-hidden="true">›</span>
       </button>`;
-    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집 기록을 남기면 여기에 모여요</div></div>`;
+    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집 기록·평가를 남기면 여기에 모여요</div></div>`;
     return `<div class="modal-backdrop d-notif-backdrop" data-act="modal-backdrop"><div class="modal d-notif-modal" id="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
       <div class="modal-head">
         <h3 class="modal-title" id="notif-modal-title">🔔 알림함${unread ? ` <span class="d-notif-count">${unread}</span>` : ''}</h3>
@@ -662,6 +749,7 @@
       pushHist('modal:place-view');
       keepScrollRender();
       if (t.focus === 'comment') setTimeout(() => { const el = $('#mem-comments'); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { el.scrollIntoView(); } } }, 60);
+      if (t.focus === 'rate') setTimeout(() => { const el = $('#place-view-rate'); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { el.scrollIntoView(); } } }, 60);
       return;
     }
     S.modal = null; render();
@@ -687,6 +775,7 @@
       shifts: all.filter(isShift),
       checks: all.filter(isCheck),
       places: all.filter(isPlace),
+      rates: all.filter(isRate),
     };
     const yrs = timelineFilterYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
@@ -720,7 +809,7 @@
     if (mem.author_label === me) return r;
     const tag = String(payload.tag || '');
     const fix = Object.assign({}, payload, { id: mem.id, author_label: me });
-    if ((tag.indexOf('__comment__') === 0 || tag.indexOf('__heart__') === 0) && mem.title !== me) fix.title = me;
+    if ((tag.indexOf('__comment__') === 0 || tag.indexOf('__heart__') === 0 || tag.indexOf(RATE_TAG) === 0) && mem.title !== me) fix.title = me;
     try {
       const r2 = await rpc('ledger_date_memory_save', { p_token: S.token, p_memory: fix });
       if (r2 && r2.ok) return r2;
@@ -899,7 +988,7 @@
     if (q) {
       list = list.filter(m => {
         const p = placeParse(m);
-        return [m.title, m.memo, m.location, m.sido, m.sigungu, m.tag, m.author_label, placeCatLabel(p.cat), PLACE_STATUS[p.status], PLACE_REVISIT[p.revisit]]
+        return [m.title, p.memo, p.address, m.location, m.sido, m.sigungu, m.tag, m.author_label, placeCatLabel(p.cat), PLACE_STATUS[p.status], PLACE_REVISIT[p.revisit], Object.values(PLACE_RATE_REVISIT).join(' ')]
           .filter(Boolean).join(' ').toLowerCase().includes(q);
       });
     }
@@ -1912,7 +2001,7 @@
             <button type="button" class="d-calbtn d-caltoday" data-act="cal-today" id="cal-today-btn">오늘</button>
           </div>
           <div class="d-calactions">
-            <button type="button" class="d-calbtn d-calbtn-check" data-act="check-open" id="cal-check-btn">📝 체크</button>
+            <button type="button" class="d-calbtn d-calbtn-check" data-act="check-open" id="cal-check-btn">✅ 체크리스트</button>
             <button type="button" class="d-calbtn d-calbtn-shift" data-act="shift-bulk-open" id="cal-shift-btn">🗓️ 근무표 입력</button>
             <button type="button" class="d-calbtn" data-act="cal-ics" id="cal-ics-btn" aria-label="이 달의 약속 일정과 근무표를 .ics 파일로 내보내기" title="폰 기본 캘린더로 내보내기 (.ics)">📆 .ics</button>
             <button type="button" class="btn btn-primary btn-sm d-caladd-btn" data-act="sched-add" id="cal-add-btn">+ 일정 추가</button>
@@ -2657,23 +2746,29 @@
         </div></div>`;
     } else {
       const filterBar = (!isMap && timelineTotal) ? buildFilterHTML() : '';
+      // v34 도구 줄 정리 — [모아보기 도구 3열: ✅ 체크리스트 · 🍽️ 맛집 기록 · 📊 통계] / [기록 작성 묶음: + 기록 추가 + 📸 찍어서 · 📷 사진으로]
+      const toolRow = isMap
+        ? `<div class="d-tool-row two" id="timeline-tool-row" role="group" aria-label="모아보기 도구">
+            <button type="button" class="d-tool-chip" data-act="place-open" id="btn-place-open" aria-label="맛집 기록 열기"><span class="ico" aria-hidden="true">🍽️</span> 맛집 기록</button>
+            <button type="button" class="d-tool-chip" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기"><span class="ico" aria-hidden="true">📊</span> 통계</button>
+          </div>`
+        : `<div class="d-tool-row" id="timeline-tool-row" role="group" aria-label="모아보기 도구">
+            <button type="button" class="d-tool-chip" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 체크리스트</button>
+            <button type="button" class="d-tool-chip" data-act="place-open" id="btn-place-open" aria-label="맛집 기록 열기"><span class="ico" aria-hidden="true">🍽️</span> 맛집 기록</button>
+            <button type="button" class="d-tool-chip" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기"><span class="ico" aria-hidden="true">📊</span> 통계</button>
+          </div>`;
+      const writeRow = `<div class="d-write-row" id="timeline-write-row" role="group" aria-label="기록 작성">
+            <button class="btn btn-primary d-write-add" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
+            <button class="btn d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
+            <button class="btn" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
+          </div>`;
       body = `
       <div class="d-sec-head">
         <h2>${isMap ? '전국 지도' : '기록 타임라인'}</h2>
-        <div class="d-head-actions">
-          <div class="d-head-tools" role="group" aria-label="도구">
-            <button class="btn btn-sm d-stats-btn" data-act="stats-open" id="btn-stats-open" aria-label="우리의 한 해 통계 보기">📊 통계</button>
-            ${isMap ? '' : '<button class="btn btn-sm d-check-btn" data-act="check-open" id="btn-check-open" aria-label="같이 쓰는 체크리스트 열기">📝 체크</button>'}
-            <button class="btn btn-sm d-place-btn" data-act="place-open" id="btn-place-open" aria-label="맛집 기록 열기">🍽️ 맛집 기록</button>
-          </div>
-          <div class="d-head-main" role="group" aria-label="기록 추가">
-            <button class="btn btn-sm d-camera-btn" data-act="mem-camera-add" id="btn-mem-camera-add">📸 바로 찍어 기록하기</button>
-            <button class="btn btn-sm" data-act="mem-photo-add" id="btn-mem-photo-add">📷 사진으로 등록하기</button>
-            <button class="btn btn-primary btn-sm" data-act="mem-add" id="btn-mem-add">+ 기록 추가</button>
-          </div>
-        </div>
       </div>
+      ${toolRow}
       ${filterBar}
+      ${writeRow}
       ${isMap ? mapViewHTML() : `<div id="mem-timeline">${timelineHTML(list)}</div>`}`;
     }
     // 📷 사진으로 등록하기 버튼이 여는 숨은 파일 input (여러 장 선택 가능 · accept 없음)
@@ -3246,7 +3341,7 @@
        · title = 항목 내용, memo = 짧은 메모(선택), start_date = 등록일, author_label = 등록한 사람
        · location = 'chk:cat={여행|장보기|버킷|기타};done={0|1};by={체크한사람}'
      둘 다 같은 목록을 보고, 항목 체크는 누른 사람 기준으로 즉시 DB 에 저장한다. */
-  let checkBusy = false, placeBusy = false;
+  let checkBusy = false, placeBusy = false, placeRateBusy = false;
 
   function checkEntries() { return S.data.checks.map(m => ({ m, p: checkParse(m) })); }
   function checkFiltered() {
@@ -3357,7 +3452,7 @@
       if (!r || !r.ok) throw new Error('체크 상태를 저장하지 못했어요');
       await loadData();
       renderModalKeepScroll();
-      toast(nextDone ? '완료! 맨 아래로 모았어요' : '체크를 풀었어요');
+      toast(nextDone ? '완료! 맨 아래로 모았어요' : '체크리스트 완료를 풀었어요');
     } catch (e) {
       if (e instanceof AuthError) { checkBusy = false; authLost(); return; }
       toast(e && e.message ? e.message : '체크 상태를 저장하지 못했어요', true);
@@ -3400,8 +3495,9 @@
 
   /* ═══════════════ 🍽️ 맛집 기록 (tag='__place__') ═══════════════
      DB 스키마·RPC 무변경: ledger_date_memories 를 내부 태그 '__place__' 로 재활용한다.
-       · title = 가게 이름, sido/sigungu = 지역(선택), memo = 한 줄 평/추천 메뉴, start_date = 등록일, author_label = 작성자
-       · location = 'plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}' */
+       · title = 가게 이름, sido/sigungu = 지역(선택), memo = 한 줄 평/추천 메뉴(+ v34 주소 봉투), start_date = 등록일, author_label = 작성자
+       · location = 'plc:cat={맛집|카페|술집|기타};rating={0~5};status={visited|want};revisit={yes|maybe|no}'
+         (v34 부터 등록/수정 폼에서 별점·재방문 입력 UI 제거 — 각자 평가는 __place_rate__ 레코드로 남긴다. 기존 레코드의 rating·revisit 은 호환 유지) */
   function placeEntries() {
     return S.data.places.map(m => ({ m, p: placeParse(m) }))
       .sort((a, b) => String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')) || String(b.m.id).localeCompare(String(a.m.id)));
@@ -3410,20 +3506,34 @@
     let list = placeEntries();
     if (S.placeStatus === 'visited') list = list.filter(x => x.p.status === 'visited');
     else if (S.placeStatus === 'want') list = list.filter(x => x.p.status === 'want');
-    else if (S.placeStatus === 'revisit') list = list.filter(x => x.p.revisit === 'yes');
+    else if (S.placeStatus === 'revisit') list = list.filter(x => x.p.revisit === 'yes' || placeRevisitYesCount(x.m.id) > 0);
     if (S.placeCat !== 'all') list = list.filter(x => x.p.cat === S.placeCat);
     const q = String(S.placeQuery || '').trim().toLowerCase();
     if (q) {
-      list = list.filter(x => [x.m.title, x.m.memo, x.m.sido, x.m.sigungu, placeCatLabel(x.p.cat), PLACE_STATUS[x.p.status], PLACE_REVISIT[x.p.revisit]]
+      list = list.filter(x => [x.m.title, x.p.memo, x.p.address, x.m.sido, x.m.sigungu, placeCatLabel(x.p.cat), PLACE_STATUS[x.p.status], PLACE_REVISIT[x.p.revisit], Object.values(PLACE_RATE_REVISIT).join(' ')]
         .filter(Boolean).join(' ').toLowerCase().includes(q));
     }
     return list;
   }
   function placeMemoText(m, p) { // 카드에 보여줄 한 줄 평 — 지도 링크로 쓰인 URL 텍스트는 🔗 버튼이 대신하므로 깔끔히 숨긴다
-    let s = String((m && m.memo) || '');
-    if (!p || !p.url || !s) return s;
-    s = s.replace(/https?:\/\/[^\s<>"'\u0000-\u001f]+/gi, u => (placeSafeUrl(u) === p.url ? '' : u));
+    const pp = p || placeParse(m);
+    let s = String(pp.memo || '');
+    if (!pp.url || !s) return s;
+    s = s.replace(/https?:\/\/[^\s<>"'\u0000-\u001f]+/gi, u => (placeSafeUrl(u) === pp.url ? '' : u));
     return s.replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
+  }
+  /* 카드·타임라인 요약 배지 — 각자 평가(__place_rate__)가 있으면 평균 별점을, 없으면 기존 레코드의 예전 별점·재방문을 그대로 보여 준다 */
+  function placeSummaryBadgesHTML(m, p, idPrefix) {
+    const sum = placeRateSummary(m.id);
+    const avg = placeRateAvgLabel(sum, true);
+    const yesN = sum.list.filter(x => x.revisit === 'yes').length;
+    const starHtml = sum.count
+      ? `<span class="d-place-stars d-place-avg" id="${idPrefix}avg-${esc(m.id)}" aria-label="${esc(avg)}">${esc(avg)}</span>`
+      : (p.rating ? `<span class="d-place-stars" id="${idPrefix}legacy-stars-${esc(m.id)}" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : '');
+    const revHtml = sum.any
+      ? (yesN ? `<span class="d-place-badge revisit yes" id="${idPrefix}revisit-agree-${esc(m.id)}">⭐ ${esc(PLACE_RATE_REVISIT.yes)}${yesN > 1 ? ' ' + yesN + '명' : ''}</span>` : '')
+      : (p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : '');
+    return starHtml + revHtml;
   }
   function placeCardHTML(x) {
     const m = x.m, p = x.p;
@@ -3442,10 +3552,10 @@
           <div class="d-place-badges">
             <span class="d-place-badge cat">${esc(placeCatLabel(p.cat))}</span>
             <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
-            ${p.rating ? `<span class="d-place-stars" id="place-stars-${esc(m.id)}" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : ''}
-            ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
+            ${placeSummaryBadgesHTML(m, p, 'place-')}
           </div>
           ${region ? `<div class="d-place-region">📍 ${esc(region)}</div>` : ''}
+          ${p.address ? `<div class="d-place-addr" id="place-addr-${esc(m.id)}">🏠 ${esc(p.address)}</div>` : ''}
           ${memoShow ? `<div class="d-place-memo">${esc(memoShow)}</div>` : ''}
           <div class="d-place-by">✍️ ${esc(shownAuthor(m.author_label))}${m.start_date ? ` · ${esc(m.start_date)}` : ''}</div>
           <div class="d-card-social d-place-social">
@@ -3479,11 +3589,11 @@
           <div class="d-card-title">${esc(m.title)}</div>
         </div>
         <div class="d-place-badges d-tl-place-badges">
-          ${p.rating ? `<span class="d-place-stars" aria-label="별점 ${p.rating}점">${starsText(p.rating)} <b>${p.rating}</b></span>` : ''}
           <span class="d-place-badge ${want ? 'want' : 'visited'}">${want ? '가볼 곳' : '다녀옴'}</span>
-          ${p.revisit ? `<span class="d-place-badge revisit${p.revisit === 'yes' ? ' yes' : ''}">${p.revisit === 'yes' ? '⭐ ' : ''}${esc(PLACE_REVISIT[p.revisit])}</span>` : ''}
+          ${placeSummaryBadgesHTML(m, p, 'tl-place-')}
         </div>
         ${region ? `<div class="d-card-loc">📍 ${esc(region)}</div>` : ''}
+        ${p.address ? `<div class="d-card-loc d-tl-place-addr" id="tl-place-addr-${esc(m.id)}">🏠 ${esc(p.address)}</div>` : ''}
         ${memoShow ? `<div class="d-card-memo">${esc(memoShow)}</div>` : ''}
         <div class="d-card-social">
           <button type="button" class="d-heart-pill${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="tl-place-heart-${esc(m.id)}" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${heartN}</button>
@@ -3531,11 +3641,8 @@
   function placeEditModalHTML() {
     const d = S.placeDraft; if (!d) return '';
     const isNew = !d.id;
-    const sgs = d.sido && SIDO_SET.has(d.sido) ? sigunguNamesOf(d.sido) : [];
     const catBtns = PLACE_CATS.map(c => `<button type="button" class="d-place-opt${d.cat === c.v ? ' on' : ''}" data-act="place-draft-cat" data-val="${esc(c.v)}" id="place-draft-cat-${esc(c.key)}" aria-pressed="${d.cat === c.v}" ${d.busy ? 'disabled' : ''}>${c.icon} ${esc(c.label)}</button>`).join('');
     const statusBtns = [{ v: 'want', l: '가볼 곳', i: '📌' }, { v: 'visited', l: '다녀옴', i: '✅' }].map(s => `<button type="button" class="d-place-opt${d.status === s.v ? ' on' : ''}" data-act="place-draft-status" data-val="${s.v}" id="place-draft-status-${s.v}" aria-pressed="${d.status === s.v}" ${d.busy ? 'disabled' : ''}>${s.i} ${s.l}</button>`).join('');
-    const revBtns = [['yes', '또 갈래요'], ['maybe', '보통'], ['no', '패스']].map(([v, l]) => `<button type="button" class="d-place-opt${d.revisit === v ? ' on' : ''}" data-act="place-draft-revisit" data-val="${v}" id="place-draft-rev-${v}" aria-pressed="${d.revisit === v}" ${d.busy ? 'disabled' : ''}>${l}</button>`).join('');
-    const stars = [1, 2, 3, 4, 5].map(n => `<button type="button" class="d-place-star${d.rating >= n ? ' on' : ''}" data-act="place-draft-star" data-val="${n}" id="place-star-${n}" aria-label="별점 ${n}점" aria-pressed="${d.rating >= n}" ${d.busy ? 'disabled' : ''}>${d.rating >= n ? '★' : '☆'}</button>`).join('');
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-edit-modal" id="place-edit-modal" role="dialog" aria-modal="true" aria-labelledby="place-edit-title">
       <div class="modal-head"><h3 class="modal-title" id="place-edit-title">${isNew ? '🍽️ 맛집 기록 추가' : '🍽️ 맛집 기록 수정'}</h3><button type="button" class="icon-btn" data-act="place-cancel" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
@@ -3550,26 +3657,15 @@
         <div class="field"><label for="place-title">가게 이름 <span class="d-req">*</span></label><input class="input" id="place-title" data-pd="title" maxlength="60" placeholder="예: 금문도 · 콘부" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="field"><label>유형</label><div class="d-place-opts" role="group" aria-label="유형">${catBtns}</div></div>
         <div class="field"><label>상태</label><div class="d-place-opts" role="group" aria-label="방문 상태">${statusBtns}</div></div>
-        <div class="field"><label>별점 <span class="d-place-star-val" id="place-star-val">${d.rating ? d.rating + '점' : '아직 없음'}</span></label><div class="d-place-stars-pick" role="group" aria-label="별점">${stars}</div></div>
-        <div class="field"><label>재방문 의사</label><div class="d-place-opts" role="group" aria-label="재방문 의사">${revBtns}</div></div>
-        <div class="field-row">
-          <div class="field"><label for="place-sido">시·도 <span class="d-opt">(선택)</span></label>
-            <select class="select" id="place-sido" data-change="place-sido" ${d.busy ? 'disabled' : ''}>
-              <option value="" ${!d.sido ? 'selected' : ''}>선택 안 함</option>
-              ${SIDO_NAMES.map(sn => `<option value="${esc(sn)}" ${d.sido === sn ? 'selected' : ''}>${esc(sn)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field"><label for="place-sigungu">시·군·구 <span class="d-opt">(선택)</span></label>
-            <select class="select" id="place-sigungu" data-change="place-sigungu" ${(!d.sido || d.busy) ? 'disabled' : ''}>
-              <option value="" ${!d.sigungu ? 'selected' : ''}>${d.sido ? '선택 안 함' : '시·도를 먼저 선택'}</option>
-              ${sgs.map(gn => `<option value="${esc(gn)}" ${d.sigungu === gn ? 'selected' : ''}>${esc(gn)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="field"><label for="place-url">지도 · 가게 링크 <span class="d-opt">(선택)</span></label>
-          <input class="input" id="place-url" data-pd="url" type="text" inputmode="url" maxlength="1500" placeholder="https://naver.me/... · 지도앱 공유 텍스트 붙여넣기 OK" value="${esc(d.url)}" ${d.busy ? 'disabled' : ''} autocomplete="off">
-        </div>
+        <div class="field"><label for="place-addr">주소 <span class="d-opt">(선택)</span></label><input class="input" id="place-addr" data-pd="address" maxlength="150" placeholder="예: 인천광역시 강화군 길상면 강화동로 187" value="${esc(d.address || '')}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
         <div class="field"><label for="place-memo">한 줄 평 · 추천 메뉴 <span class="d-opt">(선택)</span></label><input class="input" id="place-memo" data-pd="memo" maxlength="200" placeholder="예: 흑임자 콩국수 추천 · 웨이팅 있음" value="${esc(d.memo)}" ${d.busy ? 'disabled' : ''} autocomplete="off"></div>
+        <!-- v34: 시·도/시·군·구 선택 드롭다운과 지도·가게 링크 입력란은 폼에서 숨기고 내부 상태(hidden input)로만 유지한다.
+             카카오 검색 선택 시 채워지는 sido/sigungu/url 이 지역 표시·필터·카카오맵으로 열기에 그대로 쓰인다. -->
+        <div id="place-hidden-meta" hidden aria-hidden="true">
+          <input type="hidden" id="place-sido" data-pd="sido" value="${esc(d.sido || '')}">
+          <input type="hidden" id="place-sigungu" data-pd="sigungu" value="${esc(d.sigungu || '')}">
+          <input type="hidden" id="place-url" data-pd="url" value="${esc(d.url || '')}">
+        </div>
         <div class="modal-foot">
           ${!isNew ? `<button type="button" class="btn btn-danger" data-act="place-delete" data-id="${esc(d.id)}" id="place-form-del-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
           <button type="button" class="btn" data-act="place-cancel" ${d.busy ? 'disabled' : ''}>취소</button>
@@ -3758,7 +3854,7 @@
       refreshPlaceKakaoSearchUI();
     }
   }
-  function pickPlaceKakaoResult(idx) { // 후보 탭 → 가게명·유형·지역·링크·메모(비어 있을 때만) 자동 입력
+  function pickPlaceKakaoResult(idx) { // 후보 탭 → 가게명·유형·지역(내부)·링크(내부)·주소·메모(비어 있을 때만) 자동 입력
     if (!S.placeDraft || S.placeDraft.busy) return;
     const p = PLACE_KS.results[idx]; if (!p) return;
     const d = S.placeDraft;
@@ -3772,8 +3868,9 @@
     }
     const url = placeSafeUrl(p.place_url);
     if (url) d.url = url;
+    // v34: 주소는 「한 줄 평 · 추천 메뉴」가 아니라 별도의 「주소」란에만 자동 입력한다(메모는 그대로 둠)
     const addr = placeKakaoAddr(p);
-    if (!String(d.memo || '').trim() && addr) d.memo = addr.slice(0, 200); // 이미 쓴 메모는 유지
+    if (addr) d.address = addr.slice(0, 150);
     renderModalKeepScroll();
     toast(`「${name || '가게'}」 정보를 채웠어요!`);
   }
@@ -3908,14 +4005,15 @@
   function openPlaceEdit(id) {
     let m = null;
     if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
-    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '' };
+    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '', memo: '', address: '' };
     S.placeDraft = {
       id: m ? m.id : null,
       title: m ? (m.title || '') : '',
-      cat: p.cat, status: p.status, rating: p.rating, revisit: p.revisit,
+      cat: p.cat, status: p.status, rating: p.rating, revisit: p.revisit, // 기존 레코드의 예전 rating·revisit 은 숨은 상태로 보존(수정해도 잃지 않음)
       sido: m ? (m.sido || '') : '', sigungu: m ? (m.sigungu || '') : '',
       url: p.url || '',
-      memo: m ? (m.memo || '') : '',
+      address: p.address || '',
+      memo: m ? placeMemoText(m, p) : '',
       start_date: m ? (m.start_date || todayKST()) : todayKST(),
       author_label: (m && m.author_label) || currentAuthor(),
       busy: false,
@@ -3948,14 +4046,20 @@
     if (urlInfo.state === 'invalid') { toast('https:// 또는 http://로 시작하는 링크만 저장할 수 있어요', true); const el = $('#place-url'); if (el) { try { el.focus(); } catch (e) { } } return; }
     const url = urlInfo.url;
     if (url.length > 1000) { toast('링크가 너무 길어요 (1000자 이하)', true); return; }
-    let memoText = String(d.memo || '').trim();
+    const memoText = String(d.memo || '').trim();
+    const addrText = String(d.address || '').trim();
+    if (memoText.length > 200) { toast('한 줄 평은 200자 이하로 입력해 주세요', true); return; }
+    if (addrText.length > 150) { toast('주소는 150자 이하로 입력해 주세요', true); return; }
     let locStr = placeLocation(cat, rating, status, revisit, url);
+    let urlInMemo = false;
     if (url && locStr.length > PLACE_LOCATION_MAX) {
-      // location 200자 제한을 넘는 긴 링크는 memo 에 함께 보관 — placeParse 가 memo 의 https? URL 을 자동 인식한다
+      // location 200자 제한을 넘는 긴 링크는 memo 봉투(url)에 함께 보관 — placeParse 가 자동으로 읽는다
       locStr = placeLocation(cat, rating, status, revisit);
-      if (memoText.indexOf(url) < 0) memoText = memoText ? memoText + '\n' + url : url;
+      urlInMemo = true;
     }
-    if (memoText.length > 5000) { toast('메모가 너무 길어요', true); return; }
+    // v34: memo 컬럼에는 한 줄 평·추천 메뉴와 주소를 호환 JSON 봉투로 함께 보관(주소·긴 링크가 없으면 예전처럼 평문)
+    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '');
+    if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     const wasEdit = !!d.id;
     d.busy = true; renderModalKeepScroll();
     try {
@@ -3964,7 +4068,7 @@
         sido: sido || null, sigungu: sigungu || null,
         location: locStr,
         tag: PLACE_TAG, author_label: d.author_label || currentAuthor(),
-        memo: memoText || null,
+        memo: memoField || null,
       };
       if (d.id) payload.id = d.id;
       const r = await saveDateMemory(payload);
@@ -4014,8 +4118,83 @@
     if (!names.length) return `<span class="d-pv-none">아직 공감한 사람이 없어요 · 첫 ♥ 를 눌러 보세요</span>`;
     return `<span class="d-pv-people">♥ <b>${names.map(esc).join(' · ')}</b>님이 공감했어요</span>`;
   }
-  /* 🍽️ 맛집 기록 상세정보 모달 (v33) — 타임라인·목록 카드 본문을 누르면 수정 폼 대신 이 상세 모달을 먼저 연다.
-     공감(__heart__)·코멘트(__comment__)는 일반 기록과 같은 레코드를 location=이 맛집 기록 id 로 재활용한다. */
+  /* ⭐ 우리의 평가 — 승민/교영 각자 별점·재방문 의사 (__place_rate__ 1인 1레코드 · 상세 모달에서 바로 저장/변경) */
+  function placeRateSectionHTML(m) {
+    const sum = placeRateSummary(m.id);
+    const p = placeParse(m);
+    const me = currentAuthor();
+    const meDisp = myDisplayName();
+    const mine = sum.byAuthor[me] || { rating: 0, revisit: '' };
+    const rows = PLACE_RATE_PEOPLE.map(name => {
+      const r = sum.byAuthor[name];
+      const isMe = name === me;
+      const nm = isMe ? meDisp : name;
+      const who = `<span class="d-pv-rate-who">${esc(nm)}${isMe ? '<span class="d-pv-rate-me-tag">나</span>' : ''}</span>`;
+      if (!r) return `<div class="d-pv-rate-person empty" data-author="${esc(name)}" id="place-rate-row-${esc(name)}">${who}<span class="d-pv-rate-none">아직 평가 전</span></div>`;
+      const stars = r.rating ? `<span class="d-place-stars" id="place-rate-stars-${esc(name)}" aria-label="별점 ${r.rating}점">${starsText(r.rating)} <b>${r.rating}</b></span>` : `<span class="d-pv-rate-none" id="place-rate-stars-${esc(name)}">별점 없음</span>`;
+      const rev = r.revisit ? `<span class="d-pv-rate-revbadge${r.revisit === 'yes' ? ' yes' : ''}" id="place-rate-person-rev-${esc(name)}">${esc(PLACE_RATE_REVISIT[r.revisit])}</span>` : '';
+      return `<div class="d-pv-rate-person" data-author="${esc(name)}" id="place-rate-row-${esc(name)}">${who}${stars}${rev}</div>`;
+    }).join('');
+    // 예전 방식(맛집 레코드 location 의 rating·revisit)으로 저장된 평가가 있으면 평가가 없을 때만 안내로 보여 준다(원본 호환)
+    let legacyNote = '';
+    if (!sum.any && (p.rating || p.revisit)) {
+      const bits = [];
+      if (p.rating) bits.push(`★${p.rating}`);
+      if (p.revisit) bits.push(PLACE_REVISIT[p.revisit]);
+      legacyNote = `<div class="d-pv-rate-legacy" id="place-rate-legacy">예전에 적어 둔 별점·재방문: ${esc(bits.join(' · '))}</div>`;
+    }
+    const avgLabel = sum.count ? placeRateAvgLabel(sum, true) : (sum.any ? '별점 아직 없음' : '아직 없음');
+    const starBtns = [1, 2, 3, 4, 5].map(n => `<button type="button" class="d-place-star${mine.rating >= n ? ' on' : ''}" data-act="place-rate-star" data-val="${n}" id="place-rate-star-${n}" aria-label="별점 ${n}점" aria-pressed="${mine.rating >= n}" ${placeRateBusy ? 'disabled' : ''}>${mine.rating >= n ? '★' : '☆'}</button>`).join('');
+    const revBtns = [['yes', '또 가고 싶음'], ['maybe', '보통'], ['no', '글쎄']].map(([v, l]) => `<button type="button" class="d-place-opt${mine.revisit === v ? ' on' : ''}" data-act="place-rate-revisit" data-val="${v}" id="place-rate-rev-btn-${v}" aria-pressed="${mine.revisit === v}" ${placeRateBusy ? 'disabled' : ''}>${l}</button>`).join('');
+    const curTxt = (mine.rating || mine.revisit)
+      ? [mine.rating ? `★${mine.rating}` : '', mine.revisit ? PLACE_RATE_REVISIT[mine.revisit] : ''].filter(Boolean).join(' · ')
+      : '아직 평가 전';
+    return `<section class="d-pv-rate" id="place-view-rate" aria-label="우리의 평가">
+        <div class="d-pv-rate-head">
+          <h4>⭐ 우리의 평가</h4><span class="cnt" id="place-rate-avg">${esc(avgLabel)}</span>
+        </div>
+        <div class="d-pv-rate-people" id="place-rate-people">${rows}</div>
+        ${legacyNote}
+        <div class="d-pv-rate-me" id="place-rate-me">
+          <div class="d-pv-rate-melbl">✍️ ${esc(meDisp)}님의 평가 <span class="d-pv-rate-cur" id="place-rate-cur">${esc(curTxt)}</span></div>
+          <div class="d-pv-rate-stars" role="group" aria-label="내 별점">${starBtns}</div>
+          <div class="d-place-opts d-pv-rate-revs" role="group" aria-label="재방문 의사">${revBtns}</div>
+        </div>
+      </section>`;
+  }
+  /* 상세 모달에서 별점·재방문 의사 클릭 → 내 평가(__place_rate__) 즉시 저장/수정(1인 1레코드 upsert) */
+  async function setPlaceRate(placeId, patch) {
+    if (!placeId || placeRateBusy) return;
+    const place = (S.data.places || []).find(x => x.id === placeId);
+    if (!place) return;
+    const me = currentAuthor();
+    const mineRec = placeRates(placeId).find(x => x.author === me);
+    const cur = mineRec ? { rating: mineRec.rating, revisit: mineRec.revisit } : { rating: 0, revisit: '' };
+    const next = Object.assign({}, cur, patch || {});
+    if (next.rating === cur.rating && next.revisit === cur.revisit) return;
+    placeRateBusy = true;
+    try {
+      const memo = JSON.stringify({ _pr: 1, r: next.rating, v: next.revisit });
+      const payload = {
+        title: me, start_date: (mineRec && mineRec.start_date) || todayKST(), end_date: null,
+        location: placeId, tag: RATE_TAG, author_label: me, memo,
+        sido: null, sigungu: null,
+      };
+      if (mineRec) payload.id = mineRec.id;
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error('평가를 저장하지 못했어요');
+      placeRateBusy = false;
+      await refreshAfterInternalChange();
+      toast(mineRec ? '평가를 바꿨어요' : (patch && patch.rating ? '별점을 남겼어요 ★' : '재방문 의사를 남겼어요'));
+    } catch (e) {
+      placeRateBusy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '평가를 저장하지 못했어요', true);
+    }
+  }
+  /* 🍽️ 맛집 기록 상세정보 모달 (v33·v34) — 타임라인·목록 카드 본문을 누르면 수정 폼 대신 이 상세 모달을 먼저 연다.
+     공감(__heart__)·코멘트(__comment__)는 일반 기록과 같은 레코드를 location=이 맛집 기록 id 로 재활용한다.
+     v34: 우리의 평가(__place_rate__) 섹션 추가 — 승민/교영 각자 별점·재방문 의사를 여기서 바로 남긴다. */
   function placeDetailModalHTML(m) {
     const p = placeParse(m);
     const region = placeRegionText(m);
@@ -4046,10 +4225,12 @@
             </div>
           </div>
         </div>
+        ${p.address ? `<div class="d-pv-addr" id="place-view-addr">🏠 ${esc(p.address)}</div>` : ''}
         <div class="d-pv-actions">
           <a class="d-place-act kakao d-pv-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>
         </div>
         ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
+        ${placeRateSectionHTML(m)}
         <section class="d-pv-heart" id="place-view-heart" aria-label="공감">
           <div class="d-pv-heart-head">
             <h4>♥ 공감</h4><span class="cnt" id="place-view-heart-cnt">${heartN}명</span>
@@ -5371,7 +5552,7 @@
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
         S.calYm = null; S.calSel = null;
         S.userKey = null; S.userName = null; S.users = null;
-        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [] };
+        S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [] };
         S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.placeDraft = null;
         exitConfirmOpen = false; allowExit = false; histLastKey = '';
         render();
@@ -5461,18 +5642,14 @@
         S.placeDraft.status = v; renderModalKeepScroll();
         break;
       }
-      case 'place-draft-star': {
-        if (!S.placeDraft || S.placeDraft.busy) break;
+      case 'place-rate-star': {
         const n = Math.max(1, Math.min(5, Number(el.dataset.val) || 0));
-        S.placeDraft.rating = S.placeDraft.rating === n ? 0 : n;
-        renderModalKeepScroll();
+        if (S.modal && S.modal.type === 'place-view' && S.modal.id) await setPlaceRate(S.modal.id, { rating: n });
         break;
       }
-      case 'place-draft-revisit': {
-        if (!S.placeDraft || S.placeDraft.busy) break;
-        const v = el.dataset.val; if (!PLACE_REVISIT[v]) break;
-        S.placeDraft.revisit = S.placeDraft.revisit === v ? '' : v;
-        renderModalKeepScroll();
+      case 'place-rate-revisit': {
+        const v = el.dataset.val; if (!PLACE_RATE_REVISIT[v]) break;
+        if (S.modal && S.modal.type === 'place-view' && S.modal.id) await setPlaceRate(S.modal.id, { revisit: v });
         break;
       }
       case 'place-save': acting = true; try { await savePlaceDraft(); } finally { acting = false; } break;
