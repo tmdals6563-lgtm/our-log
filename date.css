@@ -1638,3 +1638,278 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-sub-edit-modal{max-width:480px}
 .d-sub-parent-hint{margin-top:0;margin-bottom:10px;background:var(--gray);border-radius:10px;padding:8px 10px;color:var(--sub);font-weight:600}
 .d-sub-parent-hint b{color:var(--text);font-weight:800}
+
+/* ═══════════════════════════════════════════
+   v48 — 🌙 다크 모드 · 📝 코스 일괄 등록 · 📸 사진 묶음 등록 · 🗺️ 동선 지도 · 🎬 요약 포토카드/슬라이드쇼
+   ═══════════════════════════════════════════ */
+/* ── 🌙 다크 모드: 차분한 슬레이트 팔레트 (밤에 숙소에서 보기 편한 대비) ── */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f1419; --card:#161d26; --gray:#1a222c; --gray2:#2a3542;
+  --text:#e6edf3; --sub:#a9b6c4; --muted:#7d8b9a; --line:#243040;
+  --red:#ff7a85; --red-weak:#3a1f24; --green:#3dd6ad; --green-weak:#12302a;
+  --purple:#a78bfa; --blue:#5b9cf8; --blue-d:#3f7fe0; --blue-weak:#16283f; --blue-bg:#122033;
+  --shadow:0 1px 2px rgba(0,0,0,.32), 0 6px 18px rgba(0,0,0,.34);
+  --rose:#d9566f; --rose-d:#ff9aae; --rose-weak:#3b2028; --rose-bg:#26161b;
+  --peach:#e8947a; --date-bg:#0f1419;
+}
+html[data-theme="dark"] body.date-body{background:var(--date-bg);color:var(--text)}
+html[data-theme="dark"] .d-top{background:rgba(15,20,25,.93);border-bottom-color:var(--line)}
+html[data-theme="dark"] .d-bottom{background:rgba(15,20,25,.95);border-top-color:var(--line)}
+html[data-theme="dark"] .d-hero{filter:saturate(.86) brightness(.92)}
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .modal,
+html[data-theme="dark"] .d-card,
+html[data-theme="dark"] .d-trip-card,
+html[data-theme="dark"] .d-tripv-day,
+html[data-theme="dark"] .d-tripv-chk,
+html[data-theme="dark"] .d-tripv-linkitem,
+html[data-theme="dark"] .d-sub-card,
+html[data-theme="dark"] .d-tlp-row,
+html[data-theme="dark"] .d-calcard,
+html[data-theme="dark"] .d-calpanel,
+html[data-theme="dark"] .d-calev,
+html[data-theme="dark"] .d-calnavbtn,
+html[data-theme="dark"] .d-calbtn,
+html[data-theme="dark"] .d-notif-item,
+html[data-theme="dark"] .d-check-item,
+html[data-theme="dark"] .d-fab-item,
+html[data-theme="dark"] .d-kcard,
+html[data-theme="dark"] .d-place-card,
+html[data-theme="dark"] .d-place-act,
+html[data-theme="dark"] .d-place-opt,
+html[data-theme="dark"] .d-place-star,
+html[data-theme="dark"] .d-place-ksearch,
+html[data-theme="dark"] .d-wish-card,
+html[data-theme="dark"] .d-dd-card,
+html[data-theme="dark"] .d-rep-opt,
+html[data-theme="dark"] .d-stats-sec,
+html[data-theme="dark"] .d-shiftbanner,
+html[data-theme="dark"] .d-sched-type,
+html[data-theme="dark"] .d-shift-mode,
+html[data-theme="dark"] .d-shift-pvrow,
+html[data-theme="dark"] .d-shift-pvow,
+html[data-theme="dark"] .d-shift-errs,
+html[data-theme="dark"] .d-random-mode,
+html[data-theme="dark"] .d-random-guide,
+html[data-theme="dark"] .d-random-memo,
+html[data-theme="dark"] .d-randact,
+html[data-theme="dark"] .d-wish-empty,
+html[data-theme="dark"] .d-check-clear,
+html[data-theme="dark"] .d-heart-pill,
+html[data-theme="dark"] .d-banner,
+html[data-theme="dark"] .d-mapstat,
+html[data-theme="dark"] .d-mapcard,
+html[data-theme="dark"] .d-stepbar,
+html[data-theme="dark"] .d-step2bar,
+html[data-theme="dark"] .d-backbtn,
+html[data-theme="dark"] .d-dday-setup-btn,
+html[data-theme="dark"] .d-pv-rate-me,
+html[data-theme="dark"] .d-pv-status-toggle:not(.primary),
+html[data-theme="dark"] .d-mem-view-modal .d-pv-status-toggle,
+html[data-theme="dark"] .d-sub-start .d-sub-addbtn,
+html[data-theme="dark"] .d-usertoggle-btn,
+html[data-theme="dark"] .d-tripv-miniico,
+html[data-theme="dark"] .d-tlp-check,
+html[data-theme="dark"] .d-filter-toggle,
+html[data-theme="dark"] .d-wish-btn,
+html[data-theme="dark"] .d-sched-tomem,
+html[data-theme="dark"] .d-calev-dday,
+html[data-theme="dark"] .d-calev-memory,
+html[data-theme="dark"] .d-dday-next-badge,
+html[data-theme="dark"] .d-auto-badge,
+html[data-theme="dark"] .d-toolchip,
+html[data-theme="dark"] .d-course-row,
+html[data-theme="dark"] .d-pb-group,
+html[data-theme="dark"] .d-route-box,
+html[data-theme="dark"] .d-route-list-item,
+html[data-theme="dark"] .d-sum-slide-stage{background:var(--card);border-color:var(--line);color:var(--text)}
+html[data-theme="dark"] .input,
+html[data-theme="dark"] .select,
+html[data-theme="dark"] textarea.input,
+html[data-theme="dark"] .d-search input,
+html[data-theme="dark"] .pin-input,
+html[data-theme="dark"] .d-sub-edit-modal .input{background:#101820;border-color:var(--gray2);color:var(--text)}
+html[data-theme="dark"] .input::placeholder,
+html[data-theme="dark"] textarea.input::placeholder{color:#61707f}
+html[data-theme="dark"] .select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23a9b6c4' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+html[data-theme="dark"] .chip{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .chip.on{background:var(--rose);border-color:var(--rose);color:#fff}
+html[data-theme="dark"] .chip.author{background:#1a222c;color:var(--sub)}
+html[data-theme="dark"] .chip.trip-link-chip{background:#14324a;color:#7cc4f8}
+html[data-theme="dark"] .d-viewtoggle button.on{background:#2a3542;color:var(--rose-d)}
+html[data-theme="dark"] .d-tripv-chk.done,
+html[data-theme="dark"] .d-check-item.done{background:#141b24;border-color:var(--line)}
+html[data-theme="dark"] .d-tripv-mini{background:var(--rose-bg);border-color:#4a2a33}
+html[data-theme="dark"] .d-tripv-mini.is-place{background:#241d14;border-color:#4a3a22}
+html[data-theme="dark"] .d-tripv-miniico{background:var(--card)}
+html[data-theme="dark"] .d-tlp-row.on{background:#14283a;border-color:#2d5a78}
+html[data-theme="dark"] .d-calcell.sel{background:var(--rose-bg)}
+html[data-theme="dark"] .d-calbtn-shift{background:#17253f;border-color:#2c4a7a;color:#9dc0ff}
+html[data-theme="dark"] .d-calev-btn.danger{background:var(--red-weak)}
+html[data-theme="dark"] .d-pv-map{background:#1a222c;border-color:var(--line)}
+html[data-theme="dark"] .d-pv-map-kakao{background:rgba(45,38,16,.94);color:#f0d78a;border-color:#5c4a1c}
+html[data-theme="dark"] .d-pv-kakao-fb{background:#2c2514;color:#f0d78a;border-color:#5c4a1c}
+html[data-theme="dark"] .d-exif-notice.gps{background:#3b2028;border-color:#5c303a;color:#ff9aae}
+html[data-theme="dark"] .d-exif-notice.nogps{background:#2c2514;border-color:#594a1e;color:#f0c36a}
+html[data-theme="dark"] .d-exif-notice.nogps small.d-exif-diag{color:#b9a77f;border-top-color:rgba(240,195,106,.25)}
+html[data-theme="dark"] .d-exif-notice.overseas{background:#14263d;border-color:#274668;color:#8fc0f5}
+html[data-theme="dark"] .d-hint-warn{background:#2c2514;color:#f0c36a}
+html[data-theme="dark"] .d-tripv-planlist li,
+html[data-theme="dark"] .d-view-memo,
+html[data-theme="dark"] .d-sub-memo{color:#c5d0dc}
+html[data-theme="dark"] .d-calev-arr,
+html[data-theme="dark"] .d-sub-editarr{color:#5f6f80}
+html[data-theme="dark"] .d-bell-badge{box-shadow:0 0 0 2px #161d26}
+html[data-theme="dark"] .d-sub-empty,
+html[data-theme="dark"] .d-trip-empty,
+html[data-theme="dark"] .d-cal-empty{background:var(--gray);color:var(--sub)}
+html[data-theme="dark"] .d-tripd-del:hover{background:#3a1f24;color:var(--red)}
+html[data-theme="dark"] .d-cover{background:linear-gradient(135deg,#33222a,#33281f)}
+html[data-theme="dark"] .d-cover .ph{opacity:.6}
+html[data-theme="dark"] .d-place-badge.visited{background:#12302a;color:#5fe0b4}
+html[data-theme="dark"] .d-place-badge.want,
+html[data-theme="dark"] .d-place-badge.revisit.yes{background:#33290f;color:#f0c36a}
+html[data-theme="dark"] .d-set-status.off{background:#33290f;color:#f0c36a}
+html[data-theme="dark"] .lb-close,html[data-theme="dark"] .lb-nav{background:rgba(22,29,38,.94);color:var(--text)}
+html[data-theme="dark"] .d-settings .card,html[data-theme="dark"] .d-set-card{background:var(--card)}
+html[data-theme="dark"] .d-tripv-addbtn{border-color:#5c303a;background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-tool-chip{border-color:#5c303a;background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-trip-banner{background:linear-gradient(135deg,#3a2229,#33281f);color:var(--text)}
+html[data-theme="dark"] .d-notif-ico.trip{background:#14283a}
+
+html[data-theme="dark"] .d-course-kind,
+html[data-theme="dark"] .d-route-daypill,
+html[data-theme="dark"] .d-route-open,
+html[data-theme="dark"] .d-course-sitem{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-course-kind.on{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-route-daypill.on{border-color:var(--rose);background:var(--rose);color:#fff}
+html[data-theme="dark"] .d-course-op:hover{background:var(--gray);color:var(--text)}
+html[data-theme="dark"] .d-route-list-item.on{border-color:#2d5a78;background:#14283a}
+html[data-theme="dark"] .d-tripv-addbtn:hover{background:#452530}
+/* ── 헤더 달/해 빠른 전환 버튼 ── */
+.d-theme-quick{width:34px;height:34px;border:0;border-radius:12px;background:transparent;display:inline-flex;align-items:center;justify-content:center;font-size:17px;line-height:1;cursor:pointer;color:var(--text);-webkit-tap-highlight-color:transparent;flex:none}
+.d-theme-quick:hover{background:var(--gray)}
+.d-theme-quick:active{transform:scale(.95)}
+@media (max-width:760px){ .d-theme-quick{width:32px;height:32px;font-size:16px} }
+@media (max-width:380px){ .d-top-right .d-theme-quick{width:30px} }
+.d-theme-seg .d-usertoggle-btn{height:44px;font-size:13.5px;flex-direction:column;gap:1px;line-height:1.25;padding:0 6px}
+.d-theme-seg .d-usertoggle-btn small{font-size:10.5px;font-weight:700;color:var(--muted)}
+.d-theme-seg .d-usertoggle-btn.on small{color:var(--rose-d)}
+
+/* ── 📝 코스 한 번에 등록 모달 ── */
+.d-course-modal{max-width:560px}
+.d-course-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.d-course-row{border:1px solid var(--line);border-radius:14px;padding:9px 10px;background:#fff;min-width:0}
+.d-course-rowtop{display:flex;align-items:center;gap:6px;min-width:0}
+.d-course-no{flex:none;width:22px;height:22px;border-radius:50%;background:var(--rose);color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.d-course-date{flex:1 1 88px;min-width:0;height:36px;border-radius:10px;font-size:12px;padding:0 22px 0 8px;background-position:right 6px center!important}
+.d-course-time{flex:none;width:102px;height:36px;border-radius:10px;font-size:12px;padding:0 6px}
+.d-course-ops{display:flex;gap:0;flex:none}
+.d-course-op{width:25px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.d-course-op:hover{background:var(--gray);color:var(--text)}
+.d-course-op:disabled{opacity:.3;cursor:default}
+.d-course-op.del:hover{background:#fff0f1;color:var(--red)}
+.d-course-kinds{display:flex;gap:4px;flex-wrap:wrap;margin-top:7px}
+.d-course-kind{height:30px;padding:0 9px;border-radius:999px;border:1.5px solid var(--gray2);background:#fff;color:var(--sub);font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer}
+.d-course-kind.on{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+.d-course-placerow{display:flex;gap:5px;align-items:center;margin-top:7px;min-width:0}
+.d-course-placerow .input{flex:1;min-width:0;height:38px;border-radius:11px;font-size:13px;padding:0 10px}
+.d-course-kbtn{flex:none;height:38px;padding:0 10px;border-radius:11px;font-size:12px;background:var(--gray);color:var(--text);border:0;font-weight:800;font-family:inherit;white-space:nowrap;cursor:pointer}
+.d-course-kbtn:hover{background:var(--rose-weak);color:var(--rose-d)}
+.d-course-addr{font-size:11.5px;color:var(--sub);font-weight:600;margin-top:5px;line-height:1.4;overflow-wrap:anywhere}
+.d-course-addr.has-coord{color:var(--rose-d)}
+.d-course-row .d-course-memo{height:34px;border-radius:10px;font-size:12.5px;padding:0 10px;margin-top:6px}
+.d-course-sbox{margin-top:7px;border:1px dashed #ffc9d4;border-radius:11px;padding:7px 8px;background:var(--rose-bg)}
+.d-course-sstatus{font-size:11.5px;font-weight:700;color:var(--sub);line-height:1.4}
+.d-course-sstatus.err{color:var(--red)}
+.d-course-slist{display:flex;flex-direction:column;gap:4px;margin-top:5px}
+.d-course-sitem{display:flex;flex-direction:column;gap:1px;text-align:left;border:1px solid var(--line);border-radius:9px;padding:6px 8px;background:#fff;font-family:inherit;cursor:pointer;min-width:0}
+.d-course-sitem:hover{background:var(--gray)}
+.d-course-sname{font-size:12.5px;font-weight:800;color:var(--text);line-height:1.35}
+.d-course-saddr{font-size:11px;color:var(--sub);font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.d-course-addrow{display:flex;gap:6px;margin-top:8px}
+.d-course-addrow .btn{flex:1;height:38px;border-radius:11px;font-size:12.5px}
+.d-course-auto{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:12.5px;font-weight:700;color:var(--text);line-height:1.4;cursor:pointer}
+.d-course-auto input{width:17px;height:17px;accent-color:var(--rose);flex:none}
+
+/* ── 📸 사진 묶음 등록 모달 ── */
+.d-pb-modal{max-width:560px}
+.d-pb-pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px dashed #ffc9d4;border-radius:16px;padding:16px 12px;background:var(--rose-bg);cursor:pointer;text-align:center}
+.d-pb-pick b{font-size:14px;font-weight:800;color:var(--rose-d)}
+.d-pb-pick small{font-size:11.5px;color:var(--sub);font-weight:600;line-height:1.45}
+.d-pb-pick input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.d-pb-notice{font-size:11.5px;color:var(--muted);font-weight:600;line-height:1.5;margin-top:7px}
+.d-pb-groups{display:flex;flex-direction:column;gap:8px;margin-top:9px}
+.d-pb-group{border:1px solid var(--line);border-radius:14px;padding:9px 10px;background:#fff;min-width:0}
+.d-pb-group.off{opacity:.5}
+.d-pb-ghead{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.d-pb-gcheck{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:800;cursor:pointer}
+.d-pb-gcheck input{width:17px;height:17px;accent-color:var(--rose)}
+.d-pb-gcount{margin-left:auto;font-size:11px;font-weight:800;color:var(--rose-d);background:var(--rose-weak);border-radius:7px;padding:1px 7px;line-height:1.45}
+.d-pb-thumbs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:7px}
+.d-pb-thumbs img{width:52px;height:52px;border-radius:9px;object-fit:cover;background:var(--gray)}
+.d-pb-thumbs em{font-style:normal;width:52px;height:52px;border-radius:9px;background:var(--gray);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:var(--sub)}
+.d-pb-fields{display:flex;flex-direction:column;gap:5px}
+.d-pb-fields .field-row{gap:5px}
+.d-pb-fields .input,.d-pb-fields .select{height:36px;border-radius:10px;font-size:12.5px;padding:0 9px}
+.d-pb-fields .select{padding-right:26px}
+.d-pb-footbtns{display:flex;gap:6px;margin-top:10px}
+
+/* ── 🗺️ 동선 지도 모달 ── */
+.d-route-modal{max-width:620px}
+.d-route-days{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.d-route-daypill{height:30px;padding:0 11px;border-radius:999px;border:1.5px solid var(--gray2);background:#fff;color:var(--sub);font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer}
+.d-route-daypill.on{border-color:var(--rose);background:var(--rose);color:#fff}
+.d-route-box{position:relative;width:100%;height:300px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#eef1f5;margin-bottom:9px}
+.d-route-box.loading{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--muted)}
+.d-route-box.fallback{display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font-size:12.5px;font-weight:700;color:var(--sub);line-height:1.6}
+.d-route-pin{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--rose);color:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(25,31,40,.35);font-family:inherit;font-size:13px;font-weight:800;line-height:1;cursor:pointer;padding:0}
+.d-route-pin.on{background:#0ea5e9;transform:scale(1.18);box-shadow:0 0 0 4px rgba(14,165,233,.28),0 2px 8px rgba(25,31,40,.35)}
+.d-route-list{display:flex;flex-direction:column;gap:5px}
+.d-route-list-item{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:12px;padding:7px 8px;background:#fff;font-family:inherit;text-align:left;min-width:0}
+.d-route-list-item.on{border-color:#7cc4f8;background:#f3faff}
+.d-route-list-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:0;font-family:inherit;text-align:left;cursor:pointer;color:inherit}
+.d-route-list-no{flex:none;width:24px;height:24px;border-radius:50%;background:var(--rose);color:#fff;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.d-route-list-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-route-list-title{font-size:13px;font-weight:800;color:var(--text);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-route-list-sub{font-size:11px;font-weight:600;color:var(--sub);line-height:1.35;overflow-wrap:anywhere}
+.d-route-open{flex:none;height:28px;padding:0 9px;border-radius:9px;border:1px solid var(--gray2);background:#fff;color:var(--sub);font-family:inherit;font-size:11px;font-weight:800;cursor:pointer}
+.d-route-open:hover{background:var(--gray);color:var(--text)}
+.d-route-nocoord{font-size:11.5px;color:var(--muted);font-weight:600;line-height:1.5;margin-top:8px}
+.d-route-empty{font-size:12.5px;font-weight:600;color:var(--sub);background:var(--gray);border-radius:12px;padding:12px;line-height:1.55;text-align:center}
+
+/* ── 🎬 요약 포토카드 · 슬라이드쇼 모달 ── */
+.d-summary-modal{max-width:560px}
+.d-sum-tabs{margin-bottom:10px}
+.d-sum-cardwrap{background:var(--gray);border-radius:16px;padding:8px}
+.d-sum-cardwrap canvas{display:block;width:100%;height:auto;border-radius:12px;background:#ff8d9e}
+.d-sum-actions{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.d-sum-actions .btn{height:40px;border-radius:12px;font-size:13px}
+.d-sum-hint{font-size:11.5px;color:var(--muted);font-weight:600;line-height:1.45}
+.d-sum-slide-stage{position:relative;width:100%;aspect-ratio:4/3;border-radius:16px;overflow:hidden;background:#1a222c;display:flex;align-items:center;justify-content:center}
+.d-sum-slide-stage img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.d-sum-slide-stage img.loaded{opacity:1}
+.d-sum-slide-empty{font-size:12.5px;font-weight:700;color:var(--sub);padding:20px;text-align:center;line-height:1.6}
+.d-sum-slide-cap{margin-top:9px;min-height:56px;border-radius:13px;background:var(--gray);padding:9px 12px;min-width:0}
+.d-sum-cap-top{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.d-sum-cap-title{font-size:14px;font-weight:800;color:var(--text);line-height:1.35}
+.d-sum-cap-date{font-size:11px;font-weight:700;color:var(--rose-d)}
+.d-sum-cap-memo{font-size:12.5px;font-weight:600;color:var(--sub);line-height:1.5;margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere}
+.d-sum-slide-bar{display:flex;align-items:center;gap:6px;margin-top:8px}
+.d-sum-slide-bar .btn{height:40px;border-radius:12px;font-size:13px;flex:none}
+.d-sum-slide-count{margin-left:auto;font-size:12.5px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
+.d-sum-slide-play.on{background:var(--rose);color:#fff}
+@media (max-width:420px){
+  .d-course-time{width:98px;font-size:11.5px}
+  .d-course-rowtop{gap:4px}
+  .d-course-row{padding:8px 8px}
+  .d-pb-thumbs img,.d-pb-thumbs em{width:46px;height:46px}
+  .d-route-box{height:250px}
+}
+/* v48 — 사진 밀어서 넘기기 (라이트박스 · 슬라이드쇼): 세로 스크롤은 살리고 가로 스와이프만 받는다 */
+.lb-stage,#summary-slide-stage{touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.lb-stage{cursor:grab}
+.summary-slide-stage,#summary-slide-stage{cursor:grab}
+.lb-stage.swiping,#summary-slide-stage.swiping{cursor:grabbing}
+.lb-stage img,#summary-slide-stage img{-webkit-user-drag:none;user-drag:none;pointer-events:auto}

@@ -15,8 +15,22 @@
 <link rel="manifest" href="manifest.webmanifest?v=3">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
+<script>
+/* v48 — 다크 모드 깜빡임 방지: CSS/본문 그리기 전에 저장된 화면 테마를 먼저 적용한다 (localStorage: ledger.date_theme.v1 = light|dark|auto) */
+(function () {
+  try {
+    var pref = localStorage.getItem('ledger.date_theme.v1');
+    if (pref !== 'light' && pref !== 'dark' && pref !== 'auto') pref = 'auto';
+    var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme-pref', pref);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', dark ? '#0f1419' : '#ff6b81');
+  } catch (e) { }
+})();
+</script>
 <link rel="stylesheet" href="styles.css?v=9">
-<link rel="stylesheet" href="date.css?v=41">
+<link rel="stylesheet" href="date.css?v=42">
 </head>
 <body class="date-body">
 <div id="app" aria-live="polite"></div>
@@ -24,7 +38,7 @@
 <div id="toast-root" aria-live="assertive"></div>
 <script src="config.js?v=9"></script>
 <script src="korea-map-data.js?v=2"></script>
-<script src="date.js?v=47"></script>
+<script src="date.js?v=48"></script>
 <script>
 /* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
 if ('serviceWorker' in navigator) {
