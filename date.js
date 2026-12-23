@@ -4347,11 +4347,11 @@
           <input type="hidden" id="place-sigungu" data-pd="sigungu" value="${esc(d.sigungu || '')}">
           <input type="hidden" id="place-url" data-pd="url" value="${esc(d.url || '')}">
         </div>
-        <div class="modal-foot">
-          ${!isNew ? `<button type="button" class="btn btn-danger" data-act="place-delete" data-id="${esc(d.id)}" id="place-form-del-btn" ${d.busy ? 'disabled' : ''}>삭제</button><span class="spacer"></span>` : ''}
+        <div class="modal-foot d-place-edit-foot">
           <button type="button" class="btn" data-act="place-cancel" ${d.busy ? 'disabled' : ''}>취소</button>
           <button type="button" class="btn btn-primary" data-act="place-save" id="place-save-btn" ${d.busy ? 'disabled' : ''}>${d.busy ? '저장 중…' : (isNew ? '추가' : '저장')}</button>
         </div>
+        ${!isNew ? `<div class="d-place-del-row"><button type="button" class="d-place-del-quiet" data-act="place-delete" data-id="${esc(d.id)}" id="place-form-del-btn" ${d.busy ? 'disabled' : ''}>이 맛집 삭제</button></div>` : ''}
       </div>
     </div></div>`;
   }
@@ -4692,7 +4692,23 @@
     if (!saved && !addr) { el.remove(); return; }
     const seq = placeDetailMapSeq;
     const alive = () => seq === placeDetailMapSeq && S.modal && S.modal.type === 'place-view' && S.modal.id === k.id && document.body.contains(el);
-    const fail = () => { if (!alive()) return; el.remove(); };
+    const fail = () => { // v44: 지도를 못 그리면 지도 상자만 조용히 지우고, 액션 줄에 작은 「카카오맵으로 열기」 링크로 폴백
+      if (!alive()) return;
+      const wrap = $('#place-view-map-wrap');
+      if (wrap) wrap.remove(); else el.remove();
+      const actions = document.querySelector('#place-view-modal .d-pv-actions');
+      if (actions && !actions.querySelector('#place-view-kakao-fb')) {
+        const a = document.createElement('a');
+        a.className = 'd-pv-kakao-fb';
+        a.id = 'place-view-kakao-fb';
+        a.href = placeKakaoOpenUrl(m, p);
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.setAttribute('aria-label', String(m.title || '') + ' 카카오맵으로 열기(새 탭)');
+        a.textContent = '🗺️ 카카오맵으로 열기';
+        actions.appendChild(a);
+      }
+    };
     const show = co => {
       if (!alive() || !co) return;
       const km = window.kakao && window.kakao.maps;
@@ -5067,6 +5083,7 @@
     const want = p.status === 'want';
     const memoShow = placeMemoText(m, p);
     const kakaoHref = placeKakaoOpenUrl(m, p);
+    const hasMap = !!(p.address || placeRecordCoords(m));
     const liked = isLikedByMe(m.id);
     const heartN = heartsFor(m.id).length;
     const heartNames = heartNamesOf(m.id);
@@ -5093,22 +5110,24 @@
             </div>
           </div>
         </div>
-        ${(p.address || placeRecordCoords(m)) ? `<div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>` : ''}
+        ${hasMap ? `<div class="d-pv-map-wrap" id="place-view-map-wrap">
+          <div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>
+          <a class="d-pv-map-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="카카오맵으로 열기" title="카카오맵으로 열기">↗</a>
+        </div>` : ''}
         <div class="d-pv-actions">
-          <span class="d-heart-slot" id="place-view-heart-slot">
-            <button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>
-            ${heartNames.length ? `<span class="d-heart-who" id="place-view-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}
-          </span>
           ${want
             ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✓ 다녀옴으로 표시</button>`
             : `<button type="button" class="d-pv-status-toggle" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="가볼 곳으로 되돌리기">가볼 곳으로 되돌리기</button>`}
-          <a class="d-place-act kakao d-pv-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>
+          ${hasMap ? '' : `<a class="d-pv-kakao-fb" id="place-view-kakao-fb" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>`}
         </div>
         ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
         ${placeRateSectionHTML(m)}
         ${memCommentsHTML(m, cmts)}
-        <div class="modal-foot" style="margin-top:16px">
-          <button class="btn btn-danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-view-del-btn">삭제</button>
+        <div class="modal-foot d-pv-foot" style="margin-top:16px">
+          <span class="d-heart-slot d-pv-heart-slot" id="place-view-heart-slot">
+            <button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>
+            ${heartNames.length ? `<span class="d-heart-who" id="place-view-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}
+          </span>
           <span class="spacer"></span>
           <button class="btn" data-act="modal-close" id="place-view-close-btn">닫기</button>
           <button class="btn btn-primary" data-act="place-edit" data-id="${esc(m.id)}" id="place-view-edit-btn">수정</button>
