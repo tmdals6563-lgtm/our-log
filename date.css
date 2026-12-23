@@ -1444,3 +1444,29 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-place-tabcard .d-place-search{margin-bottom:9px}
 .d-place-list-page{max-height:none!important;overflow:visible!important}
 .d-notif-ico.trip{background:#e6f4ff}
+
+/* ═══════════════════════════════════════════
+   v40 — 🍽️ 맛집 상세: 원탭 상태 전환 · 카카오 미니 지도 · 우리의 평가 접기/펼치기
+   ═══════════════════════════════════════════ */
+.d-pv-actions{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:10px}
+.d-pv-actions .d-pv-kakao{margin-left:auto}
+.d-pv-status-toggle{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:36px;padding:0 13px;border-radius:11px;border:1.5px solid #bde5cf;background:#eaf8f1;color:#0b6b45;font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;line-height:1.2;cursor:pointer}
+.d-pv-status-toggle.primary{border-color:#10b981;background:#10b981;color:#fff;box-shadow:0 2px 8px rgba(16,185,129,.24)}
+.d-pv-status-toggle:not(.primary){height:32px;padding:0 10px;font-size:11.5px;border-color:var(--gray2);background:#fff;color:var(--sub)}
+.d-pv-status-toggle:active{transform:scale(.97)}
+.d-pv-status-toggle:disabled{opacity:.55;cursor:default}
+.d-pv-map{position:relative;width:100%;height:168px;margin-top:10px;border-radius:13px;overflow:hidden;border:1px solid var(--line);background:#eef1f5}
+.d-pv-map.loading{display:flex;align-items:center;justify-content:center}
+.d-pv-map.ready{display:block}
+.d-pv-map-load{font-size:12px;font-weight:700;color:var(--muted)}
+.d-pv-rate-toggle{margin-left:auto;height:32px;padding:0 12px;border-radius:10px;border:1.5px solid #ffc9d4;background:var(--rose-bg);color:var(--rose-d);font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;line-height:1.2;cursor:pointer}
+.d-pv-rate-toggle:hover{background:var(--rose-weak)}
+.d-pv-rate-toggle:active{transform:scale(.97)}
+.d-pv-rate-collapse{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .24s cubic-bezier(.2,.7,.2,1),opacity .18s ease,visibility 0s linear .24s}
+.d-pv-rate-collapse.open{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .24s cubic-bezier(.2,.7,.2,1),opacity .18s ease,visibility 0s}
+.d-pv-rate-me-inner{overflow:hidden;min-height:0}
+@media (max-width:420px){
+  .d-pv-status-toggle{font-size:12px;padding:0 11px}
+  .d-pv-status-toggle:not(.primary){font-size:11px;padding:0 9px}
+  .d-pv-rate-toggle{height:30px;padding:0 10px;font-size:12px}
+}

@@ -515,6 +515,7 @@
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
     checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
     placeStatus: 'all', placeCat: 'all', placeQuery: '', placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안
+    placeRateOpen: false,         // v40 — 상세 모달 「우리의 평가」 접기/펼치기(기본 접힘 · 모달을 새로 열면 초기화)
     memMonth: 'all',              // 월별 막대 클릭 시 임시 월 필터(YYYY-MM) — 기본 전체
     statsYear: null,              // 📊 통계 모달에서 보고 있는 연도('all' 또는 'YYYY')
     random: null,                 // 🎲 어디 갈까? 랜덤 뽑기 상태 { mode, sido, result, rolling, runId }
@@ -3905,6 +3906,7 @@
     // 🍽️ 맛집 기록 상세 — 뒤로가기·닫기 시 그대로 닫는다(예전 맛집 목록 모달 제거 · 아래 맛집 탭 목록이 그대로 보인다)
     if (S.modal && S.modal.type === 'place-view') {
       closeDraftCleanup();
+      S.placeRateOpen = false;
       S.modal = null; histLastKey = '';
       renderModal();
       return;
@@ -4015,10 +4017,12 @@
       }
     }
     clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
+    clearPlaceDetailMap();  // v40 — 맛집 상세 미니 지도(마커)도 함께 정리
     root.innerHTML = html;
     document.body.style.overflow = html ? 'hidden' : '';
     if (html && !exitConfirmOpen) hydratePhotos(root);
     if (S.modal && S.modal.type === 'place-kdetail' && root.querySelector('#place-kdetail-modal')) mountPlaceKdetailMap();
+    if (S.modal && S.modal.type === 'place-view' && root.querySelector('#place-view-modal')) mountPlaceDetailMap();
   }
 
   function renderModalKeepScroll() {
@@ -4543,6 +4547,8 @@
     // v34: 주소는 「한 줄 평 · 추천 메뉴」가 아니라 별도의 「주소」란에만 자동 입력한다(메모는 그대로 둠)
     const addr = placeKakaoAddr(p);
     if (addr) d.address = addr.slice(0, 150);
+    const co = placeKdetailCoords(p);
+    if (co) { d.lat = co.lat; d.lng = co.lng; } // v40 — 고른 카카오 장소 좌표를 함께 보관(상세 미니 지도 재사용)
     renderModalKeepScroll();
     toast(`「${name || '가게'}」 정보를 채웠어요!`);
   }
@@ -4555,6 +4561,20 @@
   function clearPlaceKdetailMap() {
     if (placeKdetailMarker) { try { placeKdetailMarker.setMap(null); } catch (e) { } placeKdetailMarker = null; }
     placeKdetailMap = null;
+  }
+  /* v40 — 🍽️ 맛집 상세(place-view) 모달의 카카오 미니 지도 상태 */
+  let placeDetailMap = null, placeDetailMarker = null, placeDetailMapSeq = 0;
+  const placeDetailGeoCache = {}; // 주소 → {lat,lng} 메모리 캐시(재렌더 때 같은 주소를 다시 지오코딩하지 않음)
+  function clearPlaceDetailMap() {
+    placeDetailMapSeq++;
+    if (placeDetailMarker) { try { placeDetailMarker.setMap(null); } catch (e) { } placeDetailMarker = null; }
+    placeDetailMap = null;
+  }
+  function placeRecordCoords(m) { // 저장된 카카오 좌표(lat·lng) — 없거나 잘못된 값이면 null
+    if (!m || m.lat == null || m.lng == null) return null;
+    const lat = Number(m.lat), lng = Number(m.lng);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+    return { lat, lng };
   }
   function placeKdetailCoords(p) {
     const lat = Number(p && p.y), lng = Number(p && p.x);
@@ -4644,6 +4664,90 @@
       el.innerHTML = placeKdetailMapFallbackHTML('지도를 표시하지 못했어요');
     }
   }
+  /* v40 — 🍽️ 맛집 상세(place-view) 모달의 실시간 카카오 미니 지도 + 핀 마커 (높이 168px · 드래그/휠 잠금)
+     · 저장된 좌표(m.lat·m.lng)가 있으면 그대로 사용, 없으면 주소를 kakao.maps.services.Geocoder 로 지오코딩
+     · 지오코딩 실패 시 Places.keywordSearch 폴백 · 그래도 실패하면 깨진 박스 없이 지도 박스만 조용히 제거 */
+  function mountPlaceDetailMap() {
+    const k = S.modal;
+    if (!k || k.type !== 'place-view') return;
+    const m = (S.data.places || []).find(x => x.id === k.id);
+    const el = $('#place-view-map');
+    if (!m || !el) return;
+    const p = placeParse(m);
+    const addr = String(p.address || '').trim();
+    const saved = placeRecordCoords(m);
+    if (!saved && !addr) { el.remove(); return; }
+    const seq = placeDetailMapSeq;
+    const alive = () => seq === placeDetailMapSeq && S.modal && S.modal.type === 'place-view' && S.modal.id === k.id && document.body.contains(el);
+    const fail = () => { if (!alive()) return; el.remove(); };
+    const show = co => {
+      if (!alive() || !co) return;
+      const km = window.kakao && window.kakao.maps;
+      if (!(km && typeof km.Map === 'function' && typeof km.Marker === 'function' && typeof km.LatLng === 'function')) { fail(); return; }
+      try {
+        if (placeDetailMarker) { try { placeDetailMarker.setMap(null); } catch (e) { } placeDetailMarker = null; }
+        el.innerHTML = '';
+        const pos = new km.LatLng(co.lat, co.lng);
+        const map = new km.Map(el, { center: pos, level: 3, draggable: false, scrollwheel: false, disableDoubleClickZoom: true, keyboardShortcuts: false });
+        const marker = new km.Marker({ position: pos, map });
+        placeDetailMap = map; placeDetailMarker = marker;
+        el.classList.remove('loading');
+        el.classList.add('ready');
+        el.setAttribute('data-lat', String(co.lat));
+        el.setAttribute('data-lng', String(co.lng));
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { try { map.relayout(); } catch (e) { } });
+        setTimeout(() => { try { map.relayout(); } catch (e) { } }, 120);
+        setTimeout(() => { try { map.relayout(); } catch (e) { } }, 380);
+      } catch (e) { fail(); }
+    };
+    if (saved) {
+      const km = window.kakao && window.kakao.maps;
+      if (km && typeof km.Map === 'function') { show(saved); return; }
+      loadKakaoMaps().then(ok => { if (ok) show(saved); else fail(); }, fail);
+      return;
+    }
+    if (placeDetailGeoCache[addr]) { const c = placeDetailGeoCache[addr]; const km0 = window.kakao && window.kakao.maps; if (km0 && typeof km0.Map === 'function') { show(c); return; } }
+    const withSdk = ok => {
+      if (!alive()) return;
+      if (!ok) { fail(); return; }
+      if (placeDetailGeoCache[addr]) { show(placeDetailGeoCache[addr]); return; }
+      try {
+        const svc = window.kakao.maps.services;
+        if (!svc) { fail(); return; }
+        const ST = svc.Status || {};
+        const OK = ST.OK || 'OK';
+        const toCoord = o => {
+          const lat = Number(o && o.y), lng = Number(o && o.x);
+          if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+          return { lat, lng };
+        };
+        const keywordFallback = () => {
+          if (!alive()) return;
+          try {
+            if (!svc.Places) { fail(); return; }
+            const places = new svc.Places();
+            places.keywordSearch(addr, (data, status) => {
+              if (!alive()) return;
+              const hit = (status === OK && Array.isArray(data)) ? data.map(toCoord).find(Boolean) : null;
+              if (hit) { placeDetailGeoCache[addr] = hit; show(hit); } else fail();
+            }, { size: 5 });
+          } catch (e) { fail(); }
+        };
+        if (typeof svc.Geocoder === 'function') {
+          const geo = new svc.Geocoder();
+          geo.addressSearch(addr, (data, status) => {
+            if (!alive()) return;
+            const hit = (status === OK && Array.isArray(data)) ? toCoord(data[0]) : null;
+            if (hit) { placeDetailGeoCache[addr] = hit; show(hit); } else keywordFallback();
+          });
+        } else keywordFallback();
+      } catch (e) { fail(); }
+    };
+    const km = window.kakao && window.kakao.maps;
+    if (km && typeof km.Map === 'function') { withSdk(true); return; }
+    el.classList.add('loading');
+    loadKakaoMaps().then(withSdk, fail);
+  }
   function openPlaceKdetail(idx) {
     if (!S.modal || S.modal.type !== 'place-edit') return;
     const i = Number(idx);
@@ -4672,6 +4776,7 @@
     const m = (S.data.places || []).find(x => x.id === id);
     if (!m) { toast('맛집 기록을 찾을 수 없어요', true); return; }
     const f = from || 'page';
+    S.placeRateOpen = false; // 모달을 새로 열면 「우리의 평가」는 기본 접힘
     S.modal = { type: 'place-view', id, from: f, tripId: (f === 'trip-view' && tripId) ? tripId : null };
     pushHist('modal:place-view');
     renderModal();
@@ -4681,6 +4786,7 @@
     if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
     const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '', memo: '', address: '' };
     const prev = S.modal;
+    S.placeRateOpen = false;
     // v38: 수정은 직전 맛집 상세(place-view)로 복귀 — 그 상세가 어디서 왔는지(from·tripId)도 그대로 기억한다
     S.placeBack = m
       ? ((prev && prev.type === 'place-view' && prev.id === m.id)
@@ -4694,6 +4800,8 @@
       sido: m ? (m.sido || '') : '', sigungu: m ? (m.sigungu || '') : '',
       url: p.url || '',
       address: p.address || '',
+      lat: m ? (placeRecordCoords(m) ? placeRecordCoords(m).lat : null) : null,
+      lng: m ? (placeRecordCoords(m) ? placeRecordCoords(m).lng : null) : null,
       memo: m ? placeMemoText(m, p) : '',
       start_date: m ? (m.start_date || todayKST()) : todayKST(),
       author_label: (m && m.author_label) || currentAuthor(),
@@ -4739,12 +4847,14 @@
     const wasEdit = !!d.id;
     d.busy = true; renderModalKeepScroll();
     try {
+      const coord = (d.lat != null && d.lng != null && isFinite(Number(d.lat)) && isFinite(Number(d.lng))) ? { lat: Number(d.lat), lng: Number(d.lng) } : null;
       const payload = {
         title, start_date: d.start_date || todayKST(), end_date: null,
         sido: sido || null, sigungu: sigungu || null,
         location: locStr,
         tag: PLACE_TAG, author_label: d.author_label || currentAuthor(),
         memo: memoField || null,
+        lat: coord ? coord.lat : null, lng: coord ? coord.lng : null,
       };
       if (d.id) payload.id = d.id;
       const r = await saveDateMemory(payload);
@@ -4756,6 +4866,7 @@
       S.placeBack = null;
       await loadData();
       // v38: 수정 완료 → 최신 수정값으로 그 맛집 상세 모달(place-view)로 바로 복귀 · 새 추가 → 맛집 탭 목록
+      S.placeRateOpen = false;
       S.modal = (wasEdit && savedId) ? { type: 'place-view', id: savedId, from: (back && back.from) || 'page', tripId: (back && back.tripId) || null } : null;
       histLastKey = '';
       const y = window.scrollY;
@@ -4829,18 +4940,67 @@
     const curTxt = (mine.rating || mine.revisit)
       ? [mine.rating ? `★${mine.rating}` : '', mine.revisit ? PLACE_RATE_REVISIT[mine.revisit] : ''].filter(Boolean).join(' · ')
       : '아직 평가 전';
+    // v40 — 기본은 접힘: 평균·각자 요약만 슬림하게 보여 주고, 「평가하기 / 내 평가 수정」 버튼으로 내 평가 입력만 펼친다
+    const rated = !!(mine.rating || mine.revisit);
+    const open = !!S.placeRateOpen;
+    const toggleTxt = rated ? '내 평가 수정' : '평가하기';
     return `<section class="d-pv-rate" id="place-view-rate" aria-label="우리의 평가">
         <div class="d-pv-rate-head">
           <h4>⭐ 우리의 평가</h4><span class="cnt" id="place-rate-avg">${esc(avgLabel)}</span>
+          <button type="button" class="d-pv-rate-toggle" data-act="place-rate-toggle" id="place-rate-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="place-rate-collapse">${toggleTxt}</button>
         </div>
         <div class="d-pv-rate-people" id="place-rate-people">${rows}</div>
         ${legacyNote}
-        <div class="d-pv-rate-me" id="place-rate-me">
-          <div class="d-pv-rate-melbl">✍️ ${esc(meDisp)}님의 평가 <span class="d-pv-rate-cur" id="place-rate-cur">${esc(curTxt)}</span></div>
-          <div class="d-pv-rate-stars" role="group" aria-label="내 별점">${starBtns}</div>
-          <div class="d-place-opts d-pv-rate-revs" role="group" aria-label="재방문 의사">${revBtns}</div>
+        <div class="d-pv-rate-collapse${open ? ' open' : ''}" id="place-rate-collapse"${open ? '' : ' inert aria-hidden="true"'}>
+          <div class="d-pv-rate-me-inner">
+            <div class="d-pv-rate-me" id="place-rate-me">
+              <div class="d-pv-rate-melbl">✍️ ${esc(meDisp)}님의 평가 <span class="d-pv-rate-cur" id="place-rate-cur">${esc(curTxt)}</span></div>
+              <div class="d-pv-rate-stars" role="group" aria-label="내 별점">${starBtns}</div>
+              <div class="d-place-opts d-pv-rate-revs" role="group" aria-label="재방문 의사">${revBtns}</div>
+            </div>
+          </div>
         </div>
       </section>`;
+  }
+  /* v40 — 「우리의 평가」 접기/펼치기 상태를 현재 모달 DOM에 바로 반영(재렌더 없이 부드러운 전환) */
+  function applyPlaceRateOpen() {
+    const open = !!S.placeRateOpen;
+    const wrap = $('#place-rate-collapse');
+    const btn = $('#place-rate-toggle');
+    if (wrap) {
+      wrap.classList.toggle('open', open);
+      if (open) { wrap.removeAttribute('inert'); wrap.removeAttribute('aria-hidden'); }
+      else { wrap.setAttribute('inert', ''); wrap.setAttribute('aria-hidden', 'true'); }
+    }
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  /* v40 — 원탭 상태 전환: 가볼 곳 → 다녀옴(방문일이 비면 오늘 날짜 자동 채움) / 다녀옴 → 가볼 곳 */
+  let placeStatusBusy = false;
+  async function togglePlaceStatus(id) {
+    if (!id || placeStatusBusy) return;
+    const m = (S.data.places || []).find(x => x.id === id);
+    if (!m) return;
+    const p = placeParse(m);
+    const next = p.status === 'want' ? 'visited' : 'want';
+    const startDate = (next === 'visited' && !m.start_date) ? todayKST() : (m.start_date || null);
+    const coord = placeRecordCoords(m);
+    placeStatusBusy = true;
+    try {
+      const payload = {
+        id: m.id, title: m.title, start_date: startDate, end_date: m.end_date || null,
+        sido: m.sido || null, sigungu: m.sigungu || null,
+        location: placeLocation(p.cat, p.rating, next, p.revisit, p.url),
+        tag: PLACE_TAG, author_label: m.author_label || currentAuthor(), memo: m.memo || null,
+        lat: coord ? coord.lat : null, lng: coord ? coord.lng : null,
+      };
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(next === 'visited' ? '다녀옴으로 표시하지 못했어요' : '가볼 곳으로 되돌리지 못했어요');
+      await refreshAfterInternalChange();
+      toast(next === 'visited' ? '✅ 다녀옴으로 표시했어요' : '📌 가볼 곳으로 되돌렸어요');
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      toast(e && e.message ? e.message : '상태를 바꾸지 못했어요', true);
+    } finally { placeStatusBusy = false; }
   }
   /* 상세 모달에서 별점·재방문 의사 클릭 → 내 평가(__place_rate__) 즉시 저장/수정(1인 1레코드 upsert) */
   async function setPlaceRate(placeId, patch) {
@@ -4906,7 +5066,11 @@
           </div>
         </div>
         ${p.address ? `<div class="d-pv-addr" id="place-view-addr">🏠 ${esc(p.address)}</div>` : ''}
+        ${(p.address || placeRecordCoords(m)) ? `<div class="d-pv-map loading" id="place-view-map" role="img" aria-label="${esc(m.title)} 위치 미니 지도"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>` : ''}
         <div class="d-pv-actions">
+          ${want
+            ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✅ 다녀옴으로 표시</button>`
+            : `<button type="button" class="d-pv-status-toggle" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="가볼 곳으로 되돌리기">가볼 곳으로 되돌리기</button>`}
           <a class="d-place-act kakao d-pv-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>
         </div>
         ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
@@ -6375,6 +6539,13 @@
         S.placeDraft.status = v; renderModalKeepScroll();
         break;
       }
+      case 'place-rate-toggle': {
+        if (!S.modal || S.modal.type !== 'place-view') break;
+        S.placeRateOpen = !S.placeRateOpen;
+        applyPlaceRateOpen();
+        break;
+      }
+      case 'place-status-toggle': await togglePlaceStatus(el.dataset.id); break;
       case 'place-rate-star': {
         const n = Math.max(1, Math.min(5, Number(el.dataset.val) || 0));
         if (S.modal && S.modal.type === 'place-view' && S.modal.id) await setPlaceRate(S.modal.id, { rating: n });
