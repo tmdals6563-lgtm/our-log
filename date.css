@@ -461,10 +461,8 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-heart-pill:active{transform:scale(.96)}
 .d-cm-pill{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-size:11.5px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 
-/* ── 💌 상세 모달 하트·코멘트 ── */
-.d-heart-btn{display:inline-flex;align-items:center;gap:4px;border:1.5px solid #ffd0da;background:#fff7f9;color:#c92a4c;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:800;line-height:1.35;white-space:nowrap;cursor:pointer;font-variant-numeric:tabular-nums}
-.d-heart-btn.on{background:var(--rose);border-color:var(--rose);color:#fff}
-.d-heart-btn:active{transform:scale(.96)}
+/* ── 💌 상세 모달 코멘트 ── */
+/* v43: 상세 모달 공감은 큰 박스 대신 슬림 하트 배지(.d-heart-pill.d-heart-badge)로 통일 — 스타일은 파일 끝 v43 섹션 참고 */
 .d-comments{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 .d-comments-head{display:flex;align-items:baseline;gap:7px;margin-bottom:8px}
 .d-comments-head h4{margin:0;font-size:14.5px;font-weight:800;letter-spacing:-.02em}
@@ -1124,19 +1122,10 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-pv-meta-pin{flex:1 1 100%;white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
 .d-pv-actions{display:flex;justify-content:flex-end;margin-top:10px}
 .d-pv-kakao{height:36px;padding:0 14px;font-size:12.5px;border-radius:11px;gap:4px}
-.d-pv-heart{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
-.d-pv-heart-head{display:flex;align-items:center;gap:7px;margin-bottom:7px;flex-wrap:wrap}
-.d-pv-heart-head h4{margin:0;font-size:14.5px;font-weight:800;letter-spacing:-.02em}
-.d-pv-heart-head .cnt{font-size:12px;color:var(--muted);font-weight:700}
-.d-pv-heart-head .d-heart-btn{margin-left:auto}
-.d-pv-heart-people{font-size:12.5px;font-weight:700;color:var(--sub);line-height:1.5;background:var(--rose-bg);border-radius:12px;padding:9px 11px;overflow-wrap:anywhere}
-.d-pv-people b{color:var(--rose-d);font-weight:800}
-.d-pv-none{color:var(--muted);font-weight:600}
 @media (max-width:760px){
   .d-pv-name{font-size:16.5px}
   .d-pv-ico{width:46px;height:46px;border-radius:14px;font-size:22px}
   .d-pv-meta{font-size:11.5px;gap:3px 8px}
-  .d-pv-heart{margin-top:12px;padding-top:11px}
 }
 
 /* 맛집 추가/수정 폼 */
@@ -1476,4 +1465,16 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   .d-pv-status-toggle{font-size:12px;padding:0 11px}
   .d-pv-status-toggle:not(.primary){font-size:11px;padding:0 9px}
   .d-pv-rate-toggle{height:30px;padding:0 10px;font-size:12px}
+}
+
+/* ═══════════════════════════════════════════
+   v43 — 💗 큰 「♥ 공감」 박스 제거 → 슬림 하트 배지(♥ N) · 누른 사람은 옆에 작게
+   ═══════════════════════════════════════════ */
+.d-heart-slot{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.d-heart-pill.d-heart-badge{height:32px;padding:0 12px;gap:4px;font-size:12.5px;line-height:1.2;transition:background .12s,border-color .12s,box-shadow .12s}
+.d-heart-pill.d-heart-badge.on{background:var(--rose-weak);border-color:var(--rose);color:var(--rose-d);box-shadow:0 0 0 2px rgba(255,92,122,.12)}
+.d-heart-who{font-size:11.5px;font-weight:700;color:var(--rose-d);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:132px;min-width:0}
+@media (max-width:420px){
+  .d-heart-pill.d-heart-badge{height:30px;padding:0 10px;font-size:12px}
+  .d-heart-who{font-size:11px;max-width:96px}
 }

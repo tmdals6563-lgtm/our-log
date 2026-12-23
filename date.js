@@ -4926,14 +4926,14 @@
       toast(e && e.message ? e.message : '삭제하지 못했어요', true);
     } finally { placeBusy = false; }
   }
-  function placeHeartPeopleHTML(m) {
+  /* v43 — 큰 「♥ 공감」 박스 대신 슬림 하트 배지(♥ N) 옆에 작게 보여 줄 공감한 사람 이름(중복 제거) */
+  function heartNamesOf(id) {
     const names = [];
-    for (const h of heartsFor(m.id)) {
+    for (const h of heartsFor(id)) {
       const n = shownAuthor(socialAuthor(h));
       if (n && names.indexOf(n) < 0) names.push(n);
     }
-    if (!names.length) return `<span class="d-pv-none">아직 공감한 사람이 없어요 · 첫 ♥ 를 눌러 보세요</span>`;
-    return `<span class="d-pv-people">♥ <b>${names.map(esc).join(' · ')}</b>님이 공감했어요</span>`;
+    return names;
   }
   /* ⭐ 우리의 평가 — 승민/교영 각자 별점·재방문 의사 (__place_rate__ 1인 1레코드 · 상세 모달에서 바로 저장/변경) */
   function placeRateSectionHTML(m) {
@@ -5069,6 +5069,8 @@
     const kakaoHref = placeKakaoOpenUrl(m, p);
     const liked = isLikedByMe(m.id);
     const heartN = heartsFor(m.id).length;
+    const heartNames = heartNamesOf(m.id);
+    const heartLabel = heartN ? `공감 ${heartN}명${heartNames.length ? ` (${heartNames.join(', ')})` : ''}` : '공감 0명';
     const cmts = commentsFor(m.id);
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal" id="place-view-modal" role="dialog" aria-modal="true" aria-labelledby="place-view-title">
@@ -5093,6 +5095,10 @@
         </div>
         ${(p.address || placeRecordCoords(m)) ? `<div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>` : ''}
         <div class="d-pv-actions">
+          <span class="d-heart-slot" id="place-view-heart-slot">
+            <button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>
+            ${heartNames.length ? `<span class="d-heart-who" id="place-view-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}
+          </span>
           ${want
             ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✓ 다녀옴으로 표시</button>`
             : `<button type="button" class="d-pv-status-toggle" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="가볼 곳으로 되돌리기">가볼 곳으로 되돌리기</button>`}
@@ -5100,13 +5106,6 @@
         </div>
         ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
         ${placeRateSectionHTML(m)}
-        <section class="d-pv-heart" id="place-view-heart" aria-label="공감">
-          <div class="d-pv-heart-head">
-            <h4>♥ 공감</h4><span class="cnt" id="place-view-heart-cnt">${heartN}명</span>
-            <button type="button" class="d-heart-btn${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-btn" aria-pressed="${liked}" aria-label="공감 ${heartN}명">♥ ${liked ? '공감 취소' : '공감'} ${heartN}</button>
-          </div>
-          <div class="d-pv-heart-people" id="place-view-heart-people">${placeHeartPeopleHTML(m)}</div>
-        </section>
         ${memCommentsHTML(m, cmts)}
         <div class="modal-foot" style="margin-top:16px">
           <button class="btn btn-danger" data-act="place-delete" data-id="${esc(m.id)}" id="place-view-del-btn">삭제</button>
@@ -5175,6 +5174,8 @@
     ].filter(Boolean).join('');
     const liked = isLikedByMe(m.id);
     const heartN = heartsFor(m.id).length;
+    const heartNames = heartNamesOf(m.id);
+    const heartLabel = heartN ? `하트 ${heartN}개${heartNames.length ? ` (${heartNames.join(', ')})` : ''}` : '하트 0개';
     const cmts = commentsFor(m.id);
 
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal wide" id="mem-view-modal" role="dialog" aria-label="${esc(m.title)}">
@@ -5184,7 +5185,7 @@
           <div class="d-view-photo">${gallery}${thumbs}</div>
           <div class="d-view-info">
             <div class="d-view-title">${esc(m.title)}</div>
-            <div class="d-view-meta">${chips}<span>${esc(rangeLabel(m))}</span>${regionLine(m) ? `<span>📍 ${esc(regionLine(m))}</span>` : ''}${regionLabel(m) ? `<button type="button" class="d-view-mapbtn" data-act="mem-show-map" data-id="${m.id}" id="mem-show-map-btn">🗺️ 지도에서 보기</button>` : ''}<button type="button" class="d-heart-btn${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="하트 ${heartN}개">♥ ${heartN}</button></div>
+            <div class="d-view-meta">${chips}<span>${esc(rangeLabel(m))}</span>${regionLine(m) ? `<span>📍 ${esc(regionLine(m))}</span>` : ''}${regionLabel(m) ? `<button type="button" class="d-view-mapbtn" data-act="mem-show-map" data-id="${m.id}" id="mem-show-map-btn">🗺️ 지도에서 보기</button>` : ''}<span class="d-heart-slot" id="mem-heart-slot"><button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${m.id}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>${heartNames.length ? `<span class="d-heart-who" id="mem-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}</span></div>
           </div>
         </div>
         ${m.memo ? `<div class="d-view-memo">${esc(m.memo)}</div>` : ''}
