@@ -7817,7 +7817,7 @@
     const cardAttrs = S.selMode
       ? `role="checkbox" tabindex="0" aria-checked="${selOn}" data-act="sel-toggle" data-kind="place" data-id="${esc(m.id)}" aria-label="${esc(m.title)} ${selOn ? '선택 해제' : '선택'}"`
       : `role="button" tabindex="0" data-act="place-view" data-id="${esc(m.id)}" aria-label="${esc(m.title)} 맛집 기록 상세 보기"`;
-    return `<div class="d-card d-card-row d-tl-place${selOn ? ' sel-on' : ''}" ${cardAttrs} id="tl-place-${esc(m.id)}">
+    return `<div class="d-card d-card-row d-tl-place${selOn ? ' sel-on' : ''}" ${cardAttrs} id="tl-place-${esc(m.id)}" data-rec-type="${esc(recordTypeOf(m))}">
       ${S.selMode ? `<span class="d-selbox${selOn ? ' on' : ''}" aria-hidden="true">${selOn ? '✓' : ''}</span>` : ''}
       <div class="d-cover${first ? '' : ' is-empty'} d-tl-place-ico"${first ? '' : ' aria-hidden="true"'}>
         ${first ? `<img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진">` : `<span class="ph">${placeCatIcon(p.cat)}</span>`}
