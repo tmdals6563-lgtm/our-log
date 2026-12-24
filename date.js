@@ -13644,6 +13644,113 @@
   document.addEventListener('mousemove', ev => { if (swipeState && mouseSwipeOn) swipeMove(ev.clientX, ev.clientY, ev); });
   document.addEventListener('mouseup', () => { if (mouseSwipeOn) { mouseSwipeOn = false; swipeEnd(); } });
 
+  /* ═══════════════ v62 — 👆 기록·맛집 카드 길게 눌러 체크(선택 모드 진입) ═══════════════
+     · 선택 모드 OFF 에서 타임라인 카드(#mem-timeline .d-card — 일반·여행·맛집) 또는 맛집 탭 카드
+       (#place-list .d-place-card)를 500ms 이상 길게 누르면 기존 선택 모드로 바로 진입
+       (v54 selEnterHist 포함 → 뒤로가기 1회로 선택 모드만 해제)하고, 방금 누른 그 카드를 자동 체크한다.
+     · 손을 떼며 발생하는 click 1회를 억제해 상세 모달이 함께 열리지 않게 한다.
+     · 스크롤·드래그(이동 > 10px) 시 타이머 취소 · 카드 안 버튼/링크(하트·카카오맵·수정·삭제)는 제외.
+     · 선택 모드 ON 이면 개입하지 않고 기존 짧은 탭 체크/해제 토글에 맡긴다. */
+  const LP_MS = 500;
+  const LP_MOVE_MAX = 10;
+  let lpState = null;            // 진행 중인 길게 누르기 { timer, kind, id, x0, y0, pid, fired }
+  let lpSuppressUntil = 0;       // 이 시각(performance.now)까지 다음 click 1회 억제
+
+  function lpCardHit(target) {
+    if (!target || !target.closest) return null;
+    if (S.selMode || S.modal || !S.token) return null;
+    if (target.closest('a, button, input, select, textarea, label')) return null; // 카드 안 버튼·링크는 기존 동작 우선
+    const card = target.closest('#mem-timeline .d-card, #place-list .d-place-card');
+    if (!card) return null;
+    const act = card.dataset.act || '';
+    if (act !== 'mem-open' && act !== 'place-view') return null; // 선택 모드 체크박스 카드(sel-toggle) 등 제외
+    const id = card.dataset.id || '';
+    if (!id) return null;
+    const kind = (card.classList.contains('d-place-card') || card.classList.contains('d-tl-place') || act === 'place-view') ? 'place' : 'mem';
+    return { kind, id };
+  }
+  function lpEnd(pid, fromRelease) {
+    const st = lpState; if (!st) return;
+    if (pid != null && st.pid != null && pid !== st.pid) return;
+    if (st.timer) { try { clearTimeout(st.timer); } catch (e) { } }
+    lpState = null;
+    // 길게 눌러 이미 발동했으면 손을 뗀 직후의 click 1회만 짧게 억제한다
+    if (st.fired) lpSuppressUntil = performance.now() + (fromRelease ? 450 : 3000);
+  }
+  function lpFire() {
+    const st = lpState; if (!st || st.fired) return;
+    st.timer = null; st.fired = true;
+    lpSuppressUntil = performance.now() + 3000; // 손을 뗄 때까지 억제 유지(최대 3초)
+    try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) { } // 가벼운 촉각 피드백
+    if (S.fabOpen) setFabOpen(false);
+    if (!S.selMode) {
+      S.selMode = true;
+      S.selKeys = [];
+      S.selDone = null;
+      selEnterHist(); // v54 — 선택 모드 히스토리 엔트리 push(뒤로가기 → 선택 모드만 해제)
+    }
+    if (!selHas(st.kind, st.id)) selToggleKey(st.kind, st.id); // 방금 길게 누른 카드 자동 체크
+    keepScrollRender();
+  }
+  function lpDown(target, x, y, pid) {
+    const hit = lpCardHit(target); if (!hit) return;
+    lpEnd(null, false);
+    const st = { kind: hit.kind, id: hit.id, x0: x, y0: y, pid: pid == null ? null : pid, fired: false, timer: null };
+    st.timer = setTimeout(lpFire, LP_MS);
+    lpState = st;
+  }
+  function lpMove(x, y, pid) {
+    const st = lpState; if (!st) return;
+    if (pid != null && st.pid != null && pid !== st.pid) return;
+    const dx = x - st.x0, dy = y - st.y0;
+    if (Math.sqrt(dx * dx + dy * dy) > LP_MOVE_MAX) lpEnd(st.pid, false); // 스크롤·드래그 → 취소
+  }
+  if (window.PointerEvent) {
+    document.addEventListener('pointerdown', ev => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      lpDown(ev.target, ev.clientX, ev.clientY, ev.pointerId);
+    }, { passive: true });
+    document.addEventListener('pointermove', ev => lpMove(ev.clientX, ev.clientY, ev.pointerId), { passive: true });
+    document.addEventListener('pointerup', ev => lpEnd(ev.pointerId, true));
+    document.addEventListener('pointercancel', ev => lpEnd(ev.pointerId, false));
+    document.addEventListener('touchend', () => { // pointercancel 로 남은 억제 시각을 손 뗀 직후로 줄인다
+      if (!lpState && lpSuppressUntil > performance.now() + 450) lpSuppressUntil = performance.now() + 450;
+    }, { passive: true });
+  } else {
+    document.addEventListener('touchstart', ev => {
+      if (!ev.touches || ev.touches.length !== 1) { lpEnd(null, false); return; }
+      const t = ev.touches[0]; lpDown(ev.target, t.clientX, t.clientY, t.identifier);
+    }, { passive: true });
+    document.addEventListener('touchmove', ev => {
+      if (!lpState || !ev.touches || ev.touches.length !== 1) return;
+      const t = ev.touches[0]; lpMove(t.clientX, t.clientY, t.identifier);
+    }, { passive: true });
+    document.addEventListener('touchend', ev => {
+      const t = ev.changedTouches && ev.changedTouches[0]; lpEnd(t ? t.identifier : null, true);
+    });
+    document.addEventListener('touchcancel', ev => {
+      const t = ev.changedTouches && ev.changedTouches[0]; lpEnd(t ? t.identifier : null, false);
+    });
+    document.addEventListener('mousedown', ev => { if (ev.button === 0) lpDown(ev.target, ev.clientX, ev.clientY, 'm'); });
+    document.addEventListener('mousemove', ev => lpMove(ev.clientX, ev.clientY, 'm'));
+    document.addEventListener('mouseup', () => lpEnd('m', true));
+  }
+  /* 길게 누르기 후 손을 떼며 오는 click 1회 억제 — 상세 모달(mem-open·place-view)·체크 해제(sel-toggle) 방지
+     · 카드가 화면 아래쪽이라 새로 뜬 하단 선택 바(#sel-bar)가 손가락 밑에 겹쳐도 그 click 도 그대로 억제한다 */
+  document.addEventListener('click', ev => {
+    if (!lpSuppressUntil) return;
+    if (performance.now() > lpSuppressUntil) { lpSuppressUntil = 0; return; }
+    lpSuppressUntil = 0;
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+  }, true);
+  /* 길게 누를 때 뜨는 브라우저 컨텍스트 메뉴(텍스트 선택·이미지 메뉴) 억제 — 대상 카드 한정 */
+  document.addEventListener('contextmenu', ev => {
+    const t = ev.target;
+    if (t && t.closest && t.closest('#mem-timeline .d-card, #place-list .d-place-card')) ev.preventDefault();
+  });
+
   /* ═══════════════ start ═══════════════ */
   boot();
 })();
