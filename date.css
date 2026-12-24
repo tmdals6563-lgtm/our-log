@@ -1565,7 +1565,8 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .chip.trip-link-chip:hover{background:#d6ecfb}
 .chip.trip-link-chip:active{transform:scale(.98)}
 .d-card-meta .chip.trip-link-chip{flex:0 1 auto;min-width:0}
-@media (max-width:760px){ .d-card-meta .chip.trip-link-chip{display:none} }
+/* v57 — 모바일에서도 진짜 일반 기록의 여행 연결 배지(tripBadgeHTML)를 숨기지 않는다 */
+@media (max-width:760px){ .d-card-meta .chip.trip-link-chip{display:inline-flex;align-items:center} }
 .d-view-meta .chip.trip-link-chip,.d-pv-meta .chip.trip-link-chip{display:inline-flex;align-items:center}
 /* 여행 상세 — 바로 추가 버튼 줄 */
 .d-tripv-addrow{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
@@ -2677,3 +2678,31 @@ html[data-theme="dark"] .d-place-view-modal .d-pv-status-toggle.d-pv-status-reve
 .d-pv-foot .btn-primary:hover,.d-tripv-foot .btn-primary:hover{background:#d43a57}
 html[data-theme="dark"] .d-pv-foot .btn-primary,html[data-theme="dark"] .d-tripv-foot .btn-primary{background:var(--rose)}
 html[data-theme="dark"] .d-pv-foot .btn-primary:hover,html[data-theme="dark"] .d-tripv-foot .btn-primary:hover{background:#bf3f58}
+
+/* ═══════════════════════════════════════════
+   v57 — 🧳 여행 배지(여행 기록 자체 · 모바일 연결 배지 복구) · 날짜별 그룹 헤더 + ＋ 추가
+   ═══════════════════════════════════════════ */
+/* 여행 기록 자체 배지 — 타임라인 칩 줄 · 상세 제목 왼쪽 */
+.chip.trip-self-chip{display:inline-flex;align-items:center;flex:none;background:#e8f4fd;border:0;color:#0369a1;padding:2px 7px;font-size:10.5px;font-weight:800;border-radius:7px;line-height:1.35;white-space:nowrap}
+.d-card-chips .chip.trip-self-chip{padding:2px 7px;font-size:10.5px;border-radius:7px}
+.d-pv-head .chip.trip-self-chip{flex:none;padding:2px 8px;font-size:11px}
+/* 날짜별 그룹 헤더 + 컴팩트 「＋ 추가」 버튼 */
+.d-sub-tl-days{gap:10px}
+.d-sub-daygroup{display:flex;flex-direction:column;gap:6px;min-width:0}
+.d-sub-dayhead{display:flex;align-items:center;gap:5px;min-width:0;padding:2px 1px;line-height:1.25}
+.d-sub-daylabel{flex:none;font-size:12px;font-weight:800;color:var(--rose-d);background:var(--rose-weak);border-radius:8px;padding:1px 7px;line-height:1.5;white-space:nowrap}
+.d-sub-daydate{min-width:0;font-size:11.5px;font-weight:700;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-sub-daycount{flex:none;font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+.d-sub-dayadd{flex:none;margin-left:auto;height:26px;padding:0 9px;border-radius:999px;border:1.5px solid #ffc9d4;background:var(--rose-bg);color:var(--rose-d);font-family:inherit;font-size:11px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-dayadd:hover{background:var(--rose-weak)}
+.d-sub-dayadd:active{transform:scale(.97)}
+.d-sub-dayitems{display:flex;flex-direction:column;gap:8px;min-width:0}
+.d-sub-dayempty{font-size:11.5px;font-weight:600;color:var(--sub);line-height:1.45;background:var(--gray);border-radius:11px;padding:8px 10px}
+/* mem-view 세부 기록 도구 줄 — 2열 컴팩트 그리드로 정돈(390px 넘침 0) */
+.d-sub-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.d-sub-tools .d-tripv-addbtn{width:100%;min-width:0;justify-content:center;padding:0 7px;overflow:hidden;text-overflow:ellipsis}
+html[data-theme="dark"] .chip.trip-self-chip{background:#14324a;color:#7cc4f8}
+html[data-theme="dark"] .d-sub-dayhead{color:var(--text)}
+html[data-theme="dark"] .d-sub-dayadd{border-color:#5c303a;background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-sub-dayadd:hover{background:#452530}
+html[data-theme="dark"] .d-sub-dayempty{background:var(--gray);color:var(--sub)}
