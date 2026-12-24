@@ -2065,11 +2065,108 @@
     } finally { subSortBusy = false; }
   }
 
-  /* ═══════════════ 🧭 v67 — 트리플식 날짜별 미니 지도 (무료·내장 SVG · 외부 요청 0)
-     · 선택한 DAY 에 좌표가 있는 일정·연결 장소·숙소가 1개 이상일 때만 보여 준다(0개면 빈 지도 없이 숨김)
-     · 핀에 타임라인 번호(① ② ③)를 찍고 순서대로 점선으로 연결 · 핀을 누르면 해당 카드 강조 + 스크롤 */
+  /* ═══════════════ 🗺️ v68 — 실제 지도(카카오맵 SDK) 기반 날짜별·전체 동선 미니 지도
+     · v67 의 내장 SVG(격자 박스) 대신 앱이 이미 쓰는 카카오맵 SDK 로 실제 도로·섬이 보이는 지도 위에 ①②③ 번호 핀 + 연결선을 그린다.
+     · DAY 1 · DAY 2 · 전체 탭 모두 표시(전체는 날짜 순 연속 번호 ①→②로 이어 보여 준다).
+     · 저장 좌표(lat/lng)가 없는 장소(예: 금문도)는 주소 지오코딩 → 카카오 장소 id 일치 → 장소명 키워드 검색 순으로 그때그때 찾아 핀을 찍는다.
+       찾은 좌표는 브라우저 localStorage(our_log_daymap_geo_v1)에만 기억한다 — DB 스키마·쓰기 RPC 0건.
+     · 카카오 SDK 를 못 불러오면(오프라인·도메인 차단) 좌표가 있는 곳만이라도 간단한 SVG 로 보여 주고, 없으면 안내 문구를 남긴다(빈 격자만 남기지 않음). */
+  const DAYMAP_GEO_LS = 'our_log_daymap_geo_v1';
+  let dayMapGeoMem = null;
+  function dayMapGeoCache() {
+    if (dayMapGeoMem) return dayMapGeoMem;
+    dayMapGeoMem = {};
+    try {
+      const o = JSON.parse(localStorage.getItem(DAYMAP_GEO_LS) || '{}');
+      if (o && typeof o === 'object') for (const k in o) { const v = o[k]; if (v && isFinite(Number(v.lat)) && isFinite(Number(v.lng))) dayMapGeoMem[k] = { lat: Number(v.lat), lng: Number(v.lng) }; }
+    } catch (e) { }
+    return dayMapGeoMem;
+  }
+  function dayMapGeoGet(key) { if (!key) return null; return dayMapGeoCache()[key] || null; }
+  function dayMapGeoSave(key, c) {
+    if (!key || !c) return;
+    const cache = dayMapGeoCache();
+    cache[key] = { lat: Number(c.lat), lng: Number(c.lng) };
+    try { localStorage.setItem(DAYMAP_GEO_LS, JSON.stringify(cache)); } catch (e) { }
+  }
+  function placeKakaoIdOfUrl(u) { const m = /place\.map\.kakao\.com\/(\d+)/.exec(String(u || '')); return m ? m[1] : ''; }
+  /* 스팟 좌표를 찾을 재료 — 저장 좌표가 없을 때 쓸 주소 · 카카오 장소 id · 키워드 후보 */
+  function timelineEntryGeoInfo(e) {
+    if (!e) return null;
+    if (e.type === 'link') {
+      const rec = tripLinkedRecord(e.it); if (!rec) return null;
+      const title = String(rec.title || '').trim();
+      if (e.it.kind === 'place') {
+        const p = placeParse(rec);
+        const addr = String(p.address || '').trim();
+        const reg = [rec.sido, rec.sigungu].filter(Boolean).join(' ').trim();
+        const pid = placeKakaoIdOfUrl(p.url);
+        return { key: 'place:' + e.it.id, addr, pid, kwQueries: [title + (reg ? ' ' + reg : ''), title, addr].filter((q, i, a) => q && a.indexOf(q) === i) };
+      }
+      const loc = String(rec.location || '').trim();
+      return { key: 'mem:' + e.it.id, addr: /^(plc:|dday:|chk:)/i.test(loc) ? '' : loc, pid: '', kwQueries: [title, loc].filter((q, i, a) => q && a.indexOf(q) === i) };
+    }
+    if (e.type === 'plan' || e.type === 'stay') {
+      const s = e.x.s;
+      const title = String((e.type === 'plan' ? (s.title || e.x.m.title) : (s.title || '')) || '').trim();
+      const place = String(s.place || '').trim();
+      return { key: 'sub:' + e.x.m.id, addr: place, pid: '', kwQueries: [place, title, [title, place].filter(Boolean).join(' ')].filter((q, i, a) => q && a.indexOf(q) === i) };
+    }
+    return null;
+  }
+  /* 주소 지오코딩 → 저장된 카카오 장소 id 우선 키워드 검색 → 일반 키워드 검색. 결과는 localStorage 캐시에만 기록 */
+  function dayMapResolveCoord(info) {
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = (c, save) => { if (settled) return; settled = true; if (c && save !== false && info && info.key) dayMapGeoSave(info.key, c); resolve(c || null); };
+      const timer = setTimeout(() => finish(null, false), 6500);
+      try {
+        if (!info) { clearTimeout(timer); finish(null, false); return; }
+        const c0 = info.key ? dayMapGeoGet(info.key) : null;
+        if (c0) { clearTimeout(timer); finish(c0, false); return; }
+        const svc = window.kakao && window.kakao.maps && window.kakao.maps.services;
+        if (!svc) { clearTimeout(timer); finish(null, false); return; }
+        const toCoord = o => { const lat = Number(o && o.y), lng = Number(o && o.x); if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null; return { lat, lng }; };
+        const OK = (svc.Status && svc.Status.OK) || 'OK';
+        const tryKeyword = (qs, idx) => {
+          const q = qs[idx];
+          if (settled) return;
+          if (!q || !svc.Places) { clearTimeout(timer); finish(null, false); return; }
+          try {
+            new svc.Places().keywordSearch(q, (data, status) => {
+              if (settled) return;
+              try {
+                if (status === OK && Array.isArray(data) && data.length) {
+                  let hit = null;
+                  if (info.pid) { const m0 = data.find(o => String(o.place_url || o.url || '').indexOf(info.pid) >= 0); if (m0) hit = toCoord(m0); }
+                  if (!hit) hit = toCoord(data[0]);
+                  if (hit) { clearTimeout(timer); finish(hit); return; }
+                }
+              } catch (e) { }
+              tryKeyword(qs, idx + 1);
+            }, { size: 5 });
+          } catch (e) { clearTimeout(timer); finish(null, false); }
+        };
+        const tryAddr = () => {
+          if (!info.addr || typeof svc.Geocoder !== 'function') { tryKeyword(info.kwQueries || [], 0); return; }
+          try {
+            new svc.Geocoder().addressSearch(info.addr, (data, status) => {
+              if (settled) return;
+              try {
+                if (status === OK && Array.isArray(data) && data.length) { const hit = toCoord(data[0]); if (hit) { clearTimeout(timer); finish(hit); return; } }
+              } catch (e) { }
+              tryKeyword(info.kwQueries || [], 0);
+            });
+          } catch (e) { tryKeyword(info.kwQueries || [], 0); }
+        };
+        tryAddr();
+      } catch (e) { clearTimeout(timer); finish(null, false); }
+    });
+  }
+  /* DAY(YYYY-MM-DD) 또는 'all' 의 타임라인 번호 순서와 같은 스팟 목록 — 좌표가 아직 없는 곳도 포함해 지도에서 찾을 수 있게 한다 */
   function dayMapStops(pid, ds) {
-    const entries = timelineEntriesForDate(pid, ds);
+    const isAll = ds === 'all';
+    const entries = isAll ? timelineEntriesAll(pid) : timelineEntriesForDate(pid, ds);
     const stops = []; let n = 0;
     entries.forEach(e => {
       if (!(e.type === 'plan' || e.type === 'link' || e.type === 'stay' || e.type === 'planText')) return;
@@ -2081,47 +2178,163 @@
       if (e.type === 'plan' || e.type === 'stay') rowId = 'sub-card-' + e.x.m.id;
       else if (e.type === 'link') rowId = 'dnd-link-' + e.it.kind + '-' + e.it.id;
       else if (e.type === 'planText') rowId = String(e.id || '');
-      if (c) stops.push({ num: n, title, time, coords: c, rowId, kind: e.type });
+      const geo = c ? null : timelineEntryGeoInfo(e);
+      const saved = c || (geo ? dayMapGeoGet(geo.key) : null);
+      stops.push({ num: n, title, time, date: String(e.date || ''), coords: saved || null, needsGeo: !saved, geo: geo || null, rowId, kind: e.type });
     });
     return stops;
   }
   function tripDayMapHTML(pid, ds) {
-    if (!pid || !TRIP_YMD_RE.test(String(ds || ''))) return '';
+    const isAll = ds === 'all';
+    if (!pid || !(isAll || TRIP_YMD_RE.test(String(ds || '')))) return '';
     const stops = dayMapStops(pid, ds);
     if (!stops.length) return '';
-    const W = 340, H = 150, PAD = 26;
-    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-    for (const s of stops) { const c = s.coords; if (c.lat < minLat) minLat = c.lat; if (c.lat > maxLat) maxLat = c.lat; if (c.lng < minLng) minLng = c.lng; if (c.lng > maxLng) maxLng = c.lng; }
-    const midLat = (minLat + maxLat) / 2;
-    const kx = Math.cos(midLat * Math.PI / 180) || 1;
-    let spanX = (maxLng - minLng) * kx, spanY = (maxLat - minLat);
-    // 단일 핀·거의 붙은 좌표도 보기 좋게 최소 범위(±0.01도) 확보
-    const MIN_SPAN = 0.012;
-    if (spanX < MIN_SPAN) spanX = MIN_SPAN;
-    if (spanY < MIN_SPAN) spanY = MIN_SPAN;
-    const availW = W - PAD * 2, availH = H - PAD * 2;
-    const scale = Math.min(availW / spanX, availH / spanY);
-    const cx = (minLng + maxLng) / 2, cy = midLat;
-    const proj = c => ({ x: Math.round((W / 2) + (c.lng - cx) * kx * scale), y: Math.round((H / 2) - (c.lat - cy) * scale) });
-    const pts = stops.map(s => Object.assign({}, s, proj(s.coords)));
-    const line = pts.length > 1 ? `<polyline class="d-daymap-line" id="trip-daymap-line" points="${pts.map(p => p.x + ',' + p.y).join(' ')}" fill="none" stroke-dasharray="5 5" stroke-width="2.5" stroke-linecap="round"/>` : '';
-    const pins = pts.map((p, i) => `<g class="d-daymap-pin${i === 0 ? ' first' : ''}" data-act="trip-map-pin" data-target="${esc(p.rowId)}" data-num="${p.num}" id="trip-daymap-pin-${i}" role="button" tabindex="0" aria-label="${esc(circNum(p.num))} ${esc(p.title)}${p.time ? ' ' + esc(p.time) : ''} · 타임라인에서 보기">
-        <circle class="d-daymap-dot" cx="${p.x}" cy="${p.y}" r="12"/>
-        <text class="d-daymap-num" x="${p.x}" y="${p.y + 1}" text-anchor="middle" dominant-baseline="central">${esc(circNum(p.num))}</text>
-      </g>`).join('');
-    const legend = stops.map((s, i) => `<button type="button" class="d-daymap-leg" data-act="trip-map-pin" data-target="${esc(s.rowId)}" id="trip-daymap-leg-${i}" aria-label="${esc(circNum(s.num))} ${esc(s.title)} 타임라인에서 보기"><b>${esc(circNum(s.num))}</b>${s.time ? `<span class="d-daymap-legtime">${esc(s.time)}</span>` : ''}<span class="d-daymap-legtitle">${esc(s.title)}</span></button>`).join('');
-    const lbl = subDayLabel(subParentStart(pid) || '', ds);
-    return `<section class="d-daymap-card" id="trip-daymap-card" data-date="${esc(ds)}" aria-label="${esc(lbl)} 동선 미니 지도">
+    const start = subParentStart(pid) || '';
+    const lbl = isAll ? '전체' : subDayLabel(start, ds);
+    const legend = stops.map((s, i) => {
+      const dayTag = isAll && s.date ? `<span class="d-daymap-legday">${esc(tlMdShort(s.date) || railDateText(s.date))}</span>` : '';
+      return `<button type="button" class="d-daymap-leg" data-act="trip-map-pin" data-target="${esc(s.rowId)}" id="trip-daymap-leg-${i}" aria-label="${esc(circNum(s.num))} ${esc(s.title)} 타임라인에서 보기"><b>${esc(circNum(s.num))}</b>${s.time ? `<span class="d-daymap-legtime">${esc(s.time)}</span>` : ''}${dayTag}<span class="d-daymap-legtitle">${esc(s.title)}</span></button>`;
+    }).join('');
+    return `<section class="d-daymap-card" id="trip-daymap-card" data-date="${esc(isAll ? 'all' : ds)}" data-parent-id="${esc(pid)}" aria-label="${esc(lbl)} 동선 지도">
         <div class="d-daymap-head"><span class="d-daymap-title">🗺️ ${esc(lbl)} 동선</span><span class="d-daymap-cnt" id="trip-daymap-cnt">📍 ${stops.length}곳</span><span class="d-daymap-note">핀을 누르면 그 일정으로</span></div>
-        <svg class="d-daymap-svg" id="trip-daymap-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(lbl)} 좌표 ${stops.length}곳 번호 핀 지도">
-          <rect class="d-daymap-bg" x="0" y="0" width="${W}" height="${H}" rx="14"/>
-          <g class="d-daymap-grid" aria-hidden="true"><path d="M0 ${Math.round(H * 0.33)}H${W}M0 ${Math.round(H * 0.66)}H${W}M${Math.round(W * 0.25)} 0V${H}M${Math.round(W * 0.5)} 0V${H}M${Math.round(W * 0.75)} 0V${H}" stroke-width="1"/></g>
-          ${line}${pins}
-        </svg>
+        <div class="d-daymap-canvas loading" id="trip-daymap-canvas" role="img" aria-label="${esc(lbl)} 좌표 ${stops.length}곳 번호 핀 지도"><div class="d-daymap-loading" id="trip-daymap-loading"><span aria-hidden="true">🗺️</span> 지도를 불러오는 중…</div></div>
+        <div class="d-daymap-miss" id="trip-daymap-miss" hidden></div>
         <div class="d-daymap-legs" id="trip-daymap-legs" role="group" aria-label="${esc(lbl)} 순서">
           ${legend}
         </div>
       </section>`;
+  }
+  let dayMapSeq = 0, dayMapInst = null, dayMapLine = null, dayMapOverlays = [];
+  function clearTripDayMap() {
+    dayMapSeq++;
+    for (const o of dayMapOverlays) { try { o.setMap(null); } catch (e) { } }
+    dayMapOverlays = [];
+    if (dayMapLine) { try { dayMapLine.setMap(null); } catch (e) { } dayMapLine = null; }
+    dayMapInst = null;
+  }
+  /* 카카오 SDK 를 못 쓸 때의 안전한 폴백 — 빈 격자가 아니라 좌표가 있는 스팟의 번호 핀·연결선을 등거리 SVG 로 */
+  function dayMapFallbackSVG(el, pts, note) {
+    if (!pts.length) return false;
+    const W = 340, H = 150, PAD = 26;
+    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    for (const s of pts) { const c = s.coords; if (c.lat < minLat) minLat = c.lat; if (c.lat > maxLat) maxLat = c.lat; if (c.lng < minLng) minLng = c.lng; if (c.lng > maxLng) maxLng = c.lng; }
+    const midLat = (minLat + maxLat) / 2;
+    const kx = Math.cos(midLat * Math.PI / 180) || 1;
+    let spanX = (maxLng - minLng) * kx, spanY = (maxLat - minLat);
+    const MIN_SPAN = 0.012;
+    if (spanX < MIN_SPAN) spanX = MIN_SPAN;
+    if (spanY < MIN_SPAN) spanY = MIN_SPAN;
+    const scale = Math.min((W - PAD * 2) / spanX, (H - PAD * 2) / spanY);
+    const cx = (minLng + maxLng) / 2, cy = midLat;
+    const proj = c => ({ x: Math.round((W / 2) + (c.lng - cx) * kx * scale), y: Math.round((H / 2) - (c.lat - cy) * scale) });
+    const ps = pts.map(s => Object.assign({}, s, proj(s.coords)));
+    const line = ps.length > 1 ? `<polyline class="d-daymap-line" id="trip-daymap-line" points="${ps.map(p => p.x + ',' + p.y).join(' ')}" fill="none" stroke-dasharray="5 5" stroke-width="2.5" stroke-linecap="round"/>` : '';
+    const pins = ps.map((p, i) => `<g class="d-daymap-pin${i === 0 ? ' first' : ''}" data-act="trip-map-pin" data-target="${esc(p.rowId)}" data-num="${p.num}" id="trip-daymap-pin-${i}" role="button" tabindex="0" aria-label="${esc(circNum(p.num))} ${esc(p.title)}${p.time ? ' ' + esc(p.time) : ''} · 타임라인에서 보기">
+        <circle class="d-daymap-dot" cx="${p.x}" cy="${p.y}" r="12"/>
+        <text class="d-daymap-num" x="${p.x}" y="${p.y + 1}" text-anchor="middle" dominant-baseline="central">${esc(circNum(p.num))}</text>
+      </g>`).join('');
+    el.innerHTML = `<svg class="d-daymap-svg" id="trip-daymap-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="번호 ${pts.length}곳 핀 지도">
+          <rect class="d-daymap-bg" x="0" y="0" width="${W}" height="${H}" rx="14"/>
+          <g class="d-daymap-grid" aria-hidden="true"><path d="M0 ${Math.round(H * 0.33)}H${W}M0 ${Math.round(H * 0.66)}H${W}M${Math.round(W * 0.25)} 0V${H}M${Math.round(W * 0.5)} 0V${H}M${Math.round(W * 0.75)} 0V${H}" stroke-width="1"/></g>
+          ${line}${pins}
+        </svg>${note ? `<div class="d-daymap-fbnote" id="trip-daymap-fbnote">${esc(note)}</div>` : ''}`;
+    el.classList.remove('loading', 'empty');
+    el.classList.add('ready', 'fallback');
+    el.dataset.mode = 'svg';
+    el.dataset.pins = String(pts.length);
+    el.dataset.polyline = ps.length > 1 ? '1' : '0';
+    el.dataset.lat = String(pts[0].coords.lat); el.dataset.lng = String(pts[0].coords.lng);
+    el.dataset.pts = pts.map(p => p.coords.lat.toFixed(5) + ',' + p.coords.lng.toFixed(5)).join(';');
+    return true;
+  }
+  function mountTripDayMap() {
+    if (!S.modal || S.modal.type !== 'trip-view') return;
+    const card = document.getElementById('trip-daymap-card'); if (!card) return;
+    const el = document.getElementById('trip-daymap-canvas'); if (!el) return;
+    const pid = card.dataset.parentId || ''; const ds = card.dataset.date || 'all';
+    const seq = dayMapSeq;
+    const alive = () => seq === dayMapSeq && S.modal && S.modal.type === 'trip-view' && document.body.contains(el);
+    const stops = dayMapStops(pid, ds);
+    if (!stops.length) return;
+    const dark = themeResolved() === 'dark';
+    const paint = resolved => {
+      if (!alive()) return;
+      const pts = resolved.filter(s => s.coords);
+      const missed = resolved.filter(s => !s.coords);
+      resolved.forEach((s, i) => { const leg = document.getElementById('trip-daymap-leg-' + i); if (leg && !s.coords) leg.classList.add('nogeo'); });
+      el.dataset.nogeo = String(missed.length);
+      const missEl = document.getElementById('trip-daymap-miss');
+      if (missEl) {
+        if (missed.length) { missEl.hidden = false; missEl.textContent = `위치를 찾지 못한 곳: ${missed.map(s => s.title).join(', ')}`; }
+        else { missEl.hidden = true; missEl.textContent = ''; }
+      }
+      const km = window.kakao && window.kakao.maps;
+      const canMap = !!(km && typeof km.Map === 'function' && typeof km.LatLng === 'function' && typeof km.CustomOverlay === 'function');
+      if (!canMap) {
+        if (dayMapFallbackSVG(el, pts, '지도를 불러오지 못해 간단히 표시해요')) return;
+        el.innerHTML = '<div class="d-daymap-empty" id="trip-daymap-empty">지도를 불러오지 못했어요 · 아래 장소 순서로 확인해 주세요</div>';
+        el.classList.remove('loading');
+        el.classList.add('fallback', 'empty');
+        el.dataset.mode = 'empty';
+        el.dataset.pins = '0';
+        return;
+      }
+      try {
+        el.innerHTML = '';
+        el.classList.remove('loading', 'fallback', 'empty');
+        el.classList.add('ready');
+        el.dataset.mode = 'kakao';
+        const path = pts.map(p => new km.LatLng(p.coords.lat, p.coords.lng));
+        const map = new km.Map(el, { center: path[0], level: 7, draggable: false, scrollwheel: false, disableDoubleClickZoom: false, keyboardShortcuts: false });
+        pts.forEach((p, i) => {
+          const html = `<button type="button" class="d-daymap-pin d-daymap-pin-ov${i === 0 ? ' first' : ''}" data-act="trip-map-pin" data-target="${esc(p.rowId)}" data-num="${p.num}" id="trip-daymap-pin-${i}" aria-label="${esc(circNum(p.num))} ${esc(p.title)}${p.time ? ' ' + esc(p.time) : ''} · 타임라인에서 보기"><span class="d-daymap-pinnum">${esc(circNum(p.num))}</span></button>`;
+          const ov = new km.CustomOverlay({ position: path[i], content: html, xAnchor: 0.5, yAnchor: 0.5, zIndex: 3, clickable: true });
+          ov.setMap(map); dayMapOverlays.push(ov);
+        });
+        if (pts.length >= 2 && typeof km.Polyline === 'function') {
+          dayMapLine = new km.Polyline({ map, path, strokeWeight: 3, strokeColor: dark ? '#ff9aae' : '#e84764', strokeOpacity: 0.9, strokeStyle: 'dashed' });
+        }
+        dayMapInst = map;
+        el.dataset.pins = String(pts.length);
+        el.dataset.polyline = dayMapLine ? '1' : '0';
+        el.dataset.lat = String(pts[0].coords.lat); el.dataset.lng = String(pts[0].coords.lng);
+        el.dataset.pts = pts.map(p => p.coords.lat.toFixed(5) + ',' + p.coords.lng.toFixed(5)).join(';');
+        if (pts.length >= 2 && typeof km.LatLngBounds === 'function') {
+          const bounds = new km.LatLngBounds(); path.forEach(p => bounds.extend(p));
+          const fit = () => { try { map.setBounds(bounds, 30, 30, 30, 30); } catch (e) { } };
+          fit();
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { try { map.relayout(); } catch (e) { } fit(); });
+          setTimeout(() => { try { map.relayout(); } catch (e) { } fit(); }, 170);
+        } else {
+          try { map.setCenter(path[0]); map.setLevel(5); } catch (e) { }
+        }
+        setTimeout(() => { try { map.relayout(); } catch (e) { } }, 60);
+      } catch (e) {
+        if (dayMapFallbackSVG(el, pts, '지도를 표시하지 못해 간단히 표시해요')) return;
+        el.innerHTML = '<div class="d-daymap-empty" id="trip-daymap-empty">지도를 표시하지 못했어요 · 아래 장소 순서로 확인해 주세요</div>';
+        el.classList.remove('loading');
+        el.classList.add('fallback', 'empty');
+        el.dataset.mode = 'empty';
+        el.dataset.pins = '0';
+      }
+    };
+    const run = async () => {
+      const needGeo = stops.some(s => s.needsGeo);
+      const sdkReady = !!(window.kakao && window.kakao.maps && typeof window.kakao.maps.Map === 'function' && (!needGeo || window.kakao.maps.services));
+      const ok = sdkReady ? true : await loadKakaoMaps().catch(() => false);
+      if (!alive()) return;
+      if (!ok) { paint(stops); return; }
+      const resolved = needGeo
+        ? await Promise.all(stops.map(async s => {
+            if (s.coords) return s;
+            const c = s.geo ? await dayMapResolveCoord(s.geo) : null;
+            return c ? Object.assign({}, s, { coords: c, needsGeo: false }) : s;
+          }))
+        : stops;
+      if (!alive()) return;
+      paint(resolved);
+    };
+    run().catch(() => { try { paint(stops); } catch (e) { } });
   }
 
   function subTimelineHTML(parentId) {
@@ -2208,7 +2421,8 @@
     /* v60 — 기간 외 연결은 DAY 리스트 바로 아래 슬림 박스 (전체 상태일 때만 · DAY 칩으로 하루를 고르면 숨김) */
     const outHtml = (trRec && dayVal === 'all') ? tripOutLinksHTML(parentId) : '';
     /* v67 — 트리플식 날짜별 미니 지도: 선택한 DAY(또는 단일 날짜 여행)의 좌표가 1개 이상일 때 타임라인 위에 콤팩트 카드로 */
-    const dayMap = (trRec && (dayVal !== 'all' || !multiDay)) ? tripDayMapHTML(parentId, dayVal !== 'all' ? dayVal : (dates[0] || parentStart)) : '';
+    /* v68 — 실제 카카오 지도 + 전체 탭도 표시(전체는 날짜순 연속 번호 ①→②) */
+    const dayMap = trRec ? tripDayMapHTML(parentId, multiDay ? (dayVal !== 'all' ? dayVal : 'all') : (dates[0] || parentStart)) : '';
     if (!multiDay) {
       const rowsHtml = renderRows(timelineEntriesAll(parentId));
       return { pills, sortBar: '', preview, list, gaps, nextId, html: `${dayMap}<div class="d-sub-tl${trRec ? ' d-sub-tl-triple' : ''}" id="sub-timeline-${esc(parentId)}">${rowsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
@@ -7506,6 +7720,7 @@
     clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
     clearPlaceDetailMap();  // v40 — 맛집 상세 미니 지도(마커)도 함께 정리
     clearRouteMap();        // v48 — 동선 지도 오버레이·폴리라인 정리
+    clearTripDayMap();      // v68 — 여행 상세 동선 미니 지도(카카오 지도·오버레이) 정리
     stopSummaryTimer();     // v48 — 슬라이드쇼 타이머 중지(아래에서 슬라이드쇼면 다시 시작)
     root.innerHTML = html;
     document.body.style.overflow = html ? 'hidden' : '';
@@ -7518,6 +7733,7 @@
     if (S.modal && S.modal.type === 'place-kdetail' && root.querySelector('#place-kdetail-modal')) mountPlaceKdetailMap();
     if (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view') && root.querySelector('#place-view-modal, #mem-view-modal')) mountPlaceDetailMap();
     if (S.modal && S.modal.type === 'route-map' && root.querySelector('#route-map-modal')) mountRouteMap();
+    if (S.modal && S.modal.type === 'trip-view' && root.querySelector('#trip-daymap-card')) mountTripDayMap();
     if (S.modal && S.modal.type === 'trip-summary' && root.querySelector('#trip-summary-modal')) {
       if (S.summaryDraft && S.summaryDraft.tab === 'slides') ensureSummaryTimer(); else mountSummaryCard();
     }
@@ -10734,7 +10950,8 @@
     const subs = (S.data.subs || []).filter(m => { const sp0 = subParse(m); return sp0.parentId === id && !isCandSub(sp0) && !isStaySub(sp0); });
     for (const m of subs) {
       const s = subParse(m);
-      spots.push({ source: 'sub', id: m.id, date: s.date, time: s.time || '', order: s.order, title: s.title || '세부 기록', sub: s.place || '', icon: subKindIcon(s.kind), memo: s.memo || '', coords: subCoords(s, m), created: s.created_at || '' });
+      const sc0 = subCoords(s, m) || dayMapGeoGet('sub:' + m.id); // v68 — 저장 좌표 없으면 카카오로 찾아 둔 좌표(localStorage 캐시)
+      spots.push({ source: 'sub', id: m.id, date: s.date, time: s.time || '', order: s.order, title: s.title || '세부 기록', sub: s.place || '', icon: subKindIcon(s.kind), memo: s.memo || '', coords: sc0, geo: sc0 ? null : timelineEntryGeoInfo({ type: 'plan', x: { s, m } }), created: s.created_at || '' });
     }
     let places = [];
     if (kind === 'trip') {
@@ -10746,14 +10963,14 @@
     for (const pl of places) {
       const p = placeParse(pl);
       const sum = placeRateSummary(pl.id);
-      const pc = placeRecordCoords(pl);
+      const pc = placeRecordCoords(pl) || dayMapGeoGet('place:' + pl.id); // v68 — 좌표 없으면 카카오로 찾아 둔 좌표 사용
       // v48 — 코스로 등록하면 같은 장소가 세부 기록(__sub__)과 맛집(__place__)에 함께 생긴다.
       //           같은 이름이고 좌표가 거의 같으면(≈100m) 한 스팟으로 묶고(세부 기록 우선) 별점만 얹는다.
       const nrm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const twin = pc ? spots.find(s => s.source === 'sub' && s.coords && nrm(s.title) === nrm(pl.title)
         && Math.abs(s.coords.lat - pc.lat) < 0.001 && Math.abs(s.coords.lng - pc.lng) < 0.001) : null;
       if (twin) { if (!twin.stars) twin.stars = placeRateAvgLabel(sum); continue; }
-      spots.push({ source: 'place', id: pl.id, date: pl.start_date || (pl.created_at ? dateKey(pl.created_at) : ''), time: '', title: pl.title || '맛집', sub: [placeCatLabel(p.cat), p.address].filter(Boolean).join(' · '), icon: placeCatIcon(p.cat), memo: p.memo || '', coords: pc, created: pl.created_at || '', stars: placeRateAvgLabel(sum) });
+      spots.push({ source: 'place', id: pl.id, date: pl.start_date || (pl.created_at ? dateKey(pl.created_at) : ''), time: '', title: pl.title || '맛집', sub: [placeCatLabel(p.cat), p.address].filter(Boolean).join(' · '), icon: placeCatIcon(p.cat), memo: p.memo || '', coords: pc, geo: pc ? null : timelineEntryGeoInfo({ type: 'link', it: { kind: 'place', id: pl.id } }), created: pl.created_at || '', stars: placeRateAvgLabel(sum) });
     }
     spots.sort(tripSpotCmp);
     return { parent, spots };
@@ -10777,6 +10994,21 @@
     pushHist('modal:route-map');
     renderModal();
     loadKakaoMaps();
+    routeMapGeoResolve(parent.kind, parent.id); // v68 — 좌표 없는 스팟(예: 주소만 저장된 맛집)도 찾아서 지도에 올린다
+  }
+  /* v68 — 동선 지도 모달: 좌표 없는 스팟을 카카오 지오코딩·키워드 검색으로 찾아, 찾으면 모달을 다시 그려 핀·선에 포함 */
+  async function routeMapGeoResolve(kind, id) {
+    try {
+      const data = routeSpotsData(kind, id); if (!data) return;
+      const missing = data.spots.filter(s => !s.coords && s.geo);
+      if (!missing.length) return;
+      const svcOk = !!(window.kakao && window.kakao.maps && window.kakao.maps.services);
+      const ok = svcOk ? true : await loadKakaoMaps().catch(() => false);
+      if (!ok) return;
+      const res = await Promise.all(missing.map(s => dayMapResolveCoord(s.geo)));
+      if (!res.some(Boolean)) return;
+      if (S.modal && S.modal.type === 'route-map' && S.routeDraft && S.routeDraft.parentId === id && S.routeDraft.parentKind === kind) renderModalKeepScroll();
+    } catch (e) { }
   }
   function routeModalHTML() {
     const d = S.routeDraft; if (!d) return '';

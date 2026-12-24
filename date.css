@@ -3385,3 +3385,30 @@ html[data-theme="light"] .d-stay-bookrow{color:#57626e}
 html[data-theme="light"] a.d-sub-navicon,
 html[data-theme="light"] a.d-stay-mini{color:#b8324d}
 html[data-theme="light"] .d-trip-note{color:#5c6773}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v68 — 🗺️ 카카오 지도 기반 동선 미니 지도 (DAY 1 · DAY 2 · 전체)
+   · v67 내장 SVG 격자 → 실제 도로/섬이 보이는 카카오 지도 + ①②③ 번호 핀 + 연결선
+   · 좌표 없는 스팟은 주소 지오코딩으로 찾아 핀을 찍고, SDK 불가 시 간단 SVG 로 폴백
+   ═══════════════════════════════════════════════════════════════════════ */
+.d-daymap-canvas{position:relative;width:100%;height:188px;border-radius:12px;overflow:hidden;background:#e8f1fb;border:1px solid #d6e2ee}
+.d-daymap-canvas.loading{display:flex;align-items:center;justify-content:center}
+.d-daymap-loading{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#44546a}
+.d-daymap-canvas.ready,.d-daymap-canvas.fallback{display:block}
+.d-daymap-canvas.fallback{height:auto;border:0;background:transparent;overflow:visible}
+.d-daymap-canvas .d-daymap-svg{display:block;width:100%;height:auto;border-radius:12px}
+.d-daymap-fbnote{margin-top:4px;font-size:10.5px;font-weight:600;color:#4f6074;text-align:center}
+.d-daymap-miss{margin-top:5px;font-size:10.5px;font-weight:700;color:#8a3a4c}
+.d-daymap-empty{padding:24px 10px;text-align:center;font-size:11.5px;font-weight:700;color:#44546a;background:#eef4fb;border-radius:12px}
+.d-daymap-pin-ov{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:50%;border:2px solid #fff;background:#c2334f;color:#fff;font-family:inherit;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.32);-webkit-tap-highlight-color:transparent}
+.d-daymap-pin-ov .d-daymap-pinnum{color:#fff;font-size:13px;font-weight:800;line-height:1}
+.d-daymap-pin-ov.on{border-color:#ffd23e;box-shadow:0 0 0 3px rgba(255,210,62,.5),0 2px 6px rgba(0,0,0,.32)}
+.d-daymap-legday{font-size:10px;font-weight:800;color:#8a3a4c;background:#fde8ed;border-radius:999px;padding:1px 5px}
+.d-daymap-leg.nogeo{opacity:.78}
+html[data-theme="dark"] .d-daymap-canvas{background:#122033;border-color:var(--line)}
+html[data-theme="dark"] .d-daymap-loading{color:#c8d2dc}
+html[data-theme="dark"] .d-daymap-fbnote{color:#c8d2dc}
+html[data-theme="dark"] .d-daymap-miss{color:#ffb3c1}
+html[data-theme="dark"] .d-daymap-empty{background:#1a222c;color:#dbe3ec}
+html[data-theme="dark"] .d-daymap-pin-ov{background:#bf3a54}
+html[data-theme="dark"] .d-daymap-legday{color:#ffd4dd;background:#4a1f2a}
