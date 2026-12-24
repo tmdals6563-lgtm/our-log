@@ -1084,7 +1084,10 @@
     const meta = itemTripMeta(m);
     if (meta.tripId) {
       const tm = trips.find(x => x.id === meta.tripId);
-      return tm ? { trip: tm, state: 'explicit' } : null;
+      if (tm) return { trip: tm, state: 'explicit' };
+      // v58 — 아직 일정표형(__trip__)으로 바뀌지 않은 일반 여행 기록에 명시 연결된 경우(전환 전 데이터 호환)
+      const mm = (S.data.memories || []).find(x => x.id === meta.tripId && isTravelMemory(x));
+      return mm ? { trip: mm, state: 'explicit' } : null;
     }
     const hits = [];
     for (const tm of trips) {
@@ -1111,17 +1114,30 @@
   function memTagBadgeAllowed(m) {
     return !!m && !!m.tag && !(isTravelMemory(m) && /여행/.test(String(m.tag)));
   }
-  function tripOptionsHTML(selectedId) {
-    const list = tripEntries().sort((a, b) => String(b.t.start).localeCompare(String(a.t.start)) || String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')));
+  /* v58 — 여행이거나 일반 여행 기록(isTravelMemory)인 레코드 한 곳에서 찾기 */
+  function tripLikeById(id) {
+    if (!id) return null;
+    const tr = (S.data.trips || []).find(x => x.id === id);
+    if (tr) return { m: tr, mem: false };
+    const mm = (S.data.memories || []).find(x => x.id === id && isTravelMemory(x));
+    if (mm) return { m: mm, mem: true };
+    return null;
+  }
+  function tripOptionsHTML(selectedId, excludeId) {
+    // v58 — 「여행 연결」 드롭다운에도 __trip__ + 일반 여행 기록(isTravelMemory)을 함께(v55 여행 탭과 같은 순서) · 일반 기록은 저장 시 일정표형 여행으로 전환
+    const list = tripPickTrips().filter(x => !excludeId || x.m.id !== excludeId);
     return `<option value=""${!selectedId ? ' selected' : ''}>연결 안 함</option>` + list.map(x => {
       const rng = x.t.start ? (x.t.end && x.t.end !== x.t.start ? `${x.t.start} ~ ${x.t.end}` : x.t.start) : '';
-      return `<option value="${esc(x.m.id)}"${selectedId === x.m.id ? ' selected' : ''}>🧳 ${esc(x.m.title || '여행')}${rng ? ` (${esc(rng)})` : ''}</option>`;
+      return `<option value="${esc(x.m.id)}"${selectedId === x.m.id ? ' selected' : ''}>🧳 ${esc(x.m.title || '여행')}${x.mem ? ' · 📝 기록' : ''}${rng ? ` (${esc(rng)})` : ''}</option>`;
     }).join('');
   }
   function tripLinkHintHTML(tripId, startDs, endDs, tripEx) {
     if (tripId) {
-      const tm = (S.data.trips || []).find(x => x.id === tripId);
-      return tm ? `‘${tm.title || '여행'}’에 연결돼 있어요. 날짜와 상관없이 이 여행에 포함돼요.` : '선택한 여행을 찾을 수 없어요.';
+      const hit = tripLikeById(tripId);
+      if (!hit) return '선택한 여행을 찾을 수 없어요.';
+      return hit.mem
+        ? `‘${hit.m.title || '여행'}’ 기록에 연결해요. 저장하면 일정표형 여행으로 함께 전환돼요.`
+        : `‘${hit.m.title || '여행'}’에 연결돼 있어요. 날짜와 상관없이 이 여행에 포함돼요.`;
     }
     const rs = TRIP_YMD_RE.test(String(startDs || '')) ? String(startDs) : '';
     if (!rs) return '날짜를 정하면 기간이 겹치는 여행에 자동으로 연결돼요.';
@@ -4808,13 +4824,18 @@
       return { m, t, mem: true };
     });
   }
-  function tripTabEntries(today) {
+  /* v58 — 여행 선택 목록 공용(__trip__ + 일반 여행 기록): 다가오는/진행 중 → 지난 순 · v55 여행 탭과 같은 기준 */
+  function tripAllEntries(today) {
     const all = tripEntries().concat(travelMemEntries());
     const ups = all.filter(x => x.t.end && x.t.end >= today)
       .sort((a, b) => String(a.t.start).localeCompare(String(b.t.start)) || String(a.m.created_at || '').localeCompare(String(b.m.created_at || '')));
     const past = all.filter(x => !(x.t.end && x.t.end >= today))
       .sort((a, b) => String(b.t.start).localeCompare(String(a.t.start)) || String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')));
-    return { ups, past };
+    return ups.concat(past);
+  }
+  function tripTabEntries(today) {
+    const all = tripAllEntries(today);
+    return { ups: all.filter(x => x.t.end && x.t.end >= today), past: all.filter(x => !(x.t.end && x.t.end >= today)) };
   }
   function tripMemCardHTML(m, t, today, cls) {
     const dd = tripDDayInfo(t, today);
@@ -7754,6 +7775,16 @@
     // v46: 여행 연결(tripId·tripEx)도 같은 봉투에 옵셔널 키로 함께 보관한다
     const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [], pin: d.pin });
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
+    // v58 — 「여행 연결」에서 고른 일반 여행 기록은 저장 전에 제자리 __trip__ 으로 전환해 연결한다
+    if (d.tripId) {
+      try {
+        const cv = await convertTravelMemTargetIfNeeded(d.tripId);
+        if (!cv.ok) { toast(cv.error || '일정표형 여행으로 전환하지 못했어요', true); return; }
+      } catch (e) {
+        if (e instanceof AuthError) { authLost(); return; }
+        toast(e && e.message ? e.message : '일정표형 여행으로 전환하지 못했어요', true); return;
+      }
+    }
     const wasEdit = !!d.id;
     d.busy = true; renderModalKeepScroll();
     try {
@@ -8200,7 +8231,7 @@
           <div class="field"><label for="mem-end">종료일 (여러 날이면)</label><input class="input" id="mem-end" type="date" data-input="end_date" value="${esc(d.end_date || '')}" ${d.busy ? 'disabled' : ''}></div>
         </div>
         <div class="field"><label for="mem-trip">여행 연결 <span class="d-opt">(선택)</span></label>
-          <select class="select" id="mem-trip" data-change="mem-trip" ${d.busy ? 'disabled' : ''}>${tripOptionsHTML(d.tripId || '')}</select>
+          <select class="select" id="mem-trip" data-change="mem-trip" ${d.busy ? 'disabled' : ''}>${tripOptionsHTML(d.tripId || '', d.id)}</select>
           <div class="d-hint" id="mem-trip-hint">${esc(tripLinkHintHTML(d.tripId || '', d.start_date, d.end_date, d.tripEx || []))}</div>
         </div>
         ${d.geoNotice ? `<div class="d-exif-notice ${esc(d.geoNotice.kind || 'gps')}" id="geo-locate-notice" role="status"><span>${esc(d.geoNotice.text)}</span></div>` : ''}
@@ -10608,6 +10639,16 @@
     // v46: 여행 연결이 있으면 memo 를 호환 JSON 봉투로 저장(없으면 예전처럼 평문)
     const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '');
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
+    // v58 — 「여행 연결」에서 고른 일반 여행 기록은 저장 전에 제자리 __trip__ 으로 전환해 연결한다
+    if (d.tripId && d.tripId !== d.id) {
+      try {
+        const cv = await convertTravelMemTargetIfNeeded(d.tripId);
+        if (!cv.ok) { toast(cv.error || '일정표형 여행으로 전환하지 못했어요', true); return; }
+      } catch (e) {
+        if (e instanceof AuthError) { authLost(); return; }
+        toast(e && e.message ? e.message : '일정표형 여행으로 전환하지 못했어요', true); return;
+      }
+    }
     d.busy = true; d.progress = ''; renderModal();
     const wasNew = !d.id;
     const convertedFromWish = !!d.wishId;
@@ -11143,6 +11184,46 @@
     } finally { tripConvBusy = false; }
   }
 
+  /* v58 — 일반 여행 기록(isTravelMemory)을 제자리 __trip__ 으로 전환 (id 그대로 · 사진·세부 기록·댓글·하트 유지).
+     · 여행에 넣기(연결만 하기)와 여행 연결 드롭다운 저장에서 공용으로 쓴다.
+     · 모드를 이미 __trip__ 이면 아무것도 하지 않고 성공을 돌려준다. */
+  async function convertMemoryToTripRecord(m) {
+    if (!m) return { ok: false, error: '기록을 찾을 수 없어요' };
+    if (isTrip(m)) return { ok: true, id: m.id, already: true };
+    if (!isTravelMemory(m)) return { ok: false, error: '여행 기록이 아니에요' };
+    const t = tripParse(m);
+    let start = TRIP_YMD_RE.test(String(t.start || '')) ? t.start : '';
+    if (!TRIP_YMD_RE.test(start)) { const d = memoryDate(m); if (TRIP_YMD_RE.test(String(d || ''))) start = d; }
+    if (!TRIP_YMD_RE.test(start)) start = todayKST();
+    let end = TRIP_YMD_RE.test(String(t.end || '')) ? t.end : start;
+    if (end < start) end = start;
+    const title = String(m.title || '여행').trim().slice(0, 80) || '여행';
+    const region = convRegionOf(m).slice(0, 80);
+    const mm = memMemoParts(m.memo);
+    let note = String(mm.memo || '').trim();
+    if (note.length > CONV_NOTE_MAX) note = note.slice(0, CONV_NOTE_MAX - 1) + '…';
+    const memo = tripMemoEncode({ start, end, region, note, plan: [], checklist: [], pin: !!mm.pin });
+    if (memo.length > 5000) return { ok: false, error: '메모가 너무 길어 일정표형 여행으로 전환할 수 없어요' };
+    const co = placeRecordCoords(m);
+    const payload = {
+      id: m.id, title, start_date: start, end_date: end, location: region ? region.slice(0, 200) : null,
+      tag: TRIP_TAG, author_label: m.author_label || currentAuthor(), memo,
+      sido: null, sigungu: null, lat: co ? co.lat : null, lng: co ? co.lng : null,
+    };
+    const r = await saveDateMemory(payload);
+    if (!r || !r.ok) return { ok: false, error: (r && r.error === 'too_long') ? '입력한 내용이 너무 길어요' : '일정표형 여행으로 전환하지 못했어요' };
+    return { ok: true, id: m.id };
+  }
+  /* 여행 연결 대상 id 가 아직 __trip__ 이 아닌 일반 여행 기록이면 제자리 전환한다(아니면 그대로 통과) */
+  async function convertTravelMemTargetIfNeeded(tripId) {
+    if (!tripId) return { ok: true, converted: false };
+    if ((S.data.trips || []).some(x => x.id === tripId)) return { ok: true, converted: false };
+    const m = (S.data.memories || []).find(x => x.id === tripId && isTravelMemory(x));
+    if (!m) return { ok: true, converted: false };
+    const r = await convertMemoryToTripRecord(m);
+    return r.ok ? { ok: true, converted: true, title: m.title || '여행' } : { ok: false, error: r.error };
+  }
+
   /* ── 🔗 여행에 넣기 (단건 · 다건 공용 피커) ── */
   function tripPickSourceItem(it) {
     if (!it) return null;
@@ -11193,7 +11274,7 @@
   }
   function tripPickTrips() {
     const today = todayKST();
-    return upcomingTrips(today).concat(pastTrips(today)); // 다가오는 여행(출발 빠른 순) → 지난 여행(최근 순)
+    return tripAllEntries(today); // v58 — __trip__ + 일반 여행 기록(isTravelMemory): 다가오는/진행 중 → 지난 순
   }
   function openTripPick(opts) {
     const o = opts || {};
@@ -11213,7 +11294,7 @@
     pushHist('modal:trip-pick');
     renderModal();
   }
-  function tripPickDupInfo(tripRec, items) {
+  function tripPickDupInfo(tripRec, items, memTarget) {
     const t = tripParse(tripRec);
     const out = { already: 0, linkedOther: 0, sameSub: 0 };
     const subs = subsFor(tripRec.id);
@@ -11221,7 +11302,8 @@
       if (!it) continue;
       const m = it.m;
       const st = tripLinkState(m, tripRec.id, t);
-      if (st === 'explicit' || st === 'auto') out.already++;
+      // v58 — 일반 여행 기록 대상은 날짜 겹침(자동 연결)을 ‘이미 연결됨’으로 세지 않는다(상세는 __sub__ 목록만 보여 줌)
+      if (st === 'explicit' || (!memTarget && st === 'auto')) out.already++;
       const meta = itemTripMeta(m);
       if (meta.tripId && meta.tripId !== tripRec.id) out.linkedOther++;
       const ds = TRIP_YMD_RE.test(it.s) ? it.s : '';
@@ -11263,16 +11345,20 @@
     const rows = trips.map(x => {
       const t = x.t; const on = p.tripId === x.m.id;
       const r = tripRangeText(t);
+      const regTxt = x.mem ? (regionLine(x.m) || String(x.m.location || '').trim()) : t.region;
+      // v58 — 일반 여행 기록(isTravelMemory)은 컴팩트 `📝 기록` 배지로 __trip__ 과 구분한다
+      const memBadge = x.mem ? `<span class="d-tp-membadge" id="tp-trip-membadge-${esc(x.m.id)}">📝 기록</span>` : '';
       return `<button type="button" class="d-tp-trip${on ? ' on' : ''}" data-act="trip-pick-trip" data-id="${esc(x.m.id)}" id="tp-trip-${esc(x.m.id)}" role="radio" aria-checked="${on ? 'true' : 'false'}" aria-label="${esc(x.m.title || '여행')} ${on ? '선택됨' : '선택'}">
           <span class="d-tp-radio${on ? ' on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span>
-          <span class="d-tp-tripbody"><b>${esc(x.m.title || '여행')}</b><small>${esc(r || '날짜 미정')}${t.region ? ' · 📍 ' + esc(t.region) : ''}</small></span>
+          <span class="d-tp-tripbody"><span class="d-tp-titlerow"><b>${esc(x.m.title || '여행')}</b>${memBadge}</span><small>${esc(r || '날짜 미정')}${regTxt ? ' · 📍 ' + esc(regTxt) : ''}</small></span>
         </button>`;
     }).join('');
     const tripRec = trips.find(x => x.m.id === p.tripId);
     let extra = '';
     if (tripRec) {
-      const dup = tripPickDupInfo(tripRec.m, items);
+      const dup = tripPickDupInfo(tripRec.m, items, !!tripRec.mem);
       const isSub = p.mode === 'sub';
+      const targetTitle = tripRec.m.title || '여행';
       const modeBtns = `<div class="d-tp-modes" id="trip-pick-modes" role="group" aria-label="넣는 방법">
           <button type="button" class="d-tp-mode${!isSub ? ' on' : ''}" data-act="trip-pick-mode" data-val="link" id="trip-pick-mode-link" aria-pressed="${!isSub}"><b>🔗 연결만 하기</b><small>기존 tripId 연결 · 날짜와 상관없이 이 여행 DAY 카드·동선에 바로 보여요 · 원본 그대로</small></button>
           <button type="button" class="d-tp-mode${isSub ? ' on' : ''}" data-act="trip-pick-mode" data-val="sub" id="trip-pick-mode-sub" aria-pressed="${isSub}"><b>🧩 세부 기록으로 추가</b><small>이 여행의 세부 기록(__sub__)으로 날짜·장소·좌표·메모·사진을 복사해 넣어요</small></button>
@@ -11282,12 +11368,17 @@
         const dupBits = [];
         if (dup.already) dupBits.push(`이미 이 여행에 연결된 항목 ${dup.already}개`);
         if (dup.sameSub) dupBits.push(`같은 이름·날짜의 세부 기록 ${dup.sameSub}개`);
-        opt = `<div class="d-tp-subopts" id="trip-pick-subopts">
+        // v58 — 일반 여행 기록 대상은 기록 그대로 두고 __sub__(parentId=m.id)만 붙는다
+        const memSubNote = tripRec.mem ? `<div class="d-tp-linknote" id="trip-pick-mem-subnote">🧩 ‘${esc(targetTitle)}’은(는) 기록 그대로 두고 세부 기록만 붙여요 · 이 기록 상세의 DAY별 세부 기록에 바로 보여요</div>` : '';
+        opt = `${memSubNote}<div class="d-tp-subopts" id="trip-pick-subopts">
             <label class="d-tp-keep" id="trip-pick-keep-wrap"><input type="checkbox" id="trip-pick-keep-chk" data-cvp="keepOriginal" ${p.keepOriginal ? 'checked' : ''} ${dis}><span><b>원본 기록도 그대로 남겨 두기</b><small id="trip-pick-keep-hint">${p.keepOriginal ? '원본은 그대로 두고 세부 기록만 새로 만들어요' : '원본은 휴지통으로 이동해요 · ⚙️ 설정 → 휴지통에서 되살릴 수 있어요'}</small></span></label>
             ${dupBits.length ? `<div class="d-tp-warn" id="trip-pick-dup-note" role="note">⚠️ ${esc(dupBits.join(' · '))} — 세부 기록으로 추가하면 두 번 보여요${p.keepOriginal ? '' : ' · 원본은 휴지통으로 가요'}</div>` : ''}
           </div>`;
+      } else if (tripRec.mem) {
+        // v58 — 「연결만 하기」 + 일반 여행 기록: 저장 시 대상을 제자리 __trip__ 으로 전환해 연결한다
+        opt = `<div class="d-tp-linknote d-tp-convnote" id="trip-pick-convnote">🧳 ‘${esc(targetTitle)}’은(는) 여행 기록이에요 · 넣으면서 ‘${esc(targetTitle)}’을(를) 일정표형 여행으로 함께 전환해 연결할까요?<small>넣기를 누르면 자동 전환 · 메모·사진·세부 기록·댓글·하트는 그대로 남아요</small></div>`;
       } else {
-        opt = `<div class="d-tp-linknote" id="trip-pick-linknote">🔗 ‘${esc(tripRec.m.title || '여행')}’에 날짜와 상관없이 명시 연결해요 (tripId)${dup.linkedOther ? ` · 다른 여행에 연결됐던 ${dup.linkedOther}개는 이 여행으로 옮겨져요` : ''}${(dup.already && !dup.linkedOther) ? ' · 이미 연결된 항목은 그대로 유지돼요' : ''}</div>`;
+        opt = `<div class="d-tp-linknote" id="trip-pick-linknote">🔗 ‘${esc(targetTitle)}’에 날짜와 상관없이 명시 연결해요 (tripId)${dup.linkedOther ? ` · 다른 여행에 연결됐던 ${dup.linkedOther}개는 이 여행으로 옮겨져요` : ''}${(dup.already && !dup.linkedOther) ? ' · 이미 연결된 항목은 그대로 유지돼요' : ''}</div>`;
       }
       extra = modeBtns + opt;
     }
@@ -11444,40 +11535,55 @@
   let tripPickBusy = false;
   async function saveTripPick() {
     const p = S.tripPick; if (!p || p.busy || tripPickBusy) return;
-    const tripRec = (S.data.trips || []).find(x => x.id === p.tripId);
-    if (!tripRec) { toast('여행을 먼저 골라 주세요', true); return; }
-    const items = tripPickItems().map(it => ({ kind: it.kind, id: it.id }));
+    // v58 — 대상은 __trip__ 뿐 아니라 일반 여행 기록(isTravelMemory)도 될 수 있다
+    const target = tripPickTrips().find(x => x.m.id === p.tripId);
+    if (!target) { toast('여행을 먼저 골라 주세요', true); return; }
+    const tripRec = target.m;
+    const targetIsMem = !!target.mem;
+    // 자기 자신(일반 여행 기록 대상이 선택 항목에 섞인 경우)은 제외 — 전환한 봉투를 덮어쓰지 않게
+    const items = tripPickItems().map(it => ({ kind: it.kind, id: it.id })).filter(it => !(it.kind === 'mem' && it.id === tripRec.id));
     if (!items.length) { toast('넣을 항목이 없어요', true); return; }
     p.busy = true; p.progress = ''; tripPickBusy = true; renderModalKeepScroll();
     const single = p.kind === 'single';
     const backModal = p.backModal;
+    const modeSub = p.mode === 'sub';
+    const willConvert = targetIsMem && !modeSub;
     try {
+      /* v58 — 일반 여행 기록을 대상으로 「연결만 하기」: 넣기 전에 대상을 제자리 __trip__ 으로 전환(id 유지 · 사진·세부 기록·댓글·하트 그대로) */
+      if (willConvert) {
+        p.progress = `‘${tripRec.title || '여행'}’을(를) 일정표형 여행으로 전환 중…`; renderModalKeepScroll();
+        const cr = await convertMemoryToTripRecord(tripRec);
+        if (!cr || !cr.ok) throw new Error((cr && cr.error) || '일정표형 여행으로 전환하지 못했어요');
+      }
       const res = await applyTripItemsToTrip(tripRec, items, p.mode, p.keepOriginal, msg => { if (S.tripPick === p) { p.progress = msg; renderModalKeepScroll(); } });
       if (!res.count) throw new Error((res.lastErr && res.lastErr.message) || '여행에 넣지 못했어요');
       const tripTitle = tripRec.title || '여행';
-      const modeSub = p.mode === 'sub';
       p.busy = false; tripPickBusy = false;
       S.tripPick = null;
       await loadData();
       const tripStill = (S.data.trips || []).some(x => x.id === tripRec.id);
+      const memStill = !tripStill && targetIsMem && (S.data.memories || []).some(x => x.id === tripRec.id && isTravelMemory(x));
+      const convSuffix = willConvert ? ' · 일정표형 여행으로 전환했어요' : '';
       let toastMsg;
       if (single) {
         const src = items[0];
         const srcT = (src.kind === 'place' ? (S.data.places || []) : (S.data.memories || [])).find(x => x.id === src.id);
         const nm = (srcT && srcT.title) || '기록';
         toastMsg = modeSub ? `‘${nm}’을(를) ‘${tripTitle}’ 세부 기록으로 넣었어요` : `‘${nm}’을(를) ‘${tripTitle}’에 연결했어요`;
+        toastMsg += convSuffix;
         if (res.failCount) toastMsg += ` · ${res.failCount}개는 실패`;
         if (res.photoCount) toastMsg += ` · 📷 사진 ${res.photoCount}장 복사`;
         const backOk = backModal && ((backModal.type === 'mem-view' && (S.data.memories || []).some(x => x.id === backModal.id)) || (backModal.type === 'place-view' && (S.data.places || []).some(x => x.id === backModal.id)));
         if (backOk) S.modal = Object.assign({}, backModal, { zoom: false, photoIdx: 0 });
         else if (tripStill) S.modal = { type: 'trip-view', id: tripRec.id };
+        else if (memStill) S.modal = { type: 'mem-view', id: tripRec.id, photoIdx: 0, zoom: false };
         else S.modal = null;
         histLastKey = '';
       } else {
-        toastMsg = `${res.count}개 항목을 '${tripTitle}'에 넣었어요`;
+        toastMsg = `${res.count}개 항목을 '${tripTitle}'에 넣었어요` + convSuffix;
         if (res.failCount) toastMsg += ` · ${res.failCount}개는 실패`;
         selExitClean(); // v53 · v54 — 선택 모드 해제 + 'sel'·모달 엔트리 소비
-        S.selDone = { tripId: tripRec.id, tripTitle, count: res.count };
+        S.selDone = { tripId: tripRec.id, tripTitle, count: res.count, mem: memStill };
         S.modal = null; histLastKey = '';
       }
       const y = window.scrollY;
@@ -11653,9 +11759,15 @@
       case 'trip-link-toggle': await toggleTripLinkItem(el.dataset.tripId, el.dataset.kind, el.dataset.id); break;
       case 'trip-open-from-item': {
         // 상세 모달(맛집·기록)의 🧳 여행 배지 → 여행 상세로 이동, 닫으면 원래 상세 모달로 복귀
+        const tid = el.dataset.id;
         const back = (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view')) ? Object.assign({}, S.modal) : null;
         if (back) { back.zoom = false; back.photoIdx = 0; }
-        openTripView(el.dataset.id, back);
+        if ((S.data.trips || []).some(x => x.id === tid)) { openTripView(tid, back); break; }
+        // v58 — 아직 전환되지 않은 일반 여행 기록에 명시 연결된 경우(전환 전 데이터 호환)는 그 기록 상세로
+        if ((S.data.memories || []).some(x => x.id === tid)) {
+          S.modal = { type: 'mem-view', id: tid, photoIdx: 0, zoom: false };
+          histLastKey = ''; pushHist('modal:view'); renderModal();
+        }
         break;
       }
       case 'trip-plan-add': {
@@ -11758,10 +11870,18 @@
       }
       case 'sel-done-open': {
         const d0 = S.selDone; S.selDone = null;
-        if (!d0 || !(S.data.trips || []).some(x => x.id === d0.tripId)) { toast('여행을 찾을 수 없어요', true); keepScrollRender(); break; }
-        S.modal = { type: 'trip-view', id: d0.tripId };
-        histLastKey = ''; pushHist('modal:trip-view'); renderModal();
-        break;
+        if (d0 && (S.data.trips || []).some(x => x.id === d0.tripId)) {
+          S.modal = { type: 'trip-view', id: d0.tripId };
+          histLastKey = ''; pushHist('modal:trip-view'); renderModal();
+          break;
+        }
+        // v58 — 일반 여행 기록에 세부 기록으로 넣은 경우: 그 기록 상세(mem-view)로 이동
+        if (d0 && (S.data.memories || []).some(x => x.id === d0.tripId)) {
+          S.modal = { type: 'mem-view', id: d0.tripId, photoIdx: 0, zoom: false };
+          histLastKey = ''; pushHist('modal:view'); renderModal();
+          break;
+        }
+        toast('여행을 찾을 수 없어요', true); keepScrollRender(); break;
       }
       case 'sel-done-close': { S.selDone = null; keepScrollRender(); break; }
       case 'mem-here-add': {
@@ -12619,9 +12739,9 @@
         S.placeDraft.tripId = v;
         if (v) { const i = ex.indexOf(v); if (i >= 0) ex.splice(i, 1); }
         if (prev && prev !== v) { // 명시 연결을 뗐을 때 날짜가 그 여행 기간 안이면 자동 재연결하지 않도록 제외 기억
-          const pt = (S.data.trips || []).find(x => x.id === prev);
+          const pt = tripLikeById(prev); // v58 — 일반 여행 기록도 포함
           const ps = S.placeDraft.start_date || '';
-          if (pt) { const tt = tripParse(pt); const te = (tt.end && tt.end >= tt.start) ? tt.end : tt.start; if (TRIP_YMD_RE.test(tt.start) && ps >= tt.start && ps <= te && !ex.includes(prev)) ex.push(prev); }
+          if (pt) { const tt = tripParse(pt.m); const te = (tt.end && tt.end >= tt.start) ? tt.end : tt.start; if (TRIP_YMD_RE.test(tt.start) && ps >= tt.start && ps <= te && !ex.includes(prev)) ex.push(prev); }
         }
         S.placeDraft.tripEx = ex;
         renderModalKeepScroll();
@@ -12635,11 +12755,11 @@
         S.draft.tripId = v;
         if (v) { const i = ex.indexOf(v); if (i >= 0) ex.splice(i, 1); }
         if (prev && prev !== v) {
-          const pt = (S.data.trips || []).find(x => x.id === prev);
+          const pt = tripLikeById(prev); // v58 — 일반 여행 기록도 포함
           const rs = TRIP_YMD_RE.test(String(S.draft.start_date || '')) ? S.draft.start_date : '';
           const re0 = TRIP_YMD_RE.test(String(S.draft.end_date || '')) ? S.draft.end_date : rs;
           const re = (rs && re0 && re0 >= rs) ? re0 : rs;
-          if (pt && rs) { const tt = tripParse(pt); const te = (tt.end && tt.end >= tt.start) ? tt.end : tt.start; if (TRIP_YMD_RE.test(tt.start) && rs <= te && re >= tt.start && !ex.includes(prev)) ex.push(prev); }
+          if (pt && rs) { const tt = tripParse(pt.m); const te = (tt.end && tt.end >= tt.start) ? tt.end : tt.start; if (TRIP_YMD_RE.test(tt.start) && rs <= te && re >= tt.start && !ex.includes(prev)) ex.push(prev); }
         }
         S.draft.tripEx = ex;
         renderModalKeepScroll();

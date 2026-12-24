@@ -2706,3 +2706,14 @@ html[data-theme="dark"] .d-sub-dayhead{color:var(--text)}
 html[data-theme="dark"] .d-sub-dayadd{border-color:#5c303a;background:var(--rose-bg);color:var(--rose-d)}
 html[data-theme="dark"] .d-sub-dayadd:hover{background:#452530}
 html[data-theme="dark"] .d-sub-dayempty{background:var(--gray);color:var(--sub)}
+
+/* ═══════════════════════════════════════════
+   v58 — 여행에 넣기 피커 · 여행 연결 드롭다운에 일반 여행 기록(📝 기록) 표시 + 일정표형 전환 안내 */
+.d-tp-titlerow{display:flex;align-items:center;gap:5px;min-width:0;flex:1}
+.d-tp-titlerow b{flex:1;min-width:0}
+.d-tp-membadge{flex:none;display:inline-flex;align-items:center;font-size:10px;font-weight:800;color:#1a6fa8;background:#e8f3ff;border-radius:7px;padding:1px 6px;line-height:1.45;white-space:nowrap}
+.d-tp-linknote.d-tp-convnote{background:#e8f3ff;color:#175f90}
+.d-tp-convnote small{display:block;margin-top:2px;font-size:11px;font-weight:600;color:#3d6b88;line-height:1.4}
+html[data-theme="dark"] .d-tp-membadge{background:#12283a;color:#7fc4f5}
+html[data-theme="dark"] .d-tp-linknote.d-tp-convnote{background:#12283a;color:#9ad3fa}
+html[data-theme="dark"] .d-tp-convnote small{color:var(--sub)}
