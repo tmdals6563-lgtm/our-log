@@ -2703,6 +2703,7 @@
     quickDraft: null,             // ⚡ 지금 여기 기록으로 연 폼 컨텍스트 { date, time, tripId, tripTitle, mode }
     sortPreview: null,            // 🧭 동선 정렬 미리보기 { parentId, days: [...], totalBefore, totalAfter }
     quickTime: null,              // v63 — ⏱️ 시간·날짜 빠른 변경 시트 { id, parentId, time, stayMin, date, busy }
+    tlTripOpen: {},               // v64 — 🧳 타임라인 여행 묶음 카드 DAY·기간 외 칩 펼침 상태 (키: tripId|d:YYYY-MM-DD · tripId|out → true · 기본 접힘)
     /* v53 — 🧳 일반 기록→여행 변환 · 여행에 넣기(연결/세부 기록) · 목록 다중 선택 */
     tripConvert: null,            // 일정표로 전환 확인 모달 초안 { id, title, start, end, region, backModal, busy }
     tripPick: null,               // 여행에 넣기 모달 { kind:'single'|'multi', srcKind, srcId, items, mode:'link'|'sub', tripId, keepOriginal, backModal, busy, progress }
@@ -3452,11 +3453,12 @@
   function timelineFilterYears() {
     const ys = new Set(S.data.memories.map(memoryYear).filter(Boolean));
     (S.data.places || []).forEach(pl => { const y = memoryYear(pl); if (y) ys.add(y); });
+    (S.data.trips || []).forEach(tr => { const y = memoryYear(tr); if (y) ys.add(y); }); // v64 — 여행 묶음 카드 연도
     return [...ys].sort().reverse();
   }
   function timelineFilterAuthors() {
     const set = new Set();
-    S.data.memories.concat(S.data.places || []).forEach(m => { const a = String(m.author_label || '').trim(); if (a) set.add(a); });
+    S.data.memories.concat(S.data.places || [], S.data.trips || []).forEach(m => { const a = String(m.author_label || '').trim(); if (a) set.add(a); });
     return [...set];
   }
   function filteredPlacesForTimeline() {
@@ -3475,10 +3477,217 @@
     }
     return list;
   }
-  function timelineItems() {
-    const list = filteredMemories().concat(filteredPlacesForTimeline());
+  /* ═══════════════ 🧳 v64 — 타임라인 접이식 여행 묶음 카드 (__trip__)
+     · __trip__ 도 시작일(start_date) 순으로 타임라인에 함께 노출한다(카드 .d-tl-trip · 선택 모드 체크박스 대상 아님).
+     · 유효한(__trip__ 이 살아 있는) 여행에 tripId 로 명시 연결된 맛집·기록은 검색·필터 중이 아닐 때
+       바깥 타임라인에서 숨기고, 여행 묶음 카드 안(DAY 칩·기간 외 칩 펼침)에서만 보여 준다.
+       → 통합 검색 · 검색어 · 필터 · 맛집 탭 · 지도 · 통계 · 홈 한 줄 통계 · 캘린더는 S.data 원본을 그대로 쓴다(누락 0).
+     · 여행이 휴지통으로 가면 S.data.trips 에서 빠지므로 연결 항목이 자동으로 바깥 타임라인에 복귀한다.
+     · DB 스키마·RPC 무변경: 기존 tripId·start_date·end_date·photos 만 읽는다. */
+  function linkedTripRecordOf(m) {
+    const meta = itemTripMeta(m);
+    if (!meta.tripId) return null;
+    return (S.data.trips || []).find(x => x.id === meta.tripId) || null;
+  }
+  function timelineHiddenLinkKeys() {
+    const set = new Set();
+    if (filterActive()) return set; // 검색·필터 중에는 기존처럼 바깥 타임라인에도 그대로 노출
+    for (const m of (S.data.places || [])) if (linkedTripRecordOf(m)) set.add('place|' + m.id);
+    for (const m of (S.data.memories || [])) if (linkedTripRecordOf(m)) set.add('mem|' + m.id);
+    return set;
+  }
+  function timelineItems() { // 일반 기록·맛집(바깥 타임라인 카드 · 선택 모드 '보이는 카드' 기준)
+    const hide = timelineHiddenLinkKeys();
+    const list = filteredMemories().filter(m => !hide.has('mem|' + m.id))
+      .concat(filteredPlacesForTimeline().filter(m => !hide.has('place|' + m.id)));
     list.sort(byDateDesc);
     return list;
+  }
+  function filteredTripsForTimeline() {
+    let list = (S.data.trips || []).slice();
+    if (S.memYear !== 'all') list = list.filter(m => memoryYear(m) === S.memYear);
+    if (S.memMonth !== 'all') list = list.filter(m => (memoryDate(m) || '').slice(0, 7) === S.memMonth);
+    if (S.memAuthor !== 'all') list = list.filter(m => String(m.author_label || '').trim() === S.memAuthor);
+    if (S.memTag !== 'all') list = list.filter(m => (m.tag || '') === S.memTag);
+    const q = String(S.memQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(m => {
+        const t = tripParse(m);
+        return [m.title, t.region, t.note, m.location, m.tag, m.author_label].concat((t.plan || []).map(p => p.text))
+          .filter(Boolean).join(' ').toLowerCase().includes(q);
+      });
+    }
+    return list;
+  }
+  function timelineDisplayItems() { // v64 — 타임라인 카드 순서(일반·맛집 + 여행 묶음 카드) · selVisibleItems 는 timelineItems() 그대로
+    const list = timelineItems().concat(filteredTripsForTimeline());
+    list.sort(byDateDesc);
+    return list;
+  }
+
+  /* v64 — 날짜 축약 M/D · 여행 묶음 카드용 기간 문구 (예: 12/23 ~ 12/24 · 1박 2일) */
+  function tlMdShort(ds) { return TRIP_YMD_RE.test(String(ds || '')) ? `${Number(String(ds).slice(5, 7))}/${Number(String(ds).slice(8, 10))}` : ''; }
+  function tlTripRangeShort(t) {
+    const s = t.start, e = t.end || t.start;
+    if (!TRIP_YMD_RE.test(s)) return '';
+    if (e <= s) return tlMdShort(s);
+    const nights = diffDaysDs(e, s);
+    return `${tlMdShort(s)} ~ ${tlMdShort(e)} · ${nights}박 ${nights + 1}일`;
+  }
+  /* 이 여행에 tripId 로 '명시 연결'된 맛집·기록만 (날짜 자동 연결은 바깥 타임라인에 그대로 있으므로 제외) */
+  function tlTripExplicitLinked(tripRec) {
+    const t = tripParse(tripRec);
+    return tripLinkedItems(t, tripRec.id).filter(it => it.linkState === 'explicit');
+  }
+  /* 여행 묶음 카드의 DAY 날짜 목록 · 연결 항목 분류 (기간 안 날짜별 inMap / 기간 외 out) */
+  function tlTripGroupData(tripRec) {
+    const t = tripParse(tripRec);
+    const s = t.start, e = t.end || t.start;
+    const linked = tlTripExplicitLinked(tripRec);
+    const inMap = new Map(); const out = [];
+    for (const it of linked) {
+      const ds = String(it.date || '');
+      let day = '';
+      if (TRIP_YMD_RE.test(s) && TRIP_YMD_RE.test(ds)) {
+        if (ds >= s && ds <= e) day = ds;
+        else if (it.rangeEnd && it.rangeEnd >= s && ds <= e) day = s;
+      }
+      if (day) { if (!inMap.has(day)) inMap.set(day, []); inMap.get(day).push(it); }
+      else out.push(it);
+    }
+    const extraDates = [...planSubsFor(tripRec.id).map(x => String(x.s.date || '')), ...staySubsFor(tripRec.id).map(x => stayRowDate(x.s)), ...inMap.keys()].filter(d => TRIP_YMD_RE.test(d));
+    const dates = [...new Set([...(subParentDays(tripRec.id).dates || []), ...extraDates])].sort();
+    return { t, linked, inMap, out, dates };
+  }
+  /* 그 날짜에 펼쳐 보여 줄 줄 — trip-view 와 같은 v60/v63 타임라인(timelineEntriesForDate)에서
+     tripId 명시 연결 항목만 남긴다(날짜 자동 연결은 바깥 타임라인에 있으므로 중복 0). */
+  function tlTripDayEntries(tripRec, ds) {
+    return timelineEntriesForDate(tripRec.id, ds).filter(e => !(e.type === 'link' && e.it.linkState !== 'explicit'));
+  }
+  function tlTripDayCount(tripRec, ds) { return tlTripDayEntries(tripRec, ds).filter(e => e.type !== 'checkout').length; }
+
+  /* 펼침 줄 하나 — 일정·숙소·체크아웃·연결 맛집·기록 공용 (탭 → place-view / mem-view / trip-view) */
+  function tlTripRowHTML(tripId, e) {
+    if (e.type === 'link') {
+      const it = e.it, isPlace = it.kind === 'place';
+      const attrs = isPlace
+        ? `data-act="place-view" data-id="${esc(it.id)}" data-from="timeline" id="tl-trip-row-place-${esc(it.id)}"`
+        : `data-act="mem-open" data-id="${esc(it.id)}" data-from="timeline" id="tl-trip-row-mem-${esc(it.id)}"`;
+      return `<button type="button" class="d-tl-row d-tl-row-link${isPlace ? ' is-place' : ' is-mem'}" ${attrs} aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 이 여행에 연결됨">
+          <span class="d-tl-row-ico" aria-hidden="true">${it.icon}</span>
+          <span class="d-tl-row-body"><b class="d-tl-row-title">${esc(it.title)}</b>${it.sub ? `<small class="d-tl-row-sub">${esc(it.sub)}</small>` : ''}</span>
+          <span class="d-tl-row-tag">🔗 ${isPlace ? '맛집' : '기록'}</span>
+          <span class="d-tl-row-arr" aria-hidden="true">›</span>
+        </button>`;
+    }
+    if (e.type === 'plan') {
+      const s = e.x.s, id = e.x.m.id;
+      const time = String(s.time || '');
+      const ttl = s.title || e.x.m.title || '일정';
+      return `<button type="button" class="d-tl-row d-tl-row-plan" data-act="trip-open" data-id="${esc(tripId)}" id="tl-trip-row-plan-${esc(id)}" aria-label="${esc(ttl)} · 여행 상세에서 보기">
+          <span class="d-tl-row-rail${time ? '' : ' untimed'}">${time ? esc(time) : '미정'}</span>
+          <span class="d-tl-row-ico" aria-hidden="true">${subKindIcon(s.kind)}</span>
+          <span class="d-tl-row-body"><b class="d-tl-row-title">${esc(ttl)}</b>${s.place ? `<small class="d-tl-row-sub">${esc(s.place)}</small>` : ''}</span>
+          <span class="d-tl-row-arr" aria-hidden="true">›</span>
+        </button>`;
+    }
+    if (e.type === 'stay') {
+      const s = e.x.s, id = e.x.m.id, ti = stayTypeInfo(s.stayType);
+      const inTxt = s.checkIn ? stayWhenText(s.checkIn) : '';
+      return `<button type="button" class="d-tl-row d-tl-row-stay" data-act="trip-open" data-id="${esc(tripId)}" id="tl-trip-row-stay-${esc(id)}" aria-label="${esc(s.title || '숙소')} · 여행 상세에서 보기">
+          <span class="d-tl-row-ico" aria-hidden="true">${ti.icon}</span>
+          <span class="d-tl-row-body"><b class="d-tl-row-title">${esc(s.title || '숙소')}</b><small class="d-tl-row-sub">${esc(ti.label)}${inTxt ? ` · 체크인 ${esc(inTxt)}` : ''}</small></span>
+          <span class="d-tl-row-arr" aria-hidden="true">›</span>
+        </button>`;
+    }
+    if (e.type === 'checkout') {
+      const s = e.x.s, id = e.x.m.id, ti = stayTypeInfo(s.stayType);
+      const tm = stayTimeOf(s.checkOut) || '';
+      return `<button type="button" class="d-tl-row d-tl-row-checkout" data-act="trip-open" data-id="${esc(tripId)}" id="tl-trip-row-checkout-${esc(id)}" aria-label="${esc(s.title || '숙소')} 체크아웃 · 여행 상세에서 보기">
+          <span class="d-tl-row-rail${tm ? '' : ' untimed'}">${tm ? esc(tm) : '아웃'}</span>
+          <span class="d-tl-row-ico" aria-hidden="true">${ti.icon}</span>
+          <span class="d-tl-row-body"><b class="d-tl-row-title">${esc(s.title || '숙소')} 체크아웃</b></span>
+          <span class="d-tl-row-arr" aria-hidden="true">›</span>
+        </button>`;
+    }
+    if (e.type === 'planText') {
+      const ln = e.ln;
+      return `<button type="button" class="d-tl-row d-tl-row-legacy" data-act="trip-open" data-id="${esc(tripId)}" id="${esc(e.id)}" aria-label="${esc(ln.text)} · 여행 상세에서 보기">
+          <span class="d-tl-row-rail${ln.time ? '' : ' untimed'}">${ln.time ? esc(ln.time) : '메모'}</span>
+          <span class="d-tl-row-ico" aria-hidden="true">📝</span>
+          <span class="d-tl-row-body"><b class="d-tl-row-title">${esc(ln.text)}</b></span>
+          <span class="d-tl-row-arr" aria-hidden="true">›</span>
+        </button>`;
+    }
+    return '';
+  }
+  /* 기간 외 연결 줄 (M/D 날짜 칩 포함) */
+  function tlTripOutRowHTML(it) {
+    const isPlace = it.kind === 'place';
+    const dateTxt = tlMdShort(it.date);
+    const attrs = isPlace
+      ? `data-act="place-view" data-id="${esc(it.id)}" data-from="timeline" id="tl-trip-row-place-${esc(it.id)}"`
+      : `data-act="mem-open" data-id="${esc(it.id)}" data-from="timeline" id="tl-trip-row-mem-${esc(it.id)}"`;
+    return `<button type="button" class="d-tl-row d-tl-row-link${isPlace ? ' is-place' : ' is-mem'}" ${attrs} aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 기간 외 연결">
+        <span class="d-tl-row-ico" aria-hidden="true">${it.icon}</span>
+        <span class="d-tl-row-body"><b class="d-tl-row-title">${esc(it.title)}</b>${it.sub ? `<small class="d-tl-row-sub">${esc(it.sub)}</small>` : ''}</span>
+        ${dateTxt ? `<span class="d-tl-row-date">${esc(dateTxt)}</span>` : ''}
+        <span class="d-tl-row-arr" aria-hidden="true">›</span>
+      </button>`;
+  }
+
+  /* 🧳 타임라인 여행 묶음 카드 (v64) — 기본 접힘 · DAY/기간 외 칩을 누르면 그 자리에서 펼침(S.tlTripOpen 유지) */
+  function tripGroupCardHTML(m) {
+    const id = m.id;
+    const t = tripParse(m);
+    const g = tlTripGroupData(m);
+    const photos = m.photos || [];
+    const rangeTxt = tlTripRangeShort(t);
+    const regionTxt = String(t.region || '').trim();
+    const title = m.title || '여행';
+    const authorHtml = m.author_label ? `<span class="chip author d-tl-trip-author">✍️ ${esc(shownAuthor(m.author_label))}</span>` : '';
+    const pinHtml = t.pin ? `<span class="d-tl-trip-star" id="tl-trip-star-${esc(id)}" aria-label="즐겨찾기 고정" title="즐겨찾기 고정">⭐</span>` : '';
+    const photoCnt = photos.length ? `<span class="d-tl-trip-photocnt" id="tl-trip-photocnt-${esc(id)}">📷 ${photos.length}</span>` : '';
+    const photosHtml = photos.length ? `<div class="d-tl-trip-photos" id="tl-trip-photos-${esc(id)}" role="group" aria-label="${esc(title)} 사진 ${photos.length}장">
+        ${photos.map((ph, i) => `<button type="button" class="d-tl-trip-photo" data-act="trip-open" data-id="${esc(id)}" id="tl-trip-photo-${esc(id)}-${i}" aria-label="${esc(title)} 사진 ${i + 1} · 여행 상세 보기"><img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(title)} 사진 ${i + 1}"></button>`).join('')}
+      </div>` : '';
+    const open = S.tlTripOpen || {};
+    const chips = []; const panels = [];
+    g.dates.forEach((ds, i) => {
+      const key = 'd:' + ds;
+      const isOpen = !!open[id + '|' + key];
+      const lbl = subDayLabel(t.start, ds);
+      const head = /^DAY /.test(lbl) ? `${lbl} · ${tlMdShort(ds)}` : lbl;
+      const cnt = tlTripDayCount(m, ds);
+      const pid = `tl-trip-panel-${id}-${ds}`;
+      chips.push(`<button type="button" class="d-tl-daychip${isOpen ? ' on' : ''}" data-act="tl-trip-day" data-trip-id="${esc(id)}" data-key="${esc(key)}" id="tl-trip-day-${esc(id)}-${i}" aria-expanded="${isOpen}" aria-controls="${esc(pid)}"><b class="d-tl-daylbl">${esc(head)}</b>${cnt ? ` <span class="d-tl-daycnt">(${cnt}곳)</span>` : ''} <span class="d-tl-dayarr" aria-hidden="true">▾</span></button>`);
+      if (isOpen) {
+        const rows = tlTripDayEntries(m, ds).map(e => tlTripRowHTML(id, e)).join('');
+        panels.push(`<div class="d-tl-trip-panel" id="${esc(pid)}" data-key="${esc(key)}" role="region" aria-label="${esc(lbl)} 미리보기">
+            ${rows ? `<div class="d-tl-trip-rows">${rows}</div>` : `<div class="d-tl-trip-empty" id="tl-trip-empty-${esc(id)}-${esc(ds)}">이 날은 아직 일정이 없어요</div>`}
+          </div>`);
+      }
+    });
+    if (g.out.length) {
+      const key = 'out';
+      const isOpen = !!open[id + '|' + key];
+      const pid = `tl-trip-panel-${id}-out`;
+      chips.push(`<button type="button" class="d-tl-daychip d-tl-outchip${isOpen ? ' on' : ''}" data-act="tl-trip-day" data-trip-id="${esc(id)}" data-key="${key}" id="tl-trip-day-${esc(id)}-out" aria-expanded="${isOpen}" aria-controls="${esc(pid)}"><b class="d-tl-daylbl">📌 기간 외</b> <span class="d-tl-daycnt">(${g.out.length})</span> <span class="d-tl-dayarr" aria-hidden="true">▾</span></button>`);
+      if (isOpen) {
+        const rows = g.out.map(it => tlTripOutRowHTML(it)).join('');
+        panels.push(`<div class="d-tl-trip-panel" id="${esc(pid)}" data-key="${key}" role="region" aria-label="기간 외 연결 미리보기"><div class="d-tl-trip-rows">${rows}</div></div>`);
+      }
+    }
+    const daysHtml = chips.length ? `<div class="d-tl-trip-days" id="tl-trip-days-${esc(id)}" role="group" aria-label="${esc(title)} DAY별 미리보기">${chips.join('')}</div>${panels.join('')}` : '';
+    return `<section class="d-tl-trip" id="tl-trip-${esc(id)}" data-trip-id="${esc(id)}" aria-label="${esc(title)} 여행 묶음">
+        <button type="button" class="d-tl-trip-head" data-act="trip-open" data-id="${esc(id)}" id="tl-trip-head-${esc(id)}" aria-label="${esc(title)} 여행 상세 보기">
+          <span class="d-tl-trip-badges"><span class="d-tl-trip-badge">🧳 여행</span>${authorHtml}${pinHtml}<span class="d-tl-trip-sp"></span>${photoCnt}</span>
+          <span class="d-tl-trip-title" id="tl-trip-title-${esc(id)}">${esc(title)}</span>
+          ${rangeTxt ? `<span class="d-tl-trip-meta" id="tl-trip-meta-${esc(id)}">${esc(rangeTxt)}${regionTxt ? ` · 📍 ${esc(regionTxt)}` : ''}</span>` : ''}
+        </button>
+        ${photosHtml}
+        ${daysHtml}
+      </section>`;
   }
 
   function filterStatusHTML(list) {
@@ -3580,7 +3789,7 @@
     if (!list.length) {
       return `<div class="card"><div class="empty" style="padding:36px 16px"><span class="big">🔎</span>조건에 맞는 기록이 없어요</div></div>`;
     }
-    const cardOf = m => isPlace(m) ? placeTimelineCardHTML(m) : memoryCardHTML(m);
+    const cardOf = m => isTrip(m) ? tripGroupCardHTML(m) : (isPlace(m) ? placeTimelineCardHTML(m) : memoryCardHTML(m));
     // v50 — ⭐ 즐겨찾기(고정) 항목은 맨 위 「⭐ 고정」 구분으로 모아 보여 주고, 나머지는 월별로 묶는다
     const pinned = list.filter(isPinnedRecord);
     const rest = pinned.length ? list.filter(m => !isPinnedRecord(m)) : list;
@@ -6084,8 +6293,8 @@
 
   function memoriesHTML() {
     const memories = S.data.memories;
-    const list = timelineItems();
-    const timelineTotal = memories.length + (S.data.places || []).length;
+    const list = timelineDisplayItems();
+    const timelineTotal = memories.length + (S.data.places || []).length + (S.data.trips || []).length; // v64 — 여행 묶음 카드 포함
     if (S.memView === 'settings') return settingsHTML();
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
     if (S.memView === 'calendar') return calendarViewHTML();
@@ -12469,6 +12678,7 @@
         S.calYm = null; S.calSel = null;
         S.tripSub = 'trip'; S.tripDraft = null; S.fabOpen = false; S.filterOpen = false; S.placeBack = null; S.memBack = null;
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
+        S.tlTripOpen = {}; // v64
         selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
         S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] };
@@ -12569,6 +12779,16 @@
       }
       case 'trip-add': openTripCreate(); break;
       case 'trip-open': openTripView(el.dataset.id); break;
+      /* v64 — 🧳 타임라인 여행 묶음 카드 DAY·기간 외 칩 펼침/접힘 (그 자리에서 · S.tlTripOpen 유지 · 다시 그려도 안 닫힘) */
+      case 'tl-trip-day': {
+        const tid = String(el.dataset.tripId || ''), key = String(el.dataset.key || '');
+        if (!tid || !key) break;
+        if (!S.tlTripOpen) S.tlTripOpen = {};
+        const k = tid + '|' + key;
+        if (S.tlTripOpen[k]) delete S.tlTripOpen[k]; else S.tlTripOpen[k] = true;
+        keepScrollRender();
+        break;
+      }
       case 'trip-edit': openTripEdit(el.dataset.id); break;
       case 'trip-cancel': closeModal(); break;
       case 'trip-save': acting = true; try { await saveTripDraft(); } finally { acting = false; } break;
@@ -13824,7 +14044,7 @@
     }
     if (k === 'mem-search') {
       S.memQuery = el.value;
-      const list = timelineItems();
+      const list = timelineDisplayItems();
       const box = $('#mem-timeline');
       if (box) { box.innerHTML = timelineHTML(list); hydratePhotos(box); }
       const st = $('#mem-filter-status-wrap');
@@ -14079,7 +14299,7 @@
   /* 길게 누를 때 뜨는 브라우저 컨텍스트 메뉴(텍스트 선택·이미지 메뉴) 억제 — 대상 카드 한정 */
   document.addEventListener('contextmenu', ev => {
     const t = ev.target;
-    if (t && t.closest && t.closest('#mem-timeline .d-card, #place-list .d-place-card')) ev.preventDefault();
+    if (t && t.closest && t.closest('#mem-timeline .d-card, #mem-timeline .d-tl-trip, #place-list .d-place-card')) ev.preventDefault();
   });
 
   /* ═══════════════ v63 — ⠿ Pointer Events 드래그 앤 드롭 (모바일 터치 + PC 마우스) ═══════════════
