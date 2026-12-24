@@ -1333,7 +1333,9 @@
       const d1 = stayRowDate(x.s); if (TRIP_YMD_RE.test(d1)) stayDates.push(d1);
       const d2 = stayDateOf(x.s.checkOut); if (TRIP_YMD_RE.test(d2) && d2 !== d1) stayDates.push(d2);
     });
-    return [...new Set([...(r.dates || []), ...subs, ...stayDates])].sort();
+    // v60 — 예전 일정표형 여행의 일자별 텍스트 계획(t.plan) 날짜도 일차 목록에 포함
+    const legacyDates = (S.data.trips || []).some(x => x.id === parentId) ? tripLegacyPlanLines(parentId).map(x => x.ds) : [];
+    return [...new Set([...(r.dates || []), ...subs, ...stayDates, ...legacyDates])].sort();
   }
   function subDayLabel(parentStart, ds) {
     if (TRIP_YMD_RE.test(String(parentStart || '')) && TRIP_YMD_RE.test(String(ds || ''))) {
@@ -1459,7 +1461,98 @@
         <span class="d-sub-checkout-ico" aria-hidden="true">${ti.icon}</span><span class="d-sub-checkout-txt"><b>${esc(s.title || '숙소')}</b> 체크아웃</span><span class="d-sub-checkout-time">${esc(stayTimeOf(s.checkOut) || '')}</span>
       </button>`;
   }
-  /* v59 — 타임라인 통합 목록: 본 일정(plan) + 숙소(kind:stay · 체크인 날) + 체크아웃 표기(체크아웃 날) */
+  /* ═══════════════ 📅 v60 — 여행 상세(trip-view) 단일 타임라인 (연결 맛집·기록 + 기간 외 연결 + 예전 텍스트 계획)
+     · v46 「이 여행의 기록·맛집」 섹션과 v35 「일정 계획」 섹션을 없애고 세부 기록 타임라인 한 곳으로 합친다.
+     · DB 스키마·RPC 무변경: 기존 tripLinkedItems(tripId) · t.plan 배열을 읽기만 한다. */
+  function tripRecOfId(pid) { return (S.data.trips || []).find(x => x.id === pid) || null; }
+  function tripLinkedRecord(it) {
+    if (!it) return null;
+    if (it.kind === 'place') return (S.data.places || []).find(p => p.id === it.id) || null;
+    return (S.data.memories || []).find(x => x.id === it.id) || null;
+  }
+  function tripLinkedCoords(it) { const rec = tripLinkedRecord(it); return rec ? placeRecordCoords(rec) : null; }
+  /* 연결 항목을 여행 기간 안(날짜 매칭 → DAY)과 밖(기간 외 연결)으로 나눈다 */
+  function tripLinkedSplit(tripRec) {
+    const t = tripParse(tripRec);
+    const s = String(t.start || ''), e0 = String(t.end || '');
+    const end = (TRIP_YMD_RE.test(s) && TRIP_YMD_RE.test(e0) && e0 >= s) ? e0 : s;
+    const items = tripLinkedItems(t, tripRec.id);
+    const inMap = new Map(); const out = []; let inCount = 0;
+    for (const it of items) {
+      const ds = String(it.date || '');
+      let day = '';
+      if (TRIP_YMD_RE.test(s) && TRIP_YMD_RE.test(ds)) {
+        if (ds >= s && ds <= end) day = ds;
+        else if (it.rangeEnd && it.rangeEnd >= s && ds <= end) day = s; // 기간 전에 시작해 여행과 겹치는 여러 날 기록 → 첫날
+      }
+      if (day) { if (!inMap.has(day)) inMap.set(day, []); inMap.get(day).push(it); inCount++; }
+      else out.push(it);
+    }
+    return { t, items, inMap, inCount, out };
+  }
+  /* 예전 여행 수정 폼(trip-edit)의 일자별 텍스트 계획(t.plan) — 사라지지 않게 DAY 타임라인에 슬림 줄로 보여 준다 */
+  function tripLegacyPlanLines(pid) {
+    const tr = tripRecOfId(pid); if (!tr) return [];
+    const t = tripParse(tr); const pdays = subParentDays(pid);
+    if (!pdays.start) return [];
+    const out = [];
+    (t.plan || []).forEach((p, i) => {
+      const text = String((p && p.text) || '').trim(); if (!text) return;
+      const day = Math.max(1, Number(p && p.day) || 1);
+      const ds = addDaysDs(pdays.start, day - 1);
+      const tm = /^(\d{1,2}):(\d{2})/.exec(text);
+      out.push({ text, day, ds, time: tm ? (tm[1].length < 2 ? '0' + tm[1] : tm[1]) + ':' + tm[2] : '', id: 'legacy-' + day + '-' + i });
+    });
+    return out;
+  }
+  /* 📅 일정 N — DAY 타임라인에 실제로 보이는 항목 수 (일정 __sub__ + 숙소 + 날짜 매칭 연결 맛집·기록 + 예전 텍스트 계획) */
+  function tripScheduleCount(pid) {
+    const tr = tripRecOfId(pid);
+    if (!tr) return subEntryCount(pid);
+    const lk = tripLinkedSplit(tr);
+    return subEntryCount(pid) + lk.inCount + tripLegacyPlanLines(pid).length;
+  }
+  /* 연결 맛집·기록 카드 — DAY 타임라인 안 (탭 → place-view / mem-view) */
+  function tripLinkCardHTML(it, tripId, prefix) {
+    const isPlace = it.kind === 'place';
+    const attrs = isPlace
+      ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`
+      : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`;
+    return `<button type="button" class="d-sub-card d-sub-card-link${isPlace ? ' is-place' : ' is-mem'}" ${attrs} id="${esc(prefix || 'sub-link-card')}-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 이 여행에 연결됨">
+        <span class="d-sub-rail" aria-hidden="true"><small class="d-sub-tl-date">${esc(railDateText(it.date))}</small></span>
+        <span class="d-sub-body">
+          <span class="d-sub-titlerow"><b class="d-sub-title">${it.icon} ${esc(it.title)}</b><span class="d-sub-linktag">🔗 ${isPlace ? '맛집' : '기록'}</span></span>
+          ${it.sub ? `<span class="d-sub-place">${esc(it.sub)}</span>` : ''}
+        </span>
+        <span class="d-sub-editarr" aria-hidden="true">›</span>
+      </button>`;
+  }
+  /* 📌 기간 외 연결 — DAY 리스트 바로 아래 슬림 박스 (0개면 숨김 · 탭 → place-view / mem-view) */
+  function tripOutLinksHTML(pid) {
+    const tr = tripRecOfId(pid); if (!tr) return '';
+    const out = tripLinkedSplit(tr).out;
+    if (!out.length) return '';
+    const thisYear = todayKST().slice(0, 4);
+    const rows = out.map(it => {
+      const isPlace = it.kind === 'place';
+      const attrs = isPlace
+        ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(pid)}"`
+        : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(pid)}"`;
+      const ds = String(it.date || '');
+      const dateTxt = ds ? (ds.slice(0, 4) === thisYear ? shortDate(ds) : fullDateLabel(ds)) : '';
+      return `<button type="button" class="d-sub-outlink${isPlace ? ' is-place' : ' is-mem'}" ${attrs} id="outlink-card-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 기간 외 연결">
+          <span class="d-sub-outlink-ico" aria-hidden="true">${it.icon}</span>
+          <span class="d-sub-outlink-body"><b class="d-sub-outlink-title">${esc(it.title)}</b>${it.sub ? `<small class="d-sub-outlink-sub">${esc(it.sub)}</small>` : ''}</span>
+          ${dateTxt ? `<span class="d-sub-outlink-date">${esc(dateTxt)}</span>` : ''}
+          <span class="d-sub-editarr" aria-hidden="true">›</span>
+        </button>`;
+    }).join('');
+    return `<div class="d-sub-outlinks" id="trip-outlinks-${esc(pid)}" aria-label="기간 외 연결">
+        <div class="d-sub-outhead"><span class="d-sub-outhead-txt">📌 기간 외 연결 <span class="cnt" id="trip-outlink-count">${out.length}개</span></span></div>
+        <div class="d-sub-outlist">${rows}</div>
+      </div>`;
+  }
+  /* v60 — 타임라인 통합 목록: 본 일정(plan) + 숙소(kind:stay · 체크인 날) + 체크아웃 표기 + 연결 맛집·기록(날짜 매칭) + 예전 텍스트 계획 */
   function timelineEntriesForDate(parentId, ds) {
     const out = [];
     for (const x of planSubsFor(parentId)) {
@@ -1472,6 +1565,17 @@
       const d2 = stayDateOf(x.s.checkOut);
       if (d2 && d2 !== d1 && d2 === ds) out.push({ type: 'checkout', x, date: ds, time: stayTimeOf(x.s.checkOut) || '00:00', order: null, created: String(x.m.created_at || '') + '~checkout', id: x.m.id + ':c' });
     }
+    const tr = tripRecOfId(parentId);
+    if (tr) {
+      const lk = tripLinkedSplit(tr);
+      for (const it of (lk.inMap.get(ds) || [])) {
+        out.push({ type: 'link', it, date: ds, time: '', order: null, created: '', id: 'link-' + it.kind + '-' + it.id });
+      }
+      for (const ln of tripLegacyPlanLines(parentId)) {
+        if (ln.ds !== ds) continue;
+        out.push({ type: 'planText', ln, date: ds, time: ln.time || '', order: null, created: '', id: ln.id });
+      }
+    }
     out.sort((a, b) => {
       if (a.type === 'plan' && b.type === 'plan') return tripSpotCmp(a.x.s, b.x.s);
       const ta = a.time || '00:00', tb = b.time || '00:00';
@@ -1482,9 +1586,13 @@
     return out;
   }
   function timelineEntriesAll(parentId) {
+    const tr = tripRecOfId(parentId);
+    const linkDates = tr ? [...tripLinkedSplit(tr).inMap.keys()] : [];
+    const legacyDates = tr ? tripLegacyPlanLines(parentId).map(x => x.ds) : [];
     const dates = [...new Set([
       ...planSubsFor(parentId).map(x => String(x.s.date || '')),
       ...staySubsFor(parentId).map(x => stayRowDate(x.s)),
+      ...linkDates, ...legacyDates,
     ].filter(d => TRIP_YMD_RE.test(d)))].sort();
     let out = [];
     for (const ds of dates) out = out.concat(timelineEntriesForDate(parentId, ds).filter(e => e.type !== 'checkout'));
@@ -1746,7 +1854,11 @@
     const stays = staySubsFor(parentId);
     const dates = subParentDateList(parentId);
     const multiDay = dates.length >= 2;
-    if (!all.length && !stays.length && !multiDay) return { pills: '', sortBar: '', preview: '', list: [], gaps: { byId: new Map(), count: 0 }, nextId: '', html: '' };
+    const trRec = tripRecOfId(parentId);
+    const lk = trRec ? tripLinkedSplit(trRec) : null;
+    const legacyLines = trRec ? tripLegacyPlanLines(parentId) : [];
+    const hasSplit = !!(lk && (lk.inCount || lk.out.length));
+    if (!all.length && !stays.length && !multiDay && !hasSplit && !legacyLines.length) return { pills: '', sortBar: '', preview: '', list: [], gaps: { byId: new Map(), count: 0 }, nextId: '', html: '' };
     const parentStart = subParentStart(parentId) || (subParentDays(parentId).start || '');
     const cur = subDayValue(parentId);
     const dayVal = (cur !== 'all' && dates.includes(cur)) ? cur : 'all';
@@ -1764,22 +1876,43 @@
     const nextX = list.find(x => !x.s.done);
     const nextId = nextX ? nextX.m.id : '';
     let hasSeg = false;
+    /* v60 — 연결 맛집·기록도 일정(__sub__)과 같은 구간 거리·이동시간 계산에 참여 (좌표가 있을 때만 · 숙소·체크아웃은 제외) */
+    const entryCoords = (e) => {
+      if (e.type === 'plan' || e.type === 'stay') return subCoords(e.x.s, e.x.m);
+      if (e.type === 'link') return tripLinkedCoords(e.it);
+      return null;
+    };
+    const segAdapter = (e) => {
+      if (e.type === 'plan') return e.x;
+      const c = entryCoords(e) || {};
+      const ttl = e.type === 'link' ? (e.it.title || '기록') : (e.x.s.title || '세부 기록');
+      return { m: { id: e.id }, s: { title: ttl, lat: c.lat, lng: c.lng } };
+    };
+    const segType = (e) => (e.type === 'plan' || (e.type === 'link' && !!trRec));
     const renderRows = (entries) => {
       const rows = [];
       entries.forEach((e, i) => {
         if (e.type === 'stay') { rows.push(stayRowHTML(e.x)); }
         else if (e.type === 'checkout') { rows.push(stayCheckoutRowHTML(e.x)); }
+        else if (e.type === 'link') { rows.push(tripLinkCardHTML(e.it, parentId)); }
+        else if (e.type === 'planText') {
+          const tm = e.ln.time ? `<b class="d-sub-tl-time">${esc(e.ln.time)}</b>` : '';
+          rows.push(`<div class="d-sub-card d-sub-legacyplan" id="${esc(e.id)}">
+              <span class="d-sub-rail" aria-hidden="true">${tm}<small class="d-sub-tl-date">${esc(railDateText(e.date))}</small></span>
+              <span class="d-sub-body"><span class="d-sub-titlerow"><b class="d-sub-title">📝 ${esc(e.ln.text)}</b></span></span>
+            </div>`);
+        }
         else {
           const x = e.x; const c = subCoords(x.s, x.m);
           rows.push(subCardHTML(x.m, x.s, c, x.m.id === nextId));
         }
         if (i < entries.length - 1) {
           const e2 = entries[i + 1];
-          if (e.type === 'plan' && e2.type === 'plan') {
-            const x = e.x, nx = e2.x;
-            const c = subCoords(x.s, x.m), cn = subCoords(nx.s, nx.m);
+          if (segType(e) && segType(e2)) {
+            const x = segAdapter(e), nx = segAdapter(e2);
+            const c = entryCoords(e), cn = entryCoords(e2);
             const seg = (c && cn) ? tripSegInfo(c, cn) : null;
-            const gap = gaps.byId.get(x.m.id) || null;
+            const gap = (e.type === 'plan' && e2.type === 'plan') ? (gaps.byId.get(e.x.m.id) || null) : null;
             if (seg) hasSeg = true;
             if (seg || gap) rows.push(subSegLineHTML(x, nx, seg || { kmTxt: '', mins: 0, walk: false }, gap));
           }
@@ -1787,9 +1920,11 @@
       });
       return rows.join('');
     };
+    /* v60 — 기간 외 연결은 DAY 리스트 바로 아래 슬림 박스 (전체  때만 · DAY 칩으로 하루를 고르면 숨김) */
+    const outHtml = (trRec && dayVal === 'all') ? tripOutLinksHTML(parentId) : '';
     if (!multiDay) {
       const rowsHtml = renderRows(timelineEntriesAll(parentId));
-      return { pills, sortBar: '', preview, list, gaps, nextId, html: `<div class="d-sub-tl" id="sub-timeline-${esc(parentId)}">${rowsHtml}</div>${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
+      return { pills, sortBar: '', preview, list, gaps, nextId, html: `<div class="d-sub-tl" id="sub-timeline-${esc(parentId)}">${rowsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
     }
     /* v57 — 여러 날 여행: 날짜(DAY)별 섹션 헤더 + 오른쪽 컴팩트 「＋ 추가」.
        v59 — 숙소(kind:stay)도 체크인 날 타임라인 안에, 체크아웃 날엔 작은 체크아웃 표기로 합쳐 보여 준다. */
@@ -1809,15 +1944,22 @@
           ${entries.length ? `<div class="d-sub-dayitems">${rowsHtml}</div>` : rowsHtml}
         </section>`;
     }).join('');
-    return { pills, sortBar: '', preview, list, gaps, nextId, html: `<div class="d-sub-tl d-sub-tl-days" id="sub-timeline-${esc(parentId)}">${groupsHtml}</div>${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
+    return { pills, sortBar: '', preview, list, gaps, nextId, html: `<div class="d-sub-tl d-sub-tl-days" id="sub-timeline-${esc(parentId)}">${groupsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
   }
   function planModeBodyHTML(kind, pid) {
     const all = planSubsFor(pid);
     const stays = staySubsFor(pid);
     const cann = candSectionHTML(kind, pid);
     const multiDay = subParentDateList(pid).length >= 2;
-    if (!all.length && !stays.length && !multiDay) {
-      return `<div class="d-sub-empty" id="${kind === 'trip' ? 'trip-sub-empty' : 'mem-sub-empty'}">아직 세부 기록이 없어요 · 「＋ 추가」로 시간·장소·메모·사진을 한 줄씩 남겨 보거나, ⋯ 메뉴의 「코스 한 번에 등록」으로 여러 곳을 한번에 넣어 보세요</div>${cann}`;
+    const trRec = kind === 'trip' ? tripRecOfId(pid) : null;
+    const lk = trRec ? tripLinkedSplit(trRec) : null;
+    const legacyLines = trRec ? tripLegacyPlanLines(pid) : [];
+    const hasLinked = !!(lk && (lk.inCount || lk.out.length));
+    if (!all.length && !stays.length && !multiDay && !hasLinked && !legacyLines.length) {
+      const emptyTxt = kind === 'trip'
+        ? '아직 일정이 없어요 · 「＋ 추가」로 시간·장소·메모·사진을 한 줄씩 남겨 보거나, ⋯ 메뉴의 「코스 한 번에 등록」으로 여러 곳을 한번에 넣어 보세요'
+        : '아직 세부 기록이 없어요 · 「＋ 추가」로 시간·장소·메모·사진을 한 줄씩 남겨 보거나, ⋯ 메뉴의 「코스 한 번에 등록」으로 여러 곳을 한번에 넣어 보세요';
+      return `<div class="d-sub-empty" id="${kind === 'trip' ? 'trip-sub-empty' : 'mem-sub-empty'}">${emptyTxt}</div>${cann}`;
     }
     const tl = subTimelineHTML(pid);
     return `${tl.pills}${tl.sortBar}${tl.preview}${tl.html}${cann}`;
@@ -1902,12 +2044,15 @@
   function planModeOf(pid) { const v = S.planMode && S.planMode[pid]; return (v === 'record' || v === 'compare') ? v : 'plan'; }
 
   /* ── 세부 기록 섹션 (여행 상세 · 여행 기록 상세 공용) ── */
-  /* v59 — 헤더 1줄: 좌측 「🧩 세부 기록 N (+ 슬림 진행률 done/total)」 · 우측은 단일 날짜일 때만 「＋ 추가」 1개 (여러 날은 DAY별 ＋ 추가) */
+  /* v59 — 헤더 1줄: 좌측 「🧩 세부 기록 N (+ 슬림 진행률 done/total)」 · 우측은 단일 날짜일 때만 「＋ 추가」 1개 (여러 날은 DAY별 ＋ 추가)
+     v60 — 여행 상세(trip-view)만 「📅 일정 N」 (N = __sub__ + 날짜 매칭 연결 맛집·기록 + 숙소 + 예전 텍스트 계획) · 일반 기록 상세(mem-view)는 그대로 「🧩 세부 기록 N」 */
   function subSectionHeadHTML(kind, pid, countId, addId) {
     const multiDay = subParentDateList(pid).length >= 2;
     const addBtn = multiDay ? '' : `<button type="button" class="d-tripv-addbtn d-sub-addbtn" data-act="sub-add" data-parent-kind="${esc(kind)}" data-parent-id="${esc(pid)}" id="${esc(addId)}">＋ 추가</button>`;
+    const isTrip = kind === 'trip';
+    const cnt = isTrip ? tripScheduleCount(pid) : subEntryCount(pid);
     return `<div class="d-sub-head">
-        <h4 class="d-sub-heading">🧩 세부 기록 <span class="cnt" id="${esc(countId)}">${subEntryCount(pid)}개</span>${subHeadProgressHTML(pid)}</h4>
+        <h4 class="d-sub-heading">${isTrip ? '📅 일정' : '🧩 세부 기록'} <span class="cnt" id="${esc(countId)}">${cnt}개</span>${subHeadProgressHTML(pid)}</h4>
         ${subHeadWarnHTML(pid)}
         ${addBtn}
       </div>`;
@@ -1924,18 +2069,20 @@
         <div class="d-plan-body" id="mem-plan-body-${esc(m.id)}">${travelPlanBodyHTML('mem', m.id)}</div>
       </section>`;
   }
-  /* v59 — 계획 일정 | 실제 기록 | 나란히 비교 3단 세그먼트는 세부·실제 기록이 2개 이상이거나 연결 기록이 있을 때만 슬림하게 표시 */
+  /* v59 — 계획 일정 | 실제 기록 | 나란히 비교 3단 세그먼트는 세부·실제 기록이 2개 이상이거나 연결 기록이 있을 때만 슬림하게 표시
+     v60 — 여행 상세(trip-view)는 통합 타임라인 기준: 전체 통합 항목(일정·숙소·연결 맛집/기록·기간 외 연결) 2개 미만이고 실제 기록도 없으면 숨김 */
   function planTabsNeeded(kind, pid) {
     const subsN = subEntryCount(pid);
     let linkedN = 0;
-    try {
-      if (kind === 'trip') {
-        const tr = (S.data.trips || []).find(x => x.id === pid);
-        if (tr) linkedN = tripLinkedItems(tripParse(tr), pid).length;
-      } else linkedN = parentPlacesFor(kind, pid).length;
-    } catch (e) { linkedN = 0; }
     let actualN = 0;
     try { const d = actualRecordData(kind, pid); actualN = d ? d.total : 0; } catch (e) { actualN = 0; }
+    if (kind === 'trip') {
+      const tr = tripRecOfId(pid);
+      const lk = tr ? tripLinkedSplit(tr) : null;
+      const total = tripScheduleCount(pid) + (lk ? lk.out.length : 0);
+      return total >= 2 || actualN > 0;
+    }
+    try { linkedN = parentPlacesFor(kind, pid).length; } catch (e) { linkedN = 0; }
     return subsN >= 2 || actualN >= 2 || linkedN > 0;
   }
   function planSegmentHTML(kind, pid) {
@@ -1957,9 +2104,9 @@
     if (mode === 'compare') return compareSectionHTML(kind, pid);
     return planModeBodyHTML(kind, pid);
   }
-  /* 여행 상세(trip-view)의 세부 기록 섹션 — 부모 id 는 __trip__ 레코드 id */
+  /* 여행 상세(trip-view)의 세부 기록 섹션 — 부모 id 는 __trip__ 레코드 id (v60: 📅 일정 단일 타임라인) */
   function tripSubSectionHTML(tr) {
-    return `<section class="d-tripv-sec d-sub-sec d-v51-sec" id="trip-view-sub-sec" aria-label="세부 기록">
+    return `<section class="d-tripv-sec d-sub-sec d-v51-sec" id="trip-view-sub-sec" aria-label="일정">
         ${subSectionHeadHTML('trip', tr.id, 'trip-sub-count', 'trip-add-sub-btn')}
         ${planSegmentHTML('trip', tr.id)}
         <div class="d-plan-body" id="trip-plan-body-${esc(tr.id)}">${travelPlanBodyHTML('trip', tr.id)}</div>
@@ -5004,42 +5151,7 @@
       </button>`;
   }
 
-  /* 일정 계획(일자별) 읽기 전용 렌더 — 여행 상세 모달 (v46: 그 날짜에 연결된 맛집·기록 미니 카드를 함께 보여 준다) */
-  function tripPlanViewHTML(t, m) {
-    const tripId = m ? m.id : '';
-    const linked = tripId ? tripLinkedItems(t, tripId) : [];
-    const dayLinks = new Map();
-    if (tripId && TRIP_YMD_RE.test(t.start)) {
-      const end = (t.end && t.end >= t.start) ? t.end : t.start;
-      for (const it of linked) {
-        const ds = it.date;
-        if (!ds) continue;
-        let day = null;
-        if (ds >= t.start && ds <= end) day = diffDaysDs(ds, t.start) + 1;
-        else if (it.rangeEnd && it.rangeEnd >= t.start && ds <= end) day = 1; // 기간 전에 시작해 여행과 겹치는 기록
-        if (day != null && day >= 1) {
-          if (!dayLinks.has(day)) dayLinks.set(day, []);
-          dayLinks.get(day).push(it);
-        }
-      }
-    }
-    if (!(t.plan || []).length && !linked.length) return `<div class="d-tripv-none" id="trip-view-plan-empty">아직 일정이 없어요 · 수정에서 일자별 계획을 추가해 보세요</div>`;
-    const planDays = (t.plan || []).map(p => Number(p.day) || 1);
-    const days = Math.min(60, Math.max(tripDayCount(t), ...planDays, ...dayLinks.keys(), 1));
-    let html = '';
-    for (let d = 1; d <= days; d++) {
-      const items = (t.plan || []).filter(p => (Number(p.day) || 1) === d);
-      const lk = dayLinks.get(d) || [];
-      if (!items.length && !lk.length) continue;
-      const dateTxt = TRIP_YMD_RE.test(t.start) ? shortDate(addDaysDs(t.start, d - 1)) : '';
-      html += `<div class="d-tripv-day" id="trip-view-day-${d}">
-          <div class="d-tripv-dayhead"><b>Day ${d}</b>${dateTxt ? `<span>${esc(dateTxt)}</span>` : ''}<small>${items.length + lk.length}개</small></div>
-          ${items.length ? `<ul class="d-tripv-planlist">${items.map(p => `<li>${esc(p.text)}</li>`).join('')}</ul>` : ''}
-          ${lk.length ? `<div class="d-tripv-daylinks" id="trip-view-day-links-${d}">${lk.map(it => tripMiniCardHTML(it, tripId, d)).join('')}</div>` : ''}
-        </div>`;
-    }
-    return html || `<div class="d-tripv-none" id="trip-view-plan-empty">아직 일정이 없어요</div>`;
-  }
+  /* v60 — v35 「일정 계획」·v46 「이 여행의 기록·맛집」 섹션 제거: 연결 맛집·기록은 tripLinkCardHTML/tripOutLinksHTML 로 📅 일정 단일 타임라인에 합쳐 보여 준다 */
 
   /* v46 — 🧳 여행↔기록·맛집 연동: 명시 연결(tripId)은 날짜와 상관없이 포함하고,
      tripId 가 없는 기존 항목은 v38처럼 여행 기간(start~end)과 날짜가 겹치면 자동 연결한다(tripEx 로 제외 가능). */
@@ -5067,46 +5179,6 @@
     }
     out.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)));
     return out;
-  }
-  /* 일자별 계획 아래에 붙는 연결 맛집·기록 미니 카드(클릭 시 상세 · 닫으면 이 여행 상세로 복귀) */
-  function tripMiniCardHTML(it, tripId, day) {
-    const isPlace = it.kind === 'place';
-    const attrs = isPlace
-      ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`
-      : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`;
-    return `<button type="button" class="d-tripv-mini${isPlace ? ' is-place' : ''}" ${attrs} id="trip-mini-${day}-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기">
-        <span class="d-tripv-miniico" aria-hidden="true">${it.icon}</span>
-        <span class="d-tripv-minibody"><b class="d-tripv-minititle">${esc(it.title)}</b>${it.sub ? `<small class="d-tripv-minisub">${esc(it.sub)}</small>` : ''}</span>
-        <span class="d-tripv-linkarr" aria-hidden="true">›</span>
-      </button>`;
-  }
-  function tripLinkedSectionHTML(m, t) {
-    const items = tripLinkedItems(t, m.id);
-    const thisYear = todayKST().slice(0, 4);
-    const rows = items.map(it => {
-      const isPlace = it.kind === 'place';
-      const attrs = isPlace
-        ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(m.id)}"`
-        : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(m.id)}"`;
-      const dateTxt = it.date ? (it.date.slice(0, 4) === thisYear ? shortDate(it.date) : fullDateLabel(it.date)) : '';
-      return `<button type="button" class="d-tripv-linkitem" ${attrs} id="trip-link-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기">
-          <span class="d-tripv-linkico" aria-hidden="true">${it.icon}</span>
-          <span class="d-tripv-linkbody">
-            <span class="d-tripv-linktop"><span class="d-tripv-linktitle">${esc(it.title)}</span><span class="d-tripv-linkdate">${esc(dateTxt)}</span></span>
-            ${it.sub ? `<span class="d-tripv-linksub">${esc(it.sub)}</span>` : ''}
-          </span>
-          <span class="d-tripv-linkarr" aria-hidden="true">›</span>
-        </button>`;
-    }).join('');
-    const body = items.length
-      ? `<div class="d-tripv-links" id="trip-view-linked-list">${rows}</div>`
-      : `<div class="d-tripv-linkedempty" id="trip-view-linked-empty"><span>아직 이 여행에 연결된 기록·맛집이 없어요 · 우상단 ⋯ 메뉴에서 바로 추가하거나 기존 기록을 연결해 보세요</span></div>`;
-    /* v56 — 흩어졌던 보조 기능 버튼 8개(맛집·기록 추가·기존 기록 연결·코스·사진 묶음·동선 지도·요약 등)를
-       상단 우상단 「⋯」 더보기 메뉴(tripDetailModalHTML)로 접어 넣어 본문은 목록만 시원하게 보여 준다. */
-    return `<section class="d-tripv-sec" id="trip-view-linked-sec" aria-label="이 여행의 기록·맛집">
-        <h4 class="d-tripv-sechead">📸 이 여행의 기록·맛집 <span class="d-tripv-secsub" id="trip-view-linked-count">${items.length}개</span></h4>
-        ${body}
-      </section>`;
   }
   /* v46 — 🔗 기존 기록 연결 피커 모달: 아직 이 여행에 안 붙은 기록·맛집을 눌러 연결/해제 */
   let tripLinkBusy = false;
@@ -5305,7 +5377,7 @@
     }
   }
 
-  /* 🧳 여행 상세 모달 — 일정 계획 보기 · 체크리스트 바로 체크 토글(즉시 DB 저장) · 수정/삭제 */
+  /* 🧳 여행 상세 모달 — 📅 일정 단일 타임라인 · 체크리스트 바로 체크 토글(즉시 DB 저장) · 수정/삭제 */
   function tripDetailModalHTML(m) {
     const t = tripParse(m);
     const today = todayKST();
@@ -5316,10 +5388,21 @@
         <button type="button" class="d-check-box${c.done ? ' on' : ''}" data-act="trip-check-toggle" data-id="${esc(m.id)}" data-idx="${i}" id="trip-chk-box-${i}" role="checkbox" aria-checked="${c.done}" aria-label="${esc(c.text)} ${c.done ? '체크 해제' : '완료 체크'}"${tripBusy ? ' disabled' : ''}>${c.done ? '✓' : ''}</button>
         <span class="d-tripv-chk-text">${esc(c.text)}</span>
       </div>`).join('');
+    /* v60 — 체크리스트 0개일 때는 큰 빈 박스 대신 1줄 슬림 바(🎒 여행 준비물 · 수정에서 추가 › → 수정 모달) */
     const chkBody = pg.total
       ? `<div class="d-tripv-prog" id="trip-view-prog"><div class="d-check-prog-top"><b id="trip-view-prog-text">준비물 ${pg.done} / ${pg.total}</b><span>${pg.pct}%</span></div><div class="d-check-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${pg.total}" aria-valuenow="${pg.done}" aria-label="체크리스트 진행률"><i style="width:${pg.pct}%"></i></div></div>
           <div class="d-tripv-chklist" id="trip-view-checklist">${chkRows}</div>`
-      : `<div class="d-tripv-none" id="trip-view-chk-empty">아직 체크리스트가 없어요 · 수정에서 짐 목록을 추가해 보세요</div>`;
+      : '';
+    const chkSecHtml = pg.total
+      ? `<section class="d-tripv-sec" id="trip-view-chk-sec" aria-label="체크리스트">
+          <div class="d-tripv-chkheadrow">
+            <h4 class="d-tripv-sechead">🎒 여행 준비물 <span class="d-tripv-secsub">누르면 바로 저장돼요</span></h4>
+          </div>
+          ${chkBody}
+        </section>`
+      : `<section class="d-tripv-sec d-tripv-chk-sec-empty" id="trip-view-chk-sec" aria-label="체크리스트">
+          <button type="button" class="d-tripv-chkslim" data-act="trip-edit" data-id="${esc(m.id)}" id="trip-view-chk-empty" aria-label="🎒 여행 준비물 추가 (여행 수정 열기)"><span class="d-tripv-chkslim-txt">🎒 여행 준비물</span><small>수정에서 추가 ›</small></button>
+        </section>`;
     /* v56 — 흩어졌던 보조 기능 버튼을 우상단 「⋯」 더보기 메뉴로 수납
        (본문에는 뷰 전환 세그먼트·DAY 칩·자주 쓰는 추가 버튼만 남긴다) */
     const sortOk = sortCandidatesFor(m.id).groups.length > 0;
@@ -5358,18 +5441,8 @@
           <div class="d-weather" id="trip-weather" data-wx-state="loading"><div class="d-weather-inner"><span class="d-weather-note">🌤️ 날씨 불러오는 중…</span></div></div>
           ${tripPhotosSectionHTML(m)}
           ${t.note ? `<div class="d-view-memo d-tripv-note" id="trip-view-note">${esc(t.note)}</div>` : ''}
-          ${tripLinkedSectionHTML(m, t)}
           ${tripSubSectionHTML(m)}
-          <section class="d-tripv-sec" id="trip-view-plan-sec" aria-label="일정 계획">
-            <h4 class="d-tripv-sechead">🗓️ 일정 계획</h4>
-            <div id="trip-view-plan">${tripPlanViewHTML(t, m)}</div>
-          </section>
-          <section class="d-tripv-sec" id="trip-view-chk-sec" aria-label="체크리스트">
-            <div class="d-tripv-chkheadrow">
-              <h4 class="d-tripv-sechead">🎒 여행 준비물 <span class="d-tripv-secsub">누르면 바로 저장돼요</span></h4>
-            </div>
-            ${chkBody}
-          </section>
+          ${chkSecHtml}
           <div class="modal-foot d-tripv-foot" style="margin-top:16px">
             <button type="button" class="btn btn-danger" data-act="trip-delete" data-id="${esc(m.id)}" id="trip-view-del-btn"${tripBusy ? ' disabled' : ''}>삭제</button>
             <span class="spacer"></span>

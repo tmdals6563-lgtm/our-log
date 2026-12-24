@@ -2869,3 +2869,50 @@ html[data-theme="light"] .d-sub-daypill.on{background:var(--rose-d);border-color
 html[data-theme="light"] .d-sub-daypill.on:hover{background:var(--rose-d);color:#fff}
 html[data-theme="light"] .d-sub-nextbadge{background:var(--rose-d)}
 .d-sub-rail{overflow:hidden}
+
+/* ═══════════════════════════════════════════
+   v60 — 📅 일정 단일 타임라인 (v46 기록·맛집 + v35 일정 계획 통합 · 기간 외 연결 · 준비물 슬림 바)
+   ═══════════════════════════════════════════ */
+/* ── 연결 맛집·기록 카드 (DAY 타임라인 안 · 탭 → place-view / mem-view) ── */
+.d-sub-card-link{align-items:center;border-color:#ffe0bf;background:linear-gradient(180deg,#fffdf7,#fff);color:inherit;font-family:inherit;text-align:left}
+.d-sub-card-link:hover{background:#fff8ec}
+.d-sub-card-link.is-mem{border-color:#ffdbe3;background:linear-gradient(180deg,#fff9fb,#fff)}
+.d-sub-card-link.is-mem:hover{background:#fff3f6}
+.d-sub-card-link .d-sub-rail{align-self:stretch;justify-content:center}
+.d-sub-linktag{flex:none;display:inline-flex;align-items:center;font-size:9.5px;font-weight:800;color:#8a5a00;background:#ffefd2;border-radius:6px;padding:1px 5px;line-height:1.45;white-space:nowrap}
+.d-sub-card-link.is-mem .d-sub-linktag{color:#a63a52;background:#ffe3ea}
+/* ── 예전 텍스트 계획(t.plan) 슬림 줄 ── */
+.d-sub-legacyplan{align-items:center;border:1px dashed var(--line);background:var(--surface-2);cursor:default}
+.d-sub-legacyplan:hover{background:var(--surface-2)}
+.d-sub-legacyplan .d-sub-title{font-weight:700;color:var(--sub)}
+/* ── 📌 기간 외 연결 슬림 박스 ── */
+.d-sub-outlinks{margin-top:8px;border:1px dashed var(--gray2);border-radius:11px;padding:6px 8px;background:var(--surface-2);min-width:0}
+.d-sub-outhead{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;color:var(--sub);line-height:1.35;margin-bottom:5px}
+.d-sub-outhead .cnt{font-size:10.5px;font-weight:800;color:var(--sub);background:var(--gray2);border-radius:6px;padding:0 6px;line-height:1.5}
+.d-sub-outlist{display:flex;flex-direction:column;gap:4px;min-width:0}
+.d-sub-outlink{display:flex;align-items:center;gap:7px;width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:5px 8px;background:var(--surface);color:var(--text);font-family:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-outlink:hover{background:var(--gray)}
+.d-sub-outlink-ico{flex:none;font-size:13px;line-height:1}
+.d-sub-outlink-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:0}
+.d-sub-outlink-title{font-size:12.5px;font-weight:800;letter-spacing:-.02em;color:var(--text);line-height:1.35;overflow-wrap:anywhere}
+.d-sub-outlink-sub{font-size:10.5px;font-weight:600;color:var(--sub);line-height:1.35;overflow-wrap:anywhere}
+.d-sub-outlink-date{flex:none;font-size:10.5px;font-weight:800;color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* ── 🎒 여행 준비물 0개 슬림 바 (≤44px) ── */
+.d-tripv-chkslim{display:flex;align-items:center;gap:5px;width:100%;min-height:34px;height:36px;max-height:44px;padding:0 10px;border:1px dashed var(--gray2);border-radius:10px;background:var(--surface-2);color:var(--sub);font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tripv-chkslim:hover{border-color:var(--rose);color:var(--rose-d);background:var(--rose-bg)}
+.d-tripv-chkslim-txt{flex:1;min-width:0}
+.d-tripv-chkslim small{flex:none;font-size:10.5px;font-weight:700;color:var(--sub)}
+/* 다크 모드 */
+html[data-theme="dark"] .d-sub-card-link{background:linear-gradient(180deg,#221d14,#1b1f26);border-color:#4a3a22}
+html[data-theme="dark"] .d-sub-card-link:hover{background:#24211a}
+html[data-theme="dark"] .d-sub-linktag{background:#3a2f16;color:#ffd27a}
+html[data-theme="dark"] .d-sub-card-link.is-mem{background:linear-gradient(180deg,#241a1f,#1b1f26);border-color:#4a2a33}
+html[data-theme="dark"] .d-sub-card-link.is-mem:hover{background:#271c22}
+html[data-theme="dark"] .d-sub-card-link.is-mem .d-sub-linktag{background:#3a2129;color:#ff9cb0}
+html[data-theme="dark"] .d-sub-legacyplan{background:var(--surface-2);border-color:var(--line)}
+html[data-theme="dark"] .d-sub-outlinks{background:#111820;border-color:var(--gray2)}
+html[data-theme="dark"] .d-sub-outlink{background:var(--card);border-color:var(--line)}
+html[data-theme="dark"] .d-sub-outlink:hover{background:var(--gray)}
+html[data-theme="dark"] .d-tripv-chkslim{background:var(--surface-2);border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-tripv-chkslim:hover{border-color:var(--rose);color:var(--rose-d);background:var(--rose-bg)}
+html[data-theme="dark"] .d-tripv-chkslim small{color:var(--sub)}
