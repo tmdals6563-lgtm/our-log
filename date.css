@@ -3704,3 +3704,129 @@ html[data-theme="dark"] .date-body .chip.on{background:#b02e48;border-color:#b02
 /* v72 — 설정 백업 카드의 JSON 백업 버튼 대비 ≥4.5 (흰 글자 / #c92a4c) */
 .date-body #set-backup-card .btn-primary{background:#c92a4c}
 .date-body #set-backup-card .btn-primary:hover{background:#b32847}
+
+/* ═══════════════════════════════════════════
+   v73 — 🖼️ 사진 앨범 · 📅 캘린더 사진 썸네일 · ⭐ 평점순/다시 가고 싶은 곳 · ☑️ 여행 사진 선택 일괄 넣기
+   ═══════════════════════════════════════════ */
+/* ⭐ 타임라인 보조 정렬/필터 칩 (최신순 | 평점순 | 다시 가고 싶은 곳) */
+.d-sortchips{display:flex;align-items:center;gap:6px;overflow-x:auto;padding:0 2px 8px;margin:-3px 0 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.d-sortchips::-webkit-scrollbar{display:none}
+.d-sortchip{flex:none;display:inline-flex;align-items:center;height:30px;padding:0 11px;border:1.5px solid var(--gray2);border-radius:999px;background:var(--surface);color:#3d4854;font-family:inherit;font-size:12px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sortchip:active{transform:scale(.97)}
+.d-sortchip.on{border-color:#c92a4c;background:#fde8ed;color:#a3203f}
+html[data-theme="dark"] .d-sortchip{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-sortchip.on{background:#3b2028;border-color:#b02e48;color:#ffb3c1}
+.d-month-sort small{color:#5a6573}
+html[data-theme="dark"] .d-month-sort small{color:var(--sub)}
+.d-typechip-album{background:var(--surface);border:1.5px solid #3182f6;color:#1a56b0}
+html[data-theme="dark"] .d-typechip-album{color:#8fc0ff;border-color:#3f6ea8}
+.d-gs-countbtns{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+
+/* 🖼️ 사진 앨범 */
+.d-albumview{scroll-margin-top:84px}
+.d-album-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 2px 10px;flex-wrap:wrap}
+.d-album-headtxt{min-width:0}
+.d-album-head h2{font-size:18px;font-weight:800;letter-spacing:-.02em;margin:0}
+.d-album-head small{display:block;font-size:11.5px;color:#5a6573;font-weight:650;margin-top:2px}
+html[data-theme="dark"] .d-album-head small{color:var(--sub)}
+.d-album-filters{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.d-album-typechips{padding-bottom:2px;margin-bottom:0}
+.d-album-selects{display:flex;gap:6px;min-width:0}
+.d-album-selects .select{flex:1 1 0;min-width:0;height:36px;font-size:12.5px}
+.d-album-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.d-album-cell{position:relative;display:block;width:100%;aspect-ratio:1/1;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--gray);cursor:pointer;-webkit-tap-highlight-color:transparent;min-width:0}
+.d-album-cell:active{transform:scale(.985)}
+.d-album-cell img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s}
+.d-album-cell img.loaded{opacity:1}
+.d-album-cell-date{position:absolute;left:5px;bottom:5px;background:rgba(15,20,25,.82);color:#fff;font-size:10px;font-weight:800;line-height:1.5;border-radius:6px;padding:0 5px;pointer-events:none}
+.d-album-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:36px 12px;text-align:center;color:#5a6573;font-size:13px;font-weight:700;background:var(--surface);border:1px solid var(--line);border-radius:16px}
+.d-album-empty .big{font-size:28px}
+.d-album-empty div{font-size:11.5px;color:#5a6573;font-weight:600}
+html[data-theme="dark"] .d-album-empty,html[data-theme="dark"] .d-album-empty div{color:var(--sub)}
+.d-album-lb-cap{position:fixed;top:calc(48px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:6;max-width:86vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(15,20,25,.82);color:#fff;font-size:11.5px;font-weight:800;border-radius:999px;padding:4px 12px;pointer-events:none}
+@media (max-width:480px){
+  .d-album-grid{gap:3px}
+  .d-album-cell{border-radius:10px}
+  .d-album-head .d-places-back{padding:7px 9px;font-size:12px}
+}
+/* 설정 사진 앨범 카드 버튼 대비 */
+.date-body #set-album-card .btn-primary{background:#c92a4c;color:#fff}
+.date-body #set-album-card .btn-primary:hover{background:#b32847}
+html[data-theme="dark"] .date-body #set-album-card .btn-primary{background:#b02e48}
+html[data-theme="dark"] .date-body #set-album-card .btn-primary:hover{background:#9c2740}
+
+/* 📅 캘린더 날짜 칸 사진 썸네일 (은은한 작은 정사각형 · 일정명·점 가리지 않음) */
+.d-calcell{position:relative}
+.d-cal-thumb{position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:5px;overflow:hidden;background:var(--gray);box-shadow:0 0 0 1.5px var(--surface),0 1px 3px rgba(25,31,40,.2);pointer-events:none;z-index:1}
+.d-cal-thumb img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s}
+.d-cal-thumb img.loaded{opacity:1}
+.d-calcell.has-thumb .d-calnum{margin-right:14px}
+@media (min-width:761px){
+  .d-cal-thumb{top:6px;right:6px;width:20px;height:20px;border-radius:6px}
+  .d-calcell.has-thumb .d-calnum{margin-right:0}
+}
+
+/* ☑️ v73 — 여행 사진 갤러리 출처 배지 · 선택 체크박스 · 일괄 액션 바 */
+.d-trip-photos-selbtn{flex:none;height:28px;padding:0 9px;border-radius:999px;border:1.5px solid var(--gray2);background:var(--surface);color:#3d4854;font-family:inherit;font-size:11px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-trip-photos-selbtn:hover{background:var(--gray)}
+.d-trip-photos-selbtn.on{border-color:#c92a4c;background:#fde8ed;color:#a3203f}
+html[data-theme="dark"] .d-trip-photos-selbtn{background:#1a222c;color:var(--sub)}
+html[data-theme="dark"] .d-trip-photos-selbtn.on{background:#3b2028;border-color:#b02e48;color:#ffb3c1}
+.d-trip-photo-cell .d-trip-cover-btn{left:4px;top:4px;bottom:auto}
+.d-trip-photo-cell .d-trip-photo-src{left:4px;right:4px;bottom:4px;max-width:none;text-align:center;overflow:hidden;text-overflow:ellipsis;background:rgba(15,20,25,.86);color:#fff;border-radius:6px;padding:0 4px;font-size:9.5px;line-height:1.55}
+.d-trip-photo-cell .d-trip-photo-src.is-own{background:rgba(51,65,85,.9)}
+.d-trip-selbox{position:absolute;top:4px;right:4px;width:20px;height:20px;padding:0;border-radius:6px;border:1.5px solid #fff;background:rgba(22,29,38,.72);color:#fff;font-family:inherit;font-size:12px;font-weight:900;line-height:1;display:inline-flex;align-items:center;justify-content:center;z-index:3;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent}
+.d-trip-selbox.on{background:#c92a4c;border-color:#fff;color:#fff}
+.d-trip-photo-cell.sel-on .d-trip-photo{box-shadow:0 0 0 2.5px #c92a4c}
+.d-trip-selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom));width:calc(100% - 16px);max-width:560px;z-index:6;display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:center;background:var(--surface);border:1px solid #ffc9d4;border-radius:16px;box-shadow:0 10px 30px rgba(25,31,40,.22);padding:7px 6px;min-width:0}
+.d-trip-selbar-cnt{flex:none;font-size:12px;font-weight:800;color:#a3203f;white-space:nowrap;padding:0 3px;line-height:1.3}
+.d-trip-selbar-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 9px;border-radius:999px;border:1.5px solid var(--gray2);background:var(--surface);color:#3d4854;font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-trip-selbar-btn.primary{border-color:#c92a4c;background:#c92a4c;color:#fff}
+.d-trip-selbar-btn:disabled{opacity:.55;cursor:default}
+html[data-theme="dark"] .d-trip-selbar{border-color:#5c303a;background:#161d26}
+html[data-theme="dark"] .d-trip-selbar-cnt{color:#ffb3c1}
+html[data-theme="dark"] .d-trip-selbar-btn{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-trip-selbar-btn.primary{background:#b02e48;border-color:#b02e48;color:#fff}
+.lb-pick.d-trip-bulk-pick{bottom:calc(78px + env(safe-area-inset-bottom));border-radius:20px;max-height:56vh;z-index:8}
+.d-trip-sel-spacer{height:58px}
+@media (min-width:761px){
+  .d-trip-selbar,.lb-pick.d-trip-bulk-pick{bottom:18px}
+}
+/* v73 보정 — 평점순 머리말 · 라이트 캘린더 라벨 · 여행 갤러리/피커 흐린 글자 대비 ≥4.5 */
+.d-month-sort{color:#5a6573}
+html[data-theme="dark"] .d-month-sort{color:var(--sub)}
+html[data-theme="light"] .d-calview .d-sec-head .sub{color:#5a6573}
+html[data-theme="light"] .d-cal-lg{color:#5a6573}
+html[data-theme="light"] .d-caldow{color:#5a6573}
+html[data-theme="light"] .d-caldow .sun{color:#c2334f}
+html[data-theme="light"] .d-caldow .sat{color:#1a56b0}
+html[data-theme="light"] .d-calcell.sun .d-calnum{color:#c2334f}
+html[data-theme="light"] .d-calcell.sat .d-calnum{color:#1a56b0}
+html[data-theme="light"] .d-cal-evline{color:#5a6573}
+html[data-theme="light"] .d-cal-more{color:#5a6573}
+.d-trip-photos-note{color:#5a6573}
+.lb-pick-sub{color:#5a6573}
+.lb-pick-item small{color:#5a6573}
+.lb-pick-item .arr{color:#5a6573}
+html[data-theme="dark"] .d-trip-photos-note,html[data-theme="dark"] .lb-pick-sub,html[data-theme="dark"] .lb-pick-item small,html[data-theme="dark"] .lb-pick-item .arr{color:var(--sub)}
+/* v73 보정 2 — 캘린더 라이트/다크 전체 글자 대비 ≥4.5 (오늘 배지 · 패널 일정 목록 · 버튼) */
+html[data-theme="light"] .d-calcell.today .d-calnum{background:#c92a4c;color:#fff}
+html[data-theme="light"] .d-calview .btn-primary,html[data-theme="light"] .d-calpanel .btn-primary{background:#c92a4c;color:#fff}
+html[data-theme="light"] .d-calpanel-count{color:#5a6573}
+html[data-theme="light"] .d-calev-time{color:#a3203f}
+html[data-theme="light"] .d-calev-meta{color:#5a6573}
+html[data-theme="light"] .d-calev-arr{color:#5a6573}
+html[data-theme="light"] .d-calev-tomem{color:#a3203f;border-color:#f0a9b8;background:#fde8ed}
+html[data-theme="light"] .d-calev-who{color:#4a5560}
+html[data-theme="light"] .d-cal-evs .d-cal-evline{color:#5a6573}
+html[data-theme="dark"] .d-calcell.sun .d-calnum,html[data-theme="dark"] .d-caldow .sun{color:#ff8a8f}
+html[data-theme="dark"] .d-calcell.sat .d-calnum,html[data-theme="dark"] .d-caldow .sat{color:#8fc0ff}
+html[data-theme="dark"] .d-calcell.today .d-calnum{background:#b02e48;color:#fff}
+html[data-theme="dark"] .d-calview .btn-primary,html[data-theme="dark"] .d-calpanel .btn-primary{background:#b02e48;color:#fff}
+html[data-theme="dark"] .d-calev-meta,html[data-theme="dark"] .d-calev-arr,html[data-theme="dark"] .d-calpanel-count{color:var(--sub)}
+html[data-theme="dark"] .d-calev-time{color:#ff9aae}
+html[data-theme="dark"] .d-calev-tomem{color:#ffb3c1;border-color:#7a4050;background:#26161b}
+/* v73 보정 3 — 여행 사진 출처 배지 두 줄(DAY 2 · / 장소명)로 한눈에 읽히게 */
+.d-trip-photo-cell .d-trip-photo-src{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;left:3px;right:3px;bottom:3px;max-height:32px;padding:1px 3px;font-size:8.5px;line-height:1.25;white-space:normal;word-break:keep-all;overflow:hidden;text-align:center}
+.d-trip-photo-cell .d-trip-photo-src .d-trip-src-l1,.d-trip-photo-cell .d-trip-photo-src .d-trip-src-l2{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+.d-trip-photo-cell .d-trip-photo-src .d-trip-src-extra{color:#ffd27a;font-weight:900}

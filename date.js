@@ -799,7 +799,9 @@
   function gsRefreshUI() {
     const pills = $('#gs-pills'); if (pills) pills.innerHTML = gsPillsHTML();
     const box = $('#gs-list'); if (box) box.innerHTML = gsResultsHTML();
-    const cnt = $('#gs-count'); if (cnt) cnt.innerHTML = `결과 <b>${gsCounts().all}</b>개`;
+    const ct = $('#gs-count-text');
+    if (ct) ct.innerHTML = `결과 <b>${gsCounts().all}</b>개`;
+    else { const cnt = $('#gs-count'); if (cnt) cnt.innerHTML = `결과 <b>${gsCounts().all}</b>개`; }
     const clr = $('#gsearch-clear'); if (clr) clr.hidden = !String(S.gsQuery || '').trim();
   }
   function gsearchModalHTML() {
@@ -815,7 +817,7 @@
           <button type="button" class="d-search-clear" data-act="gs-clear" id="gsearch-clear" aria-label="검색어 지우기"${q ? '' : ' hidden'}>✕</button>
         </div>
         <div class="chips d-gs-pills" id="gs-pills" role="group" aria-label="검색 종류 필터">${gsPillsHTML()}</div>
-        <div class="d-gs-count" id="gs-count"><span>결과 <b>${gsCounts().all}</b>개</span><button type="button" class="d-gs-places" data-act="places-open" id="gs-places-btn">📍 장소별로 보기</button></div>
+        <div class="d-gs-count" id="gs-count"><span id="gs-count-text">결과 <b>${gsCounts().all}</b>개</span><span class="d-gs-countbtns"><button type="button" class="d-gs-places" data-act="places-open" id="gs-places-btn">📍 장소별로 보기</button><button type="button" class="d-gs-places d-gs-album" data-act="album-open" id="gs-album-btn">🖼️ 사진 앨범</button></span></div>
         <div class="d-gs-list" id="gs-list">${gsResultsHTML()}</div>
       </div>
     </div></div>`;
@@ -1448,10 +1450,22 @@
     for (const id of linkedPhotoIdsFor(m && m.id)) { if (id && !seen.has(id)) { seen.add(id); out.push({ id, own: false, ref: true }); } }
     return out;
   }
+  /* v73 — 사진마다 모든 출처(세부 일정 · 연결 맛집·기록)를 모아 대표 배지 + '+N' 을 만든다.
+     · 여행 자체 사진이면서 일정/장소에 묶이지 않았으면 「여행 전체」 · 묶였으면 그 일정·장소명 배지.
+     · 여러 곳에 연결돼 있으면 대표 1개 + ' +N'. 같은 photo id 는 한 번만(중복 0).
+     · own: 여행(__trip__) 자체 사진 여부(⭐ 대표 버튼 대상) · src: 대표 출처('trip'|'sub'|'link') · atts: 출처 목록 */
   function tripGalleryOf(m, t) {
     const tt = t || tripParse(m);
-    const out = []; const seen = new Set();
-    const push = (id, src, label) => { if (!id || seen.has(id)) return; seen.add(id); out.push({ id, src, label: label || '' }); };
+    const order = []; const byId = new Map();
+    const ensure = id => { let e = byId.get(id); if (!e) { e = { id, own: false, srcs: [], atts: [] }; byId.set(id, e); order.push(id); } return e; };
+    const push = (id, src, label, own) => {
+      if (!id) return;
+      const e = ensure(id);
+      if (own) e.own = true;
+      if (src && !e.srcs.includes(src)) e.srcs.push(src);
+      const clean = String(label || '').trim();
+      if (clean && !e.atts.some(a => a.label === clean)) e.atts.push({ src, label: clean });
+    };
     const dayLbl = ds => {
       const s0 = tt.start || '';
       if (TRIP_YMD_RE.test(String(ds || '')) && TRIP_YMD_RE.test(s0)) return subDayLabel(s0, ds);
@@ -1460,23 +1474,43 @@
     const own = (m && m.photos) || [];
     const coverId = tripCoverPhotoId(m, tt);
     own.map((ph, idx) => ({ ph, idx })).sort((a, b) => (a.ph.id === coverId ? -1 : 0) - (b.ph.id === coverId ? -1 : 0) || a.idx - b.idx)
-      .forEach(({ ph }) => push(ph.id, 'trip', ''));
+      .forEach(({ ph }) => push(ph.id, 'trip', '', true));
     for (const x of subsFor(m.id)) {
       const lbl = [dayLbl(x.s.date), x.s.title || (isStaySub(x.s) ? '숙소' : '일정')].filter(Boolean).join(' · ');
-      for (const ph of subPhotosOf(x.m, x.s)) push(ph.id, 'sub', lbl);
+      for (const ph of subPhotosOf(x.m, x.s)) push(ph.id, 'sub', lbl, false);
     }
     for (const it of tripLinkedItems(tt, m.id)) {
       const rec = it.kind === 'place' ? (S.data.places || []).find(x => x.id === it.id) : (S.data.memories || []).find(x => x.id === it.id);
       if (!rec) continue;
       const lbl = [dayLbl(it.date), it.title].filter(Boolean).join(' · ');
-      for (const ph of (rec.photos || [])) push(ph.id, 'link', lbl);
+      for (const ph of (rec.photos || [])) push(ph.id, 'link', lbl, false);
     }
     for (const rid of Object.keys(tt.photoLinks || {})) {
       const rec = (S.data.memories || []).find(x => x.id === rid) || (S.data.places || []).find(x => x.id === rid);
       const nm = rec ? (rec.title || '기록') : '';
-      for (const pid of (tt.photoLinks[rid] || [])) push(pid, 'link', nm ? ('연결 · ' + nm) : '연결');
+      for (const pid of (tt.photoLinks[rid] || [])) push(pid, 'link', nm || '연결', false);
     }
-    return out;
+    return order.map(id => {
+      const e = byId.get(id);
+      const extra = e.atts.length > 1 ? e.atts.length - 1 : 0;
+      const rep = e.atts.length ? e.atts[0].label : (e.own ? '여행 전체' : '');
+      const label = extra ? `${rep} +${extra}` : rep;
+      const src = e.atts.length ? e.atts[0].src : (e.own ? 'trip' : (e.srcs[0] || 'link'));
+      return { id: e.id, src, own: e.own, label, rep, extra, labels: e.atts.map(a => a.label), atts: e.atts.slice(), attachments: e.atts.slice() };
+    });
+  }
+  /* v73 — 여행 사진 갤러리 선택 모드 상태 { tripId, on, ids[], pick, busy } */
+  function tripGalState(tripIdOrRec) {
+    const id = typeof tripIdOrRec === 'string' ? tripIdOrRec : ((tripIdOrRec && tripIdOrRec.id) || '');
+    if (!S.tripGal || S.tripGal.tripId !== id) S.tripGal = { tripId: id, on: false, ids: [], pick: false, busy: false };
+    return S.tripGal;
+  }
+  function tripGalToggle(photoId) {
+    if (!S.modal || S.modal.type !== 'trip-view' || !photoId) return;
+    const g = tripGalState(S.modal.id);
+    if (!g.on) return;
+    const i = g.ids.indexOf(photoId);
+    if (i >= 0) g.ids.splice(i, 1); else g.ids.push(photoId);
   }
   /* v72 — 라이트박스·스와이프·저장 버튼이 함께 보는 '지금 모달의 사진 목록' */
   function modalPhotoList() {
@@ -3395,6 +3429,8 @@
     tlTripOpen: {},               // v64 — 🧳 타임라인 여행 묶음 카드 DAY·기간 외 칩 펼침 상태 (키: tripId|d:YYYY-MM-DD · tripId|out → true · 기본 접힘)
     tlType: 'all',                // v67 — 타임라인 유형별 모아보기 칩 ('all'|'일상'|'맛집'|'카페'|'여행'|커스텀 유형)
     tlPlaceGroup: null,           // v72 — 📍 장소별 모아보기에서 고른 장소 그룹 키 (타임라인에 그 장소 기록만 표시)
+    tlSort: 'latest',             // v73 — 맛집·카페 보조 정렬/필터 ('latest' 최신순 | 'rating' 평점순 | 'revisit' 다시 가고 싶은 곳)
+    tripGal: null,                // v73 — 여행 사진 갤러리 선택 모드 { tripId, on, ids[], pick, busy }
     tripAddSheet: false,          // v67 — 🧳 트리플 여행 상세 「＋ 이 날에 추가」 시트 열림 여부
     /* v53 — 🧳 일반 기록→여행 변환 · 여행에 넣기(연결/세부 기록) · 목록 다중 선택 */
     tripConvert: null,            // 일정표로 전환 확인 모달 초안 { id, title, start, end, region, backModal, busy }
@@ -3984,7 +4020,7 @@
   function fabTab() { return S.memView === 'map' ? 'trip' : S.memView; }
   function fabConfig() {
     const v = fabTab();
-    if (v === 'settings') return null;
+    if (v === 'settings' || v === 'album') return null;
     if (v === 'calendar') return { v, kind: 'menu', label: '일정 추가 메뉴', items: FAB_CALENDAR_ITEMS };
     if (v === 'trip') return { v, kind: 'menu', label: '여행 메뉴', items: FAB_TRIP_ITEMS };
     if (v === 'place') return { v, kind: 'direct', act: 'place-add', label: '맛집 추가' };
@@ -4153,6 +4189,60 @@
 
   function filterActive() { return !!(String(S.memQuery || '').trim() || S.memYear !== 'all' || S.memMonth !== 'all' || S.memAuthor !== 'all' || S.memTag !== 'all' || (S.tlType && S.tlType !== 'all') || S.tlPlaceGroup); }
 
+  /* ═══════════════ ⭐ v73 — 맛집·카페 평점순 · 다시 가고 싶은 곳 (통합 타임라인 보조 정렬/필터)
+     · 일반 기록: 봉투의 rating(0~5) · revisit('yes'|'maybe'|'no')
+     · 맛집·카페(__place__): 각자 평가(__place_rate__)가 있으면 평균 별점·'또 가고 싶음'(yes) 수, 없으면 예전 rating·revisit 호환
+     · 미평가는 0점(평점순에서 맨 뒤) · '다시 가고 싶은 곳'은 revisit === 'yes' 만 */
+  function recordRatingOf(m) {
+    if (!m) return 0;
+    if (isPlace(m)) {
+      const p = placeParse(m);
+      const sum = placeRateSummary(m.id);
+      if (sum.count) return sum.avg;
+      return Math.max(0, Math.min(5, Number(p.rating) || 0));
+    }
+    if (isTrip(m)) return 0;
+    return Math.max(0, Math.min(5, Number(memExtra(m).rating) || 0));
+  }
+  function recordRevisitOf(m) {
+    if (!m) return false;
+    if (isPlace(m)) {
+      const p = placeParse(m);
+      const sum = placeRateSummary(m.id);
+      if (sum.any) return sum.list.some(x => x.revisit === 'yes');
+      return p.revisit === 'yes';
+    }
+    if (isTrip(m)) return false;
+    return memExtra(m).revisit === 'yes';
+  }
+  /* 보조 정렬/필터 칩 표시 조건 — 통합 타임라인에서 전체 · 맛집 · 카페 유형일 때 */
+  function tlSortVisible() {
+    const t = S.tlType || 'all';
+    return (t === 'all' || t === '맛집' || t === '카페') && !S.tlPlaceGroup;
+  }
+  function timelineSortChipsHTML() {
+    if (!tlSortVisible()) return '';
+    const cur = S.tlSort || 'latest';
+    const items = [
+      { v: 'latest', label: '최신순' },
+      { v: 'rating', label: '평점순' },
+      { v: 'revisit', label: '다시 가고 싶은 곳' },
+    ];
+    return `<div class="d-sortchips" id="tl-sort-chips" role="group" aria-label="맛집·카페 정렬과 재방문 필터">${items.map(it => `<button type="button" class="d-sortchip${cur === it.v ? ' on' : ''}" data-act="tl-sort" data-val="${it.v}" id="tl-sort-${it.v}" aria-pressed="${cur === it.v}">${it.label}</button>`).join('')}</div>`;
+  }
+  function tlApplySort(list) {
+    if (!tlSortVisible() || !S.tlSort || S.tlSort === 'latest') return list;
+    if (S.tlSort === 'revisit') return list.filter(m => recordRevisitOf(m)).sort(byDateDesc);
+    if (S.tlSort === 'rating') {
+      return list.slice().sort((a, b) => {
+        const ra = recordRatingOf(a), rb = recordRatingOf(b);
+        if (rb !== ra) return rb - ra; // 별점 높은 순 · 미평가(0)는 뒤로
+        return byDateDesc(a, b) || String(a.id || '').localeCompare(String(b.id || ''));
+      });
+    }
+    return list;
+  }
+
   function filteredMemories() {
     let list = S.data.memories.slice();
     if (S.memYear !== 'all') list = list.filter(m => memoryYear(m) === S.memYear);
@@ -4242,17 +4332,17 @@
     }
     return list;
   }
-  function timelineDisplayItems() { // v64 — 타임라인 카드 순서(일반·맛집 + 여행 묶음 카드) · selVisibleItems 는 timelineItems() 그대로 · v67 유형 필터
+  function timelineDisplayItems() { // v64 — 타임라인 카드 순서(일반·맛집 + 여행 묶음 카드) · selVisibleItems 는 timelineItems() 그대로 · v67 유형 필터 · v73 평점순/재방문
     if (S.tlPlaceGroup) { // v72 — 📍 장소별: 그 장소의 기록만(여행 묶음 카드 제외)
       const list = filteredMemories().concat(filteredPlacesForTimeline());
       list.sort(byDateDesc);
-      return list;
+      return tlApplySort(list);
     }
     const t = S.tlType || 'all';
     if (t === 'all') {
       const list = timelineItems().concat(filteredTripsForTimeline());
       list.sort(byDateDesc);
-      return list;
+      return tlApplySort(list);
     }
     if (t === '여행') {
       // 여행: 여행 묶음 카드(__trip__) + 여행 태그 일반 기록(isTravelMemory) · 연결 항목 숨김 없이
@@ -4260,12 +4350,12 @@
       const mems = filteredMemories().filter(m => !hide.has('mem|' + m.id) && isTravelMemory(m));
       const list = mems.concat(filteredTripsForTimeline());
       list.sort(byDateDesc);
-      return list;
+      return tlApplySort(list);
     }
     // 일상·맛집·카페·커스텀: 연결된 여행 묶음 안에 있던 항목까지 빠짐없이(filterActive=true → hide 없음) 유형이 맞는 것만
     const list = filteredMemories().concat(filteredPlacesForTimeline()).filter(m => recordTypeOf(m) === t);
     list.sort(byDateDesc);
-    return list;
+    return tlApplySort(list);
   }
 
   /* v64 — 날짜 축약 M/D · 여행 묶음 카드용 기간 문구 (예: 12/23 ~ 12/24 · 1박 2일) */
@@ -4450,7 +4540,9 @@
     const chips = base.map(c => `<button type="button" class="d-typechip${cur === c.v ? ' on' : ''}" data-act="tl-type" data-val="${esc(c.v)}" id="tl-type-${esc(c.key)}" aria-pressed="${cur === c.v}">${c.icon ? `<span class="ico" aria-hidden="true">${c.icon}</span>` : ''}${esc(c.label)}</button>`);
     cust.forEach(n => chips.push(`<button type="button" class="d-typechip d-typechip-custom${cur === n ? ' on' : ''}" data-act="tl-type" data-val="${esc(n)}" aria-pressed="${cur === n}"><span class="ico" aria-hidden="true">🏷️</span>${esc(n)}</button>`));
     const placeBtn = `<button type="button" class="d-typechip d-typechip-places" data-act="places-open" id="tl-places-btn" aria-label="장소별로 모아보기"><span class="ico" aria-hidden="true">📍</span>장소별</button>`;
-    return `<div class="d-typechips" id="tl-type-chips" role="group" aria-label="유형별 모아보기">${placeBtn}${chips.join('')}</div>`;
+    /* v73 — 🖼️ 앨범 버튼 (모든 기록·맛집·카페·여행·세부 일정 사진을 3열 격자로) */
+    const albumBtn = `<button type="button" class="d-typechip d-typechip-album" data-act="album-open" id="tl-album-btn" aria-label="사진 앨범으로 모아보기"><span class="ico" aria-hidden="true">🖼️</span>앨범</button>`;
+    return `<div class="d-typechips" id="tl-type-chips" role="group" aria-label="유형별 모아보기">${placeBtn}${albumBtn}${chips.join('')}</div>`;
   }
 
   function filterStatusHTML(list) {
@@ -4507,7 +4599,7 @@
             ${tags.map(t => `<option value="${esc(t)}" ${S.memTag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
         </div>
-        <div class="d-slim-status" id="mem-filter-status-wrap">${filterStatusHTML(timelineItems())}</div>
+        <div class="d-slim-status" id="mem-filter-status-wrap">${filterStatusHTML(timelineDisplayItems())}</div>
       </section>`;
   }
 
@@ -4566,10 +4658,18 @@
   }
 
   function timelineHTML(list) {
+    const sortMode = (tlSortVisible() && (S.tlSort === 'rating' || S.tlSort === 'revisit')) ? S.tlSort : '';
     if (!list.length) {
+      if (sortMode === 'revisit') return `<div class="card"><div class="empty" style="padding:36px 16px"><span class="big">⭐</span>아직 ‘다시 가고 싶은 곳’으로 표시한 기록이 없어요<div style="margin-top:4px;font-size:12px;color:var(--muted)">기록·맛집에 ‘또 갈래요’·‘또 가고 싶음’을 남기면 여기에 모여요</div></div></div>`;
       return `<div class="card"><div class="empty" style="padding:36px 16px"><span class="big">🔎</span>조건에 맞는 기록이 없어요</div></div>`;
     }
     const cardOf = m => isTrip(m) ? tripGroupCardHTML(m) : (isPlace(m) ? placeTimelineCardHTML(m) : memoryCardHTML(m));
+    /* v73 — 평점순 · 다시 가고 싶은 곳: 월별 묶음 없이 한 줄 머리말 + 정렬된 순서 그대로 */
+    if (sortMode) {
+      const head = sortMode === 'rating' ? '⭐ 평점순' : '⭐ 다시 가고 싶은 곳';
+      const sub = sortMode === 'rating' ? '별점 높은 순 · 미평가 뒤로' : '재방문 표시한 기록만';
+      return `<div class="d-month d-month-sort" id="mem-month-sort"><span>${head}</span><small>${list.length}개 · ${sub}</small></div>` + list.map(cardOf).join('');
+    }
     // v50 — ⭐ 즐겨찾기(고정) 항목은 맨 위 「⭐ 고정」 구분으로 모아 보여 주고, 나머지는 월별로 묶는다
     const pinned = list.filter(isPinnedRecord);
     const rest = pinned.length ? list.filter(m => !isPinnedRecord(m)) : list;
@@ -5480,6 +5580,38 @@
     for (const arr of map.values()) arr.sort(calItemSort);
     return map;
   }
+  /* v73 — 📅 날짜 칸 사진 썸네일: 그 날짜에 사진이 있는 기록·맛집·세부 일정·여행의 대표 사진 1장(없으면 '') */
+  function calDayPhotoId(ds, items) {
+    if (!TRIP_YMD_RE.test(String(ds || ''))) return '';
+    const its = items || [];
+    // 1) 그 날짜에 걸친 기록 (일반 기록 · 여행 기록) — 사진 목록 첫 장
+    for (const it of its) {
+      if (it.kind === 'memory' && it.m) {
+        const list = recordPhotoList(it.m);
+        if (list.length && list[0].id) return list[0].id;
+      }
+    }
+    // 2) 그 날짜의 맛집·카페
+    for (const m of (S.data.places || [])) {
+      if (m.start_date !== ds) continue;
+      const list = recordPhotoList(m);
+      if (list.length && list[0].id) return list[0].id;
+    }
+    // 3) 그 날짜의 세부 일정(__sub__) 사진 (소유 · 여행 사진 참조)
+    for (const m of (S.data.subs || [])) {
+      const s = subParse(m);
+      if (s.date !== ds) continue;
+      const ph = subPhotosOf(m, s).find(p => p && p.id);
+      if (ph) return ph.id;
+    }
+    // 4) 그 날짜에 걸친 여행(__trip__) — 대표 사진(갤러리 첫 장)
+    for (const it of its) {
+      if (it.kind !== 'trip' || !it.m) continue;
+      const gal = tripGalleryOf(it.m, tripParse(it.m));
+      if (gal.length && gal[0].id) return gal[0].id;
+    }
+    return '';
+  }
   function calMonthState() {
     const today = todayKST();
     if (!S.calYm || !/^\d{4}-\d{2}$/.test(S.calYm)) S.calYm = today.slice(0, 7);
@@ -5527,13 +5659,16 @@
       if (ds === sel) cls.push('sel');
       const shifts = items.filter(it => it.kind === 'shift');
       const others = items.filter(it => it.kind !== 'shift');
+      const thumbId = calDayPhotoId(ds, items);
+      if (thumbId) cls.push('has-thumb');
       const badges = shifts.map(it => shiftBadgeHTML(it.m, false)).join('');
       const dots = others.slice(0, 3).map(it => `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`).join('')
         + (others.length > 3 ? `<span class="d-cal-more">+${others.length - 3}</span>` : '');
       const evs = items.length
         ? `<span class="d-cal-evs">${items.slice(0, 2).map(it => `<span class="d-cal-evline">${esc(calShortTitle(it))}</span>`).join('')}</span>` : '';
-      cells += `<button type="button" class="${cls.join(' ')}" data-act="cal-day" data-date="${ds}" id="cal-cell-${ds}" aria-pressed="${ds === sel}" aria-label="${esc(shortDate(ds))}${items.length ? ' · 일정 ' + items.length + '개' : ''}">` +
+      cells += `<button type="button" class="${cls.join(' ')}" data-act="cal-day" data-date="${ds}" id="cal-cell-${ds}" aria-pressed="${ds === sel}" aria-label="${esc(shortDate(ds))}${items.length ? ' · 일정 ' + items.length + '개' : ''}${thumbId ? ' · 사진' : ''}">` +
         `<span class="d-calnum">${dnum}</span>` +
+        (thumbId ? `<span class="d-cal-thumb" id="cal-thumb-${ds}" aria-hidden="true"><img data-photo="${esc(thumbId)}" data-thumb="1" alt="" loading="lazy" decoding="async"></span>` : '') +
         `<span class="d-calshifts">${badges}</span>` +
         `<span class="d-caldots">${dots}</span>${evs}</button>`;
     }
@@ -6419,6 +6554,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <p class="d-set-desc">한 해 동안 함께한 날·여행·맛집·사진을 한 장 카드로 모아 PNG로 저장하거나 공유해요.</p>
         <button class="btn btn-primary btn-sm" type="button" data-act="recap-open" id="set-recap-open-btn">🎄 ${curY} 결산 보기</button>
       </section>
+      <section class="card d-set-card" id="set-album-card">
+        <div class="d-set-head"><h3>🖼️ 사진 앨범</h3></div>
+        <p class="d-set-desc">모든 기록·맛집·카페·여행·세부 일정의 사진을 최신순 3열 격자로 모아 봐요. 유형·연도·월로 골라 보고 사진을 누르면 그 기록이 바로 열려요.</p>
+        <button class="btn btn-primary btn-sm" type="button" data-act="album-open" id="set-album-open-btn">🖼️ 사진 앨범 열기</button>
+      </section>
       <section class="card d-set-card" id="set-stats-card">
         <div class="d-set-head"><h3>📊 우리의 한 해 통계</h3></div>
         <p class="d-set-desc">그동안 남긴 기록·사진·다녀온 시·도와 월별 기록을 한눈에 모아 봐요.</p>
@@ -6812,7 +6952,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   function tripPhotosSectionHTML(m, t) {
     const tp = t || tripParse(m);
-    const gal = tripGalleryOf(m, tp); // v72 — 여행 자체 사진 + 세부 일정·연결 항목 사진을 중복 없이 모아 본다
+    const gal = tripGalleryOf(m, tp); // v72 — 여행 자체 사진 + 세부 일정·연결 항목 사진을 중복 없이 모아 본다 · v73 출처 배지
     const coverId = tripCoverPhotoId(m, tp);
     const input = `<input type="file" id="trip-photo-input" class="d-exif-input" accept="image/*" multiple data-change="trip-photos" tabindex="-1" aria-hidden="true">`;
     if (!gal.length) {
@@ -6821,26 +6961,140 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           ${input}
         </section>`;
     }
-    /* v69 — ⭐ 대표 사진을 맨 앞에 배치(갤러리 순서 그대로) · 각 썸네일에 출처 뱃지 · 여행 자체 사진에만 「⭐ 대표」 버튼 */
-    const subCount = gal.filter(g => g.src !== 'trip').length;
-    return `<section class="d-trip-photos-sec" id="trip-view-photos-sec" aria-label="여행 사진">
+    /* v69 — ⭐ 대표 사진을 맨 앞에 배치(갤러리 순서 그대로) · v73 — 모든 썸네일에 출처 배지(여행 전체 / 일정·장소명 + '+N') · ☑️ 선택 모드 */
+    const g = tripGalState(m.id);
+    const selOn = !!g.on;
+    const attachedCount = gal.filter(x => x.atts && x.atts.length).length;
+    return `<section class="d-trip-photos-sec${selOn ? ' is-selecting' : ''}" id="trip-view-photos-sec" aria-label="여행 사진">
         <div class="d-trip-photos-head">
           <span class="d-trip-photos-title">📷 여행 사진 <span class="cnt" id="trip-photo-count">${gal.length}장</span></span>
+          <button type="button" class="d-trip-photos-selbtn${selOn ? ' on' : ''}" data-act="trip-photo-select" id="trip-photo-select-btn" aria-pressed="${selOn}" aria-label="${selOn ? '사진 선택 끝내기' : '사진 선택하기'}">${selOn ? '선택 끝내기' : '☑️ 선택'}</button>
           <button type="button" class="d-trip-photos-add" data-act="trip-photo-add" data-id="${esc(m.id)}" id="trip-photo-add-btn">＋ 사진</button>
         </div>
-        <div class="d-trip-photos-strip" id="trip-photo-strip">
-          ${gal.map((g, idx) => {
-            const own = g.src === 'trip';
-            const isCover = own && g.id === coverId;
-            return `<div class="d-trip-photo-cell${isCover ? ' is-cover' : ''}${own ? '' : ' is-' + g.src}" id="trip-photo-cell-${esc(g.id)}" data-photo-cell="${esc(g.id)}" data-src="${esc(g.src)}">
-            <button type="button" class="d-trip-photo" data-act="photo-zoom" data-idx="${idx}" id="trip-photo-${esc(g.id)}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기"><img data-photo="${esc(g.id)}" data-thumb="1" alt="${esc(m.title || '여행')} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>
-            ${g.label ? `<span class="d-trip-photo-src" title="출처: ${esc(g.label)}">${esc(g.label)}</span>` : ''}
-            ${own ? `<button type="button" class="d-trip-cover-btn${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(g.id)}" id="trip-cover-btn-${esc(g.id)}" aria-pressed="${isCover}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${isCover ? '대표 사진' : '대표 사진으로 지정'}" title="${isCover ? '대표 사진' : '대표 사진으로 지정'}">${isCover ? '⭐ 대표' : '⭐'}</button>` : ''}
+        <div class="d-trip-photos-strip${selOn ? ' sel-mode' : ''}" id="trip-photo-strip">
+          ${gal.map((x, idx) => {
+            const own = !!x.own;
+            const isCover = own && x.id === coverId;
+            const picked = selOn && g.ids.includes(x.id);
+            const hasAtt = !!(x.atts && x.atts.length);
+            const label = x.label || (own ? '여행 전체' : '연결');
+            const fullLabel = (x.labels && x.labels.length) ? x.labels.join(' / ') : label;
+            const srcCls = own ? ' is-own' : (' is-' + x.src);
+            /* v73 — 배지를 두 줄로 나눠 한눈에 읽히게: 「DAY 2 ·」 / 「전망대 산책」 · 여러 곳 연결이면 +N */
+            const rep = x.rep || (own ? '여행 전체' : '연결');
+            const exN = Number(x.extra) || 0;
+            const cutPos = rep.indexOf(' · ');
+            const bL1 = cutPos > 0 ? (rep.slice(0, cutPos) + ' ·' + (exN ? ` <b class="d-trip-src-extra">+${exN}</b>` : '')) : esc(rep);
+            const bL2 = cutPos > 0 ? esc(rep.slice(cutPos + 3)) : (exN ? `<b class="d-trip-src-extra">+${exN}</b>` : '');
+            return `<div class="d-trip-photo-cell${isCover ? ' is-cover' : ''}${srcCls}${selOn ? ' sel-mode' : ''}${picked ? ' sel-on' : ''}" id="trip-photo-cell-${esc(x.id)}" data-photo-cell="${esc(x.id)}" data-src="${esc(x.src)}" data-own="${own ? '1' : '0'}" data-label="${esc(label)}">
+            <button type="button" class="d-trip-photo" data-act="photo-zoom" data-idx="${idx}" id="trip-photo-${esc(x.id)}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기${selOn ? ' · 선택 토글' : ''} · 출처 ${esc(fullLabel)}"><img data-photo="${esc(x.id)}" data-thumb="1" alt="${esc(m.title || '여행')} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>
+            ${own ? `<button type="button" class="d-trip-cover-btn${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(x.id)}" id="trip-cover-btn-${esc(x.id)}" aria-pressed="${isCover}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${isCover ? '대표 사진' : '대표 사진으로 지정'}" title="${isCover ? '대표 사진' : '대표 사진으로 지정'}">${isCover ? '⭐ 대표' : '⭐'}</button>` : ''}
+            ${selOn ? `<button type="button" class="d-trip-selbox${picked ? ' on' : ''}" data-act="trip-photo-check" data-photo-id="${esc(x.id)}" id="trip-photo-check-${esc(x.id)}" role="checkbox" aria-checked="${picked}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${picked ? '선택 해제' : '선택'}">${picked ? '✓' : ''}</button>` : ''}
+            <span class="d-trip-photo-src${hasAtt ? ' is-linked' : ' is-own'}" id="trip-photo-src-${esc(x.id)}" title="출처: ${esc(fullLabel)}" data-label="${esc(label)}"><span class="d-trip-src-l1">${bL1}</span>${bL2 ? `<span class="d-trip-src-l2">${bL2}</span>` : ''}</span>
           </div>`; }).join('')}
         </div>
-        ${subCount ? `<div class="d-trip-photos-note" id="trip-photo-note">🧩 세부 일정·연결 항목 사진 ${subCount}장이 함께 모여 있어요</div>` : ''}
+        ${attachedCount ? `<div class="d-trip-photos-note" id="trip-photo-note">🧩 일정·연결 항목에 묶인 사진 ${attachedCount}장이 함께 모여 있어요</div>` : ''}
         ${input}
       </section>`;
+  }
+  /* v73 — ☑️ 선택한 사진 일괄 작업 바 · 피커 (세부 일정 photo_ids · 연결 맛집·기록 photo_links 에 한 번에 연결) */
+  function tripGalBarHTML(m) {
+    const g = tripGalState(m.id);
+    if (!g.on || g.pick) return '';
+    const gal = tripGalleryOf(m, tripParse(m));
+    const n = g.ids.length;
+    const allOn = gal.length > 0 && gal.every(x => g.ids.includes(x.id));
+    const dis = (g.busy || !n) ? ' disabled' : '';
+    return `<div class="d-trip-selbar" id="trip-photo-selbar" role="region" aria-label="선택한 사진 일괄 작업">
+        <b class="d-trip-selbar-cnt" id="trip-selbar-count">${n}장 선택</b>
+        <button type="button" class="d-trip-selbar-btn" data-act="trip-photo-select-all" id="trip-photo-selectall-btn" aria-pressed="${allOn}"${g.busy ? ' disabled' : ''}>${allOn ? '전체 해제' : '전체 선택'}</button>
+        <button type="button" class="d-trip-selbar-btn primary" data-act="trip-photo-bulk-pick" id="trip-photo-bulk-pick-btn"${dis}>📅 일정에 넣기</button>
+        <button type="button" class="d-trip-selbar-btn" data-act="trip-photo-bulk-cancel" id="trip-photo-bulk-cancel-btn"${g.busy ? ' disabled' : ''}>취소</button>
+        <button type="button" class="d-trip-selbar-btn" data-act="trip-photo-bulk-save" id="trip-photo-bulk-save-btn"${dis}>💾 저장</button>
+      </div>`;
+  }
+  function tripBulkPickHTML(m) {
+    const g = tripGalState(m.id);
+    if (!g.on || !g.pick) return '';
+    const tg = tripPhotoTargets(m);
+    const n = g.ids.length;
+    const item = x => `<button type="button" class="lb-pick-item" data-act="trip-photo-bulk-assign" data-target-kind="${esc(x.kind)}" data-target-id="${esc(x.id)}" id="bulk-pick-${esc(x.kind)}-${esc(x.id)}"><span class="ico" aria-hidden="true">${esc(x.icon)}</span><span>${esc(x.title)}<small>${esc(x.sub || '')}</small></span><span class="arr" aria-hidden="true">›</span></button>`;
+    return `<div class="lb-pick d-trip-bulk-pick" id="trip-bulk-pick" role="dialog" aria-label="일정에 넣을 대상 선택">
+        <div class="lb-pick-head"><b>📅 선택한 사진 ${n}장을 어디에 넣을까요?</b><button type="button" class="icon-btn" data-act="trip-photo-bulk-pick-close" id="trip-bulk-pick-close" aria-label="닫기">✕</button></div>
+        <div class="lb-pick-sub">사진을 다시 올리지 않고 고른 일정·항목의 사진으로 한 번에 연결해요</div>
+        ${tg.subs.length ? `<div class="lb-pick-grp">🧩 이 여행의 세부 일정</div><div class="lb-pick-list">${tg.subs.map(item).join('')}</div>` : ''}
+        ${tg.links.length ? `<div class="lb-pick-grp">🔗 연결된 맛집·기록</div><div class="lb-pick-list">${tg.links.map(item).join('')}</div>` : ''}
+        ${(!tg.subs.length && !tg.links.length) ? `<div class="lb-pick-empty">연결할 세부 일정이나 맛집·기록이 없어요. 먼저 이 여행에 일정을 추가해 주세요.</div>` : ''}
+      </div>`;
+  }
+  let tripPhotoBulkBusy = false;
+  /* 선택한 사진 N장을 한 번에 세부 일정(photo_ids) 또는 연결 맛집·기록(photo_links)에 참조 연결 — 중복 자동 제외 · 기존 v72 저장 경로 재사용(스키마 변경 0) */
+  async function assignTripPhotosBulk(targetKind, targetId) {
+    if (tripPhotoBulkBusy || !targetId || !S.modal || S.modal.type !== 'trip-view') return;
+    const tripId = S.modal.id;
+    const trip = (S.data.trips || []).find(x => x.id === tripId); if (!trip) return;
+    const g = tripGalState(tripId);
+    const sel = g.ids.slice(); if (!sel.length) return;
+    const t = tripParse(trip);
+    tripPhotoBulkBusy = true; g.busy = true; renderModalKeepScroll();
+    try {
+      if (targetKind === 'sub') {
+        const rec = (S.data.subs || []).find(x => x.id === targetId); if (!rec) throw new Error('세부 일정을 찾을 수 없어요');
+        const sx = subParse(rec);
+        const ids = (sx.photo_ids || []).slice();
+        const fresh = sel.filter(p => !ids.includes(p));
+        if (!fresh.length) { tripPhotoBulkBusy = false; g.busy = false; g.pick = false; renderModalKeepScroll(); toast('이미 이 일정에 연결된 사진이에요'); return; }
+        fresh.forEach(p => { if (ids.length < 60) ids.push(p); });
+        const memo = subMemoEncode({ parentId: sx.parentId, time: sx.time, place: sx.place, memo: sx.memo, lat: sx.lat, lng: sx.lng, kind: sx.kind, order: sx.order, stayMin: sx.stayMin, stayType: sx.stayType, checkIn: sx.checkIn, checkOut: sx.checkOut, bookingNo: sx.bookingNo, url: sx.url, amount: sx.amount, addr: sx.addr, sido: sx.sido, sigungu: sx.sigungu, done: sx.done, doneAt: sx.doneAt, photoIds: ids });
+        if (memo.length > 5000) throw new Error('저장할 내용이 너무 길어요');
+        const r = await saveDateMemory({ id: rec.id, title: rec.title || sx.title || '세부 기록', start_date: rec.start_date || sx.date, end_date: null, sido: null, sigungu: null, location: null, tag: SUB_TAG, author_label: rec.author_label || currentAuthor(), memo });
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '저장할 내용이 너무 길어요' : '일정에 연결하지 못했어요');
+        await loadData();
+        const gNow = tripGalState(tripId); gNow.on = false; gNow.ids = []; gNow.pick = false; gNow.busy = false;
+        renderModalKeepScroll();
+        toast(`사진 ${fresh.length}장을 「${sx.title || '세부 기록'}」 일정에 연결했어요`);
+      } else {
+        const rec = (S.data.memories || []).find(x => x.id === targetId) || (S.data.places || []).find(x => x.id === targetId);
+        if (!rec) throw new Error('연결할 기록을 찾을 수 없어요');
+        const cur = (t.photoLinks && t.photoLinks[targetId]) || [];
+        const fresh = sel.filter(p => !cur.includes(p));
+        if (!fresh.length) { tripPhotoBulkBusy = false; g.busy = false; g.pick = false; renderModalKeepScroll(); toast('이미 이 기록에 연결된 사진이에요'); return; }
+        const nextLinks = Object.assign({}, t.photoLinks || {}); nextLinks[targetId] = cur.concat(fresh).slice(0, 60);
+        const next = Object.assign({}, t, { pin: !!t.pin, photoLinks: nextLinks });
+        const memo = tripMemoEncode(next);
+        if (memo.length > 5000) throw new Error('저장할 내용이 너무 길어요');
+        const payload = { id: trip.id, title: trip.title || '', start_date: t.start || trip.start_date, end_date: t.end || null, location: t.region ? t.region.slice(0, 200) : null, memo, tag: TRIP_TAG, author_label: trip.author_label || currentAuthor(), sido: null, sigungu: null };
+        const r = await saveDateMemory(payload);
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '저장할 내용이 너무 길어요' : '일정에 연결하지 못했어요');
+        await loadData();
+        const gNow = tripGalState(tripId); gNow.on = false; gNow.ids = []; gNow.pick = false; gNow.busy = false;
+        renderModalKeepScroll();
+        toast(`사진 ${fresh.length}장을 「${rec.title || '기록'}」에 연결했어요`);
+      }
+    } catch (e) {
+      tripPhotoBulkBusy = false;
+      if (g) g.busy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      try { await loadData(); } catch (e2) { }
+      renderModalKeepScroll();
+      toast(e && e.message ? e.message : '사진을 연결하지 못했어요', true);
+    } finally { tripPhotoBulkBusy = false; }
+  }
+  async function tripGalBulkSave() {
+    if (!S.modal || S.modal.type !== 'trip-view') return;
+    const trip = (S.data.trips || []).find(x => x.id === S.modal.id); if (!trip) return;
+    const g = tripGalState(trip.id); if (!g.ids.length) return;
+    const gal = tripGalleryOf(trip, tripParse(trip));
+    const ids = gal.filter(x => g.ids.includes(x.id)).map(x => x.id);
+    if (!ids.length) return;
+    const ds = tripParse(trip).start || todayKST();
+    let ok = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const done = await downloadPhotoById(ids[i], `우리-기록-${ds}-${i + 1}`);
+      if (done) ok++;
+      await new Promise(r => setTimeout(r, 160));
+    }
+    toast(ok === ids.length ? `사진 ${ok}장을 기기에 저장했어요` : `사진 ${ok}/${ids.length}장을 저장했어요`, ok === 0);
   }
   function tripPhotoPickHTML(m) {
     if (!(S.modal && S.modal.zoom && S.modal.photoPick)) return '';
@@ -6862,7 +7116,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!(S.modal && S.modal.zoom) || !gal.length) return '';
     const idx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, gal.length - 1));
     const ph = gal[idx]; if (!ph) return '';
-    const own = ph.src === 'trip';
+    const own = !!ph.own; // v73 — 여행 자체 사진 여부(출처 배지와 별개)
     const isCover = own && tripCoverPhotoId(m, tripParse(m)) === ph.id;
     const canPick = tripPhotoTargets(m).subs.length + tripPhotoTargets(m).links.length > 0;
     return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
@@ -7118,6 +7372,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           ${tripSubSectionHTML(m)}
           ${chkSecHtml}
           ${tripAddSheetHTML(m, t)}
+          ${tripGalBarHTML(m)}
+          ${tripBulkPickHTML(m)}
+          ${tripGalState(m.id).on ? `<div class="d-trip-sel-spacer" aria-hidden="true"></div>` : ''}
           <div class="modal-foot d-tripv-foot" style="margin-top:16px">
             <span class="spacer"></span>
             <button type="button" class="btn btn-primary" data-act="trip-edit" data-id="${esc(m.id)}" id="trip-view-edit-btn"${tripBusy ? ' disabled' : ''}>수정</button>
@@ -7550,7 +7807,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const g = placeGroupsAll().find(x => x.key === key);
     if (!g) { toast('장소를 찾을 수 없어요', true); return; }
     S.tlPlaceGroup = key;
-    S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all';
+    S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all'; S.tlSort = 'latest';
     S.memView = 'timeline';
     pushHist('view:timeline');
     render(); window.scrollTo(0, 0);
@@ -7563,6 +7820,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const timelineTotal = memories.length + (S.data.places || []).length + (S.data.trips || []).length; // v64 — 여행 묶음 카드 포함
     if (S.memView === 'settings') return settingsHTML();
     if (S.memView === 'places') return placesViewHTML(); // v72 — 📍 장소별 모아보기
+    if (S.memView === 'album') return (window.OurLogAlbum ? window.OurLogAlbum.viewHTML() : ''); // v73 — 🖼️ 사진 앨범
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
     if (S.memView === 'calendar') return calendarViewHTML();
     if (S.memView === 'place') return placeTabHTML();
@@ -7583,7 +7841,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </div>
         </div></div>`;
     } else {
-      const filterBar = timelineTotal ? buildFilterHTML() + timelineTypeChipsHTML() : '';
+      const filterBar = timelineTotal ? buildFilterHTML() + timelineTypeChipsHTML() + timelineSortChipsHTML() : '';
       // v36 — 타임라인 도구 칩 줄 제거: ✅ 체크리스트는 🧳 여행 탭으로, 📊 통계는 ⚙️ 설정 탭으로 옮겨
       // 검색(필터 열기)과 타임라인 목록이 바로 이어지게 한다(기록 추가·사진·카메라 작성은 우측 하단 FAB 메뉴).
       body = `
@@ -8381,6 +8639,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
 
   function renderModal() {
     const root = $('#modal-root'); if (!root) return;
+    /* v73 — 여행 상세를 벗어나면 사진 선택 모드 상태를 버린다 */
+    if (S.tripGal && !(S.modal && S.modal.type === 'trip-view' && S.tripGal.tripId === S.modal.id)) S.tripGal = null;
     let html = '';
     if (exitConfirmOpen) {
       html = exitConfirmModalHTML();
@@ -8459,6 +8719,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         else S.modal = null;
       } else if (S.modal.type === 'recap') { // v70 — 🎄 '우리의 2026' 연말 결산 카드
         html = recapModalHTML();
+      } else if (S.modal.type === 'album-photo') { // v73 — 🖼️ 사진 앨범 상세(라이트박스)
+        html = window.OurLogAlbum ? window.OurLogAlbum.photoModalHTML(S.modal.idx) : '';
+        if (!html) S.modal = null;
       }
     }
     clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
@@ -14151,7 +14414,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         pinsNearbyReset(); // v71
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
         S.tlTripOpen = {}; // v64
-        S.tlType = 'all'; S.tripAddSheet = false; S.tlPlaceGroup = null; // v67 · v72
+        S.tlType = 'all'; S.tripAddSheet = false; S.tlPlaceGroup = null; S.tlSort = 'latest'; S.tripGal = null; // v67 · v72 · v73
         selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
         S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] };
@@ -14561,14 +14824,80 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'comment-add': await addComment(el.dataset.id); break;
       case 'comment-delete': await deleteComment(el.dataset.id); break;
       case 'search-clear': { S.memQuery = ''; render(); const inp = $('#mem-search'); if (inp) { try { inp.focus(); } catch (e) { } } break; }
-      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all'; S.tlPlaceGroup = null; render(); break; }
+      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all'; S.tlPlaceGroup = null; S.tlSort = 'latest'; render(); break; }
       /* v67 — 타임라인 유형별 모아보기 칩 (전체 · 일상 · 맛집 · 카페 · 여행 · 커스텀) */
       case 'tl-type': {
         const v = String(el.dataset.val || 'all');
         S.tlType = (v === 'all') ? 'all' : v;
         S.tlPlaceGroup = null; // v72 — 유형 칩을 누르면 장소별 필터는 풀린다
+        S.tlSort = 'latest';   // v73 — 유형을 바꾸면 보조 정렬은 최신순으로
         if (S.selMode) selExit();
         keepScrollRender();
+        break;
+      }
+      /* v73 — ⭐ 맛집·카페 보조 정렬/필터: 최신순 | 평점순 | 다시 가고 싶은 곳 */
+      case 'tl-sort': {
+        const v = String(el.dataset.val || 'latest');
+        S.tlSort = (v === 'rating' || v === 'revisit') ? v : 'latest';
+        if (S.selMode) selExit();
+        keepScrollRender();
+        break;
+      }
+      /* ── v73 — 🖼️ 사진 앨범 (격자 모아보기 · album.js) ── */
+      case 'album-open': {
+        if (S.modal && S.modal.type === 'gsearch') { S.modal = null; histLastKey = ''; renderModal(); }
+        if (S.selMode) selExit();
+        if (S.fabOpen) setFabOpen(false);
+        S.selDone = null;
+        S.memView = 'album';
+        pushHist('view:album');
+        render(); window.scrollTo(0, 0);
+        break;
+      }
+      case 'album-back': { S.memView = 'timeline'; pushHist('view:timeline'); render(); window.scrollTo(0, 0); break; }
+      case 'album-type': {
+        if (window.OurLogAlbum) { window.OurLogAlbum.setType(el.dataset.val || 'all'); keepScrollRender(); }
+        break;
+      }
+      case 'album-photo': {
+        if (!window.OurLogAlbum) break;
+        S.modal = { type: 'album-photo', idx: Math.max(0, Number(el.dataset.idx) || 0) };
+        pushHist('modal:album-photo'); renderModal();
+        break;
+      }
+      case 'album-prev': {
+        if (window.OurLogAlbum && S.modal && S.modal.type === 'album-photo') {
+          const n = window.OurLogAlbum.filtered().length;
+          if (n > 1) { S.modal.idx = ((S.modal.idx || 0) - 1 + n) % n; renderModal(); }
+        }
+        break;
+      }
+      case 'album-next': {
+        if (window.OurLogAlbum && S.modal && S.modal.type === 'album-photo') {
+          const n = window.OurLogAlbum.filtered().length;
+          if (n > 1) { S.modal.idx = ((S.modal.idx || 0) + 1) % n; renderModal(); }
+        }
+        break;
+      }
+      case 'album-lightbox-close': {
+        if (S.modal && S.modal.type === 'album-photo') { S.modal = null; histLastKey = ''; renderModal(); }
+        break;
+      }
+      case 'album-open-record': {
+        const kind = String(el.dataset.kind || ''), id = String(el.dataset.id || '');
+        if (!id) break;
+        if (kind === 'trip') { S.modal = { type: 'trip-view', id }; pushHist('modal:trip-view'); renderModal(); }
+        else if (kind === 'place') { S.modal = { type: 'place-view', id, from: 'album', tripId: null, photoIdx: 0, zoom: false }; pushHist('modal:place-view'); renderModal(); }
+        else if (kind === 'mem') { S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false, from: 'album' }; pushHist('modal:mem-view'); renderModal(); }
+        break;
+      }
+      case 'album-save': {
+        if (!window.OurLogAlbum) break;
+        const list = window.OurLogAlbum.filtered();
+        const i = Math.max(0, Math.min(Number(el.dataset.idx) || 0, list.length - 1));
+        const e = list[i]; if (!e) break;
+        const okDl = await downloadPhotoById(e.photoId, `우리-기록-${e.date || todayKST()}-${i + 1}`);
+        toast(okDl ? '사진을 기기에 저장했어요' : '사진을 저장하지 못했어요', !okDl);
         break;
       }
       /* ── v72 — 📍 장소별 모아보기 ── */
@@ -15225,10 +15554,56 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'photo-pick': S.modal.photoIdx = Number(el.dataset.idx) || 0; renderModal(); break;
       case 'photo-zoom': {
         if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view' && S.modal.type !== 'trip-view') || S.modal.zoom) break;
+        /* v73 — 여행 사진 갤러리 ☑️ 선택 모드에서는 사진을 누르면 크게 보기 대신 선택 토글 */
+        if (S.modal.type === 'trip-view') {
+          const gSel = tripGalState(S.modal.id);
+          if (gSel.on) {
+            const trp = (S.data.trips || []).find(x => x.id === S.modal.id);
+            const gl = trp ? tripGalleryOf(trp, tripParse(trp)) : [];
+            const px = gl[Math.max(0, Math.min(Number(el.dataset.idx) || 0, gl.length - 1))];
+            if (px) { tripGalToggle(px.id); renderModalKeepScroll(); }
+            break;
+          }
+        }
         if (el.dataset && el.dataset.idx != null && el.dataset.idx !== '') S.modal.photoIdx = Math.max(0, Number(el.dataset.idx) || 0);
         S.modal.zoom = true; S.modal.photoPick = false; pushHist('zoom'); renderModal();
         break;
       }
+      /* v73 — ☑️ 여행 사진 갤러리 선택 모드 · 일괄 일정에 넣기 */
+      case 'trip-photo-select': {
+        if (!S.modal || S.modal.type !== 'trip-view') break;
+        const g = tripGalState(S.modal.id);
+        g.on = !g.on; g.ids = []; g.pick = false;
+        renderModalKeepScroll();
+        break;
+      }
+      case 'trip-photo-check': {
+        if (S.modal && S.modal.type === 'trip-view') { tripGalToggle(el.dataset.photoId || ''); renderModalKeepScroll(); }
+        break;
+      }
+      case 'trip-photo-select-all': {
+        if (!S.modal || S.modal.type !== 'trip-view') break;
+        const trip = (S.data.trips || []).find(x => x.id === S.modal.id); if (!trip) break;
+        const g = tripGalState(trip.id);
+        const ids = tripGalleryOf(trip, tripParse(trip)).map(x => x.id);
+        g.ids = (ids.length && ids.every(id => g.ids.includes(id))) ? [] : ids.slice();
+        renderModalKeepScroll();
+        break;
+      }
+      case 'trip-photo-bulk-cancel': {
+        if (S.modal && S.modal.type === 'trip-view') { const g = tripGalState(S.modal.id); g.on = false; g.ids = []; g.pick = false; renderModalKeepScroll(); }
+        break;
+      }
+      case 'trip-photo-bulk-pick': {
+        if (S.modal && S.modal.type === 'trip-view') { const g = tripGalState(S.modal.id); if (g.ids.length) { g.pick = true; renderModalKeepScroll(); } }
+        break;
+      }
+      case 'trip-photo-bulk-pick-close': {
+        if (S.modal && S.modal.type === 'trip-view') { const g = tripGalState(S.modal.id); g.pick = false; renderModalKeepScroll(); }
+        break;
+      }
+      case 'trip-photo-bulk-assign': { await assignTripPhotosBulk(el.dataset.targetKind || '', el.dataset.targetId || ''); break; }
+      case 'trip-photo-bulk-save': { await tripGalBulkSave(); break; }
       case 'photo-save': { // v72 — 💾 보고 있는 원본 사진을 기기에 바로 저장
         const pid = el.dataset.photoId || '';
         const rec = modalPhotoRecord();
@@ -15523,6 +15898,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
       else if (k === 'mem-author') { S.memAuthor = el.value; render(); }
       else if (k === 'mem-tag') { S.memTag = el.value; render(); }
+      /* v73 — 🖼️ 사진 앨범 연도/월 선택 */
+      else if (k === 'album-year') { if (window.OurLogAlbum) { window.OurLogAlbum.setYear(el.value); keepScrollRender(); } }
+      else if (k === 'album-month') { if (window.OurLogAlbum) { window.OurLogAlbum.setMonth(el.value); keepScrollRender(); } }
       else if (k === 'mem-photos') { const files = Array.from(el.files || []); try { el.value = ''; } catch (e) { } if (files.length) await addPhotoFiles(files); }
       else if (k === 'place-photos') { await addPhotoFiles(el.files, S.placeDraft); try { el.value = ''; } catch (e) { } }
       else if (k === 'sub-photos') { await addPhotoFiles(el.files, S.subDraft); try { el.value = ''; } catch (e) { } }
@@ -16216,6 +16594,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       placeGroupsAll, tripGalleryOf, recordPhotoList, subPhotosOf, tripPhotoTargets, buildZipIndexHTML, zipStore, crc32: zipCrc32, placeGroupKey,
       backfill: () => undefined,
     };
+    /* v73 — 앨범·달력 썸네일·평점순/재방문 필터·여행 사진 일괄 연결 단위 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV73 = {
+      recordRatingOf, recordRevisitOf, tlApplySort, tlSortVisible, timelineDisplayItems, calDayPhotoId, tripGalleryOf, tripGalState,
+      albumEntries: () => (window.OurLogAlbum ? window.OurLogAlbum.entries() : []),
+      albumFiltered: () => (window.OurLogAlbum ? window.OurLogAlbum.filtered() : []),
+      albumState: () => (window.OurLogAlbum ? window.OurLogAlbum.getState() : null),
+    };
     /* v71 — 🧭 가까운 내 기록 단위 검증용 읽기 전용 훅(거리 계산·정렬만 노출 · 위치 저장·전송 없음) */
     window.__ourlogV71 = {
       haversine: (a, b, c, d) => (window.OurLogPins ? window.OurLogPins.haversine(a, b, c, d) : null),
@@ -16240,6 +16625,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       loadKakaoMaps,
       dayMapResolveCoord,
       helpers: { placeParse, placeRateSummary, placeCatLabel, placeCatIcon, placeKakaoIdOfUrl, subParse, isCandSub, subCoords, subKindIcon2, isStaySub, tripParse, recordTypeOf, memExtra, memoryDate, dateKey, shortDate, fullDateLabel, starsText },
+    });
+  }
+
+  /* v73 — 신규 모듈 album.js(🖼️ 사진 앨범)에 date.js 헬퍼·상태 접근을 연결한다 */
+  if (window.OurLogAlbum && typeof window.OurLogAlbum.init === 'function') {
+    window.OurLogAlbum.init({
+      getData: () => S.data,
+      today: () => todayKST(),
+      memoryDate, recordTypeOf, tripParse, subParse, subPhotosOf,
+      shortDate, fullDateLabel,
     });
   }
 
