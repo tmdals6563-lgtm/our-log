@@ -2717,3 +2717,155 @@ html[data-theme="dark"] .d-sub-dayempty{background:var(--gray);color:var(--sub)}
 html[data-theme="dark"] .d-tp-membadge{background:#12283a;color:#7fc4f5}
 html[data-theme="dark"] .d-tp-linknote.d-tp-convnote{background:#12283a;color:#9ad3fa}
 html[data-theme="dark"] .d-tp-convnote small{color:var(--sub)}
+
+/* ═══════════════════════════════════════════
+   v59 — 🏨 숙소 타임라인 통합 · 🧹 세부 기록 슬림화 · 📷 여행 사진 갤러리
+   ═══════════════════════════════════════════ */
+/* ── 세부 기록 섹션 헤더 1줄 + 슬림 진행률 ── */
+.d-sub-head{gap:6px;margin-bottom:6px}
+.d-sub-heading{gap:5px;font-size:14px}
+.d-sub-prog{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:var(--sub);line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.d-sub-prog-bar{flex:none;width:34px;height:5px;border-radius:999px;background:var(--gray2);overflow:hidden;display:inline-block}
+.d-sub-prog-bar i{display:block;height:100%;border-radius:999px;background:#1f9d62}
+.d-sub-prog.all b{color:#1f7a4d}
+.d-sub-warn-sum{margin-left:auto;height:24px}
+/* ── DAY 칩: 1줄 가로 스크롤 슬림 칩 ── */
+.d-sub-days{flex-wrap:nowrap;overflow-x:auto;gap:4px;padding:4px 0 5px;margin:-4px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.d-sub-days::-webkit-scrollbar{display:none}
+.d-sub-daypill{height:26px;padding:0 10px;font-size:11px;flex:none}
+/* ── 세부 기록 타임라인·카드 슬림화 ── */
+.d-sub-tl{gap:5px}
+.d-sub-dayitems{gap:5px}
+.d-sub-card{gap:6px;border-radius:11px;padding:7px 8px}
+.d-sub-main{gap:6px}
+.d-sub-rail{width:44px;padding-top:0}
+.d-sub-tl-time{font-size:12px}
+.d-sub-tl-date{font-size:9.5px}
+.d-sub-title{font-size:13px}
+.d-sub-place{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-sub-memo{font-size:11.5px;line-height:1.4;-webkit-line-clamp:2;color:var(--sub)}
+.d-sub-photos{margin-top:2px;gap:4px}
+.d-sub-photos img{width:38px;height:38px;border-radius:8px}
+.d-sub-moreimgs{width:38px;height:38px;border-radius:8px;font-size:10.5px}
+.d-sub-donebox{width:21px;height:21px;font-size:12px;margin-top:0}
+.d-sub-nextbadge,.d-sub-donepeg{font-size:9.5px;padding:1px 5px}
+/* 작은 길찾기 아이콘 (카드 오른쪽) */
+.d-sub-navicon{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;border:1px solid var(--gray2);background:var(--surface-2);color:var(--sub);font-size:13px;line-height:1;text-decoration:none}
+.d-sub-navicon:hover{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+/* 구간 거리·이동시간: 조용한 회색 1줄 (⋮ 5.4km · 약 12분) */
+.d-sub-seg{min-height:16px;margin:-2px 0;padding-left:6px;gap:4px;flex-wrap:wrap;row-gap:2px}
+.d-seg-quiet{display:inline-flex;align-items:center;gap:4px;padding:1px 4px;border:0;border-radius:6px;background:transparent;color:var(--sub);font-size:10.5px;font-weight:700;line-height:1.3;white-space:nowrap;text-decoration:none;font-variant-numeric:tabular-nums}
+.d-seg-quiet:hover{color:var(--rose-d);background:var(--rose-bg)}
+.d-seg-dots{font-size:11px;font-weight:800;color:var(--muted);line-height:1}
+.d-seg-go{font-size:9.5px;opacity:.75}
+.d-sub-seg .d-sub-warn{min-height:18px;margin:0;padding:0 7px;font-size:10px}
+/* ── 🏨 숙소 카드 (타임라인 안 · 컴팩트 1~2줄) ── */
+.d-sub-card-stay{flex-direction:column;gap:0;padding:7px 8px;border-color:#ffd9a8;background:linear-gradient(180deg,#fffaf1,#fff)}
+.d-stay-main{width:100%}
+.d-stay-chip{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:800;color:#8a5a00;background:#ffefd2;border-radius:6px;padding:1px 6px;line-height:1.5;white-space:nowrap}
+.d-stay-when{color:var(--sub);white-space:normal}
+.d-stay-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-left:50px;margin-top:3px;min-width:0}
+.d-stay-bookrow{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:var(--sub);line-height:1.4;min-width:0;overflow-wrap:anywhere}
+.d-stay-no{color:var(--text);font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.d-stay-copybtn{flex:none;height:19px;padding:0 6px;border-radius:6px;border:1px solid #e6c07a;background:#fff;color:#7a4f00;font-family:inherit;font-size:10px;font-weight:800;cursor:pointer;line-height:1}
+.d-stay-copybtn:hover{background:#fff3d8}
+.d-stay-mini{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:6px;border:1px solid var(--gray2);background:var(--surface-2);color:var(--sub);font-size:10px;font-weight:800;text-decoration:none;line-height:1;white-space:nowrap}
+.d-stay-mini:hover{border-color:var(--rose);color:var(--rose-d)}
+.d-stay-addr{border:0;background:transparent;padding:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* 체크아웃 날 작은 1줄 표기 */
+.d-sub-checkout{display:flex;align-items:center;gap:6px;width:100%;min-height:28px;padding:3px 8px;border:1px dashed #ffd9a8;border-radius:9px;background:#fffaf1;color:var(--sub);font-family:inherit;font-size:11px;font-weight:700;text-align:left;line-height:1.3;cursor:pointer}
+.d-sub-checkout:hover{background:#fff3df}
+.d-sub-checkout-ico{flex:none;font-size:12px;line-height:1}
+.d-sub-checkout-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)}
+.d-sub-checkout-txt b{color:var(--text);font-weight:800}
+.d-sub-checkout-time{flex:none;font-size:10.5px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
+/* ── 📍 가볼 후보: 1줄 접이식 (기본 접힘) ── */
+.d-cand-sec{margin:7px 0 0;border:1px solid #bcd7ff;background:var(--blue-bg,#f3f8ff);border-radius:10px;padding:2px 8px;min-width:0}
+.d-cand-toggle{display:flex;align-items:center;gap:5px;width:100%;min-height:28px;padding:2px 0;border:0;background:transparent;color:var(--text);font-family:inherit;font-size:12px;font-weight:800;letter-spacing:-.01em;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-cand-toggle-ico{flex:none;font-size:12px;line-height:1}
+.d-cand-toggletxt{flex:1;min-width:0;display:inline-flex;align-items:baseline;gap:4px;color:#1c5fb8;white-space:nowrap}
+.d-cand-toggle .cnt{font-size:10.5px;font-weight:800;color:#1c5fb8;background:#dcebff;border-radius:6px;padding:0 6px;line-height:1.5}
+.d-cand-arr{flex:none;font-size:10.5px;color:#3f6ea8;font-weight:800}
+.d-cand-body[hidden]{display:none}
+.d-cand-body{padding:2px 0 6px;min-width:0}
+.d-cand-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;min-width:0}
+.d-cand-foot .d-cand-hint{margin-top:0;flex:1;min-width:0}
+.d-cand-foot .d-cand-addbtn{margin-left:auto;height:26px;padding:0 8px;font-size:10.5px}
+/* ── 수정 모달: [📍 일정 | 🏨 숙소] 유형 세그먼트 + 정돈된 관리 줄 ── */
+.d-sub-modes{display:flex;gap:4px;padding:3px;margin:0 0 10px;border-radius:12px;background:var(--gray);min-width:0}
+.d-sub-modebtn{flex:1;min-width:0;height:34px;border:0;border-radius:9px;background:transparent;color:var(--sub);font-family:inherit;font-size:12.5px;font-weight:800;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-modebtn.on{background:var(--surface);color:var(--rose-d);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.d-sub-edit-ops{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 2px;padding-top:8px;border-top:1px dashed var(--line)}
+.d-sub-oprow{display:inline-flex;gap:4px}
+.d-sub-opbtn{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:30px;padding:0 9px;border-radius:9px;border:1px solid var(--gray2);background:var(--surface-2);color:var(--sub);font-family:inherit;font-size:11px;font-weight:800;line-height:1.2;text-decoration:none;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.d-sub-opbtn:hover:not(:disabled){border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+.d-sub-opbtn:disabled{opacity:.38;cursor:default}
+.d-sub-opcand{border-color:#bcd7ff;background:#f3f8ff;color:#15509e}
+.d-sub-opcand:hover:not(:disabled){border-color:#5fa0ff;background:#dcebff;color:#15509e}
+/* ── 📷 여행 사진 갤러리 (trip-view 상단) ── */
+.d-trip-photos-sec{margin:8px 0 2px;min-width:0}
+.d-trip-photos-empty{padding:0}
+.d-trip-photos-cta{display:flex;align-items:center;gap:5px;width:100%;min-height:34px;padding:0 10px;border:1px dashed var(--gray2);border-radius:10px;background:var(--surface-2);color:var(--sub);font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-trip-photos-cta:hover{border-color:var(--rose);color:var(--rose-d);background:var(--rose-bg)}
+.d-trip-photos-ctatxt{flex:1;min-width:0}
+.d-trip-photos-cta small{flex:none;font-size:11px;font-weight:800;color:var(--rose-d)}
+.d-trip-photos-head{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.d-trip-photos-title{flex:1;min-width:0;font-size:12.5px;font-weight:800;color:var(--text);letter-spacing:-.01em;display:inline-flex;align-items:baseline;gap:5px}
+.d-trip-photos-title .cnt{font-size:10.5px;font-weight:800;color:var(--sub)}
+.d-trip-photos-add{flex:none;height:28px;padding:0 9px;border-radius:999px;border:1.5px solid #ffc9d4;background:var(--rose-bg);color:var(--rose-d);font-family:inherit;font-size:11px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-trip-photos-add:hover{background:var(--rose-weak)}
+.d-trip-photos-add:active{transform:scale(.97)}
+.d-trip-photos-strip{display:flex;gap:5px;overflow-x:auto;padding:1px 0 3px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.d-trip-photos-strip::-webkit-scrollbar{display:none}
+.d-trip-photo{flex:none;width:74px;height:74px;padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--gray);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-trip-photo:active{transform:scale(.97)}
+.d-trip-photo img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s}
+.d-trip-photo img.loaded{opacity:1}
+.d-tripd-photo-sec{margin-top:12px}
+.d-trip-edit-photo-grid{margin-top:2px}
+/* 라이트박스 사진 삭제 (여행 사진) */
+.lb-del{position:absolute;left:50%;bottom:74px;transform:translateX(-50%);height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(20,24,30,.6);color:#fff;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;z-index:3}
+.lb-del:hover{background:rgba(210,60,80,.8)}
+/* ── 🌙 v59 다크 모드 ── */
+html[data-theme="dark"] .d-sub-prog{color:var(--sub)}
+html[data-theme="dark"] .d-sub-prog-bar{background:#243040}
+html[data-theme="dark"] .d-sub-prog.all b{color:#5fe0b4}
+html[data-theme="dark"] .d-sub-navicon{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-sub-navicon:hover{background:var(--rose-bg);border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="dark"] .d-seg-quiet{color:var(--sub)}
+html[data-theme="dark"] .d-seg-quiet:hover{background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-seg-dots{color:var(--muted)}
+html[data-theme="dark"] .d-sub-card-stay{background:linear-gradient(180deg,#231d12,#161d26);border-color:#5a4720}
+html[data-theme="dark"] .d-stay-chip,
+html[data-theme="dark"] .d-stay-copybtn{background:#3a2f16;border-color:#6b5520;color:#ffd27a}
+html[data-theme="dark"] .d-stay-copybtn:hover{background:#4a3c1c}
+html[data-theme="dark"] .d-stay-mini{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-stay-mini:hover{border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="dark"] .d-sub-checkout{background:#231d12;border-color:#5a4720;color:var(--sub)}
+html[data-theme="dark"] .d-sub-checkout-txt b,
+html[data-theme="dark"] .d-stay-no{color:var(--text)}
+html[data-theme="dark"] .d-cand-sec{border-color:#2d5a78;background:var(--blue-bg,#122033)}
+html[data-theme="dark"] .d-cand-toggletxt,
+html[data-theme="dark"] .d-cand-arr{color:#8fc0ff}
+html[data-theme="dark"] .d-cand-toggle .cnt{color:#8fc0ff;background:#16283f}
+html[data-theme="dark"] .d-sub-modes{background:#1a222c}
+html[data-theme="dark"] .d-sub-modebtn{color:var(--sub)}
+html[data-theme="dark"] .d-sub-modebtn.on{background:#10161d;color:var(--rose-d)}
+html[data-theme="dark"] .d-sub-opbtn{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-sub-opbtn:hover:not(:disabled){background:var(--rose-bg);border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="dark"] .d-sub-opcand{background:#16283f;border-color:#2d5a78;color:#8fc0ff}
+html[data-theme="dark"] .d-trip-photos-cta{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-trip-photos-cta:hover{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-trip-photos-cta small{color:var(--rose-d)}
+html[data-theme="dark"] .d-trip-photos-add{border-color:#5c303a;background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-trip-photos-add:hover{background:#452530}
+html[data-theme="dark"] .d-trip-photo{background:#1a222c}
+
+/* v59 추가 보정 — sub-edit 날짜 2칸 가로 넘침 0 · 라이트 활성 칩/배지 대비 ≥3 */
+.d-sub-edit-modal .field-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.d-sub-edit-modal .field-row .field{min-width:0}
+.d-sub-edit-modal .field-row input{min-width:0;width:100%;box-sizing:border-box}
+html[data-theme="light"] .d-sub-daypill.on{background:var(--rose-d);border-color:var(--rose-d);color:#fff}
+html[data-theme="light"] .d-sub-daypill.on:hover{background:var(--rose-d);color:#fff}
+html[data-theme="light"] .d-sub-nextbadge{background:var(--rose-d)}
+.d-sub-rail{overflow:hidden}
