@@ -2970,3 +2970,70 @@ html[data-theme="dark"] .d-share-url{background:var(--surface-2);color:var(--sub
   body.d-detail-modal .modal-backdrop{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
   body.d-detail-modal .modal-body{padding-bottom:24px}
 }
+
+/* ═══════════════════════════════════════════
+   v63 — ⠿ 여행 일정 드래그 앤 드롭 · 📊 DAY 헤더 요약 · ⏱️ 시간·날짜 빠른 변경 시트 · 📅 기간 외 연결 DAY 배치
+   ═══════════════════════════════════════════ */
+/* ── ⠿ 드래그 핸들 (카드 왼쪽 가장자리 · 조용한 회색 · 끌 때만 또렷하게) ── */
+.d-sub-card.d-dnd-card{position:relative;padding-left:26px}
+.d-dnd-handle{position:absolute;left:0;top:0;bottom:0;width:24px;display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:10px 0 0 10px;background:transparent;color:#77838f;font-family:inherit;font-size:15px;font-weight:800;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.d-dnd-handle:hover{color:var(--rose-d);background:var(--rose-bg)}
+.d-dnd-handle:active{cursor:grabbing;color:var(--rose-d)}
+.d-sub-card.d-dnd-source{opacity:.32}
+.d-sub-card.d-dnd-source .d-dnd-handle{color:var(--rose-d)}
+body.d-dnd-dragging{user-select:none;-webkit-user-select:none}
+body.d-dnd-dragging .d-month-hint{display:none}
+.d-dnd-ghost{position:fixed!important;z-index:300;pointer-events:none;border-radius:11px;box-shadow:0 14px 34px rgba(25,31,40,.3);opacity:.94;will-change:transform;transform-origin:center}
+.d-dnd-line{height:3px;margin:1px 2px;border-radius:999px;background:#2f80ff;box-shadow:0 0 0 3px rgba(47,128,255,.2);pointer-events:none}
+.d-sub-daygroup.d-dnd-over{background:rgba(47,128,255,.06);outline:2px solid #2f80ff;outline-offset:2px;border-radius:12px}
+html[data-theme="dark"] .d-dnd-handle{color:var(--muted)}
+html[data-theme="dark"] .d-dnd-ghost{box-shadow:0 14px 34px rgba(0,0,0,.55)}
+html[data-theme="dark"] .d-dnd-line{background:#5b9cf8;box-shadow:0 0 0 3px rgba(91,156,248,.22)}
+html[data-theme="dark"] .d-sub-daygroup.d-dnd-over{background:rgba(91,156,248,.1);outline-color:#5b9cf8}
+/* ── 📊 DAY 헤더 요약 칩 (3곳 · 14.2km · 약 25분) ── */
+.d-trip-daysum{align-self:flex-start;display:inline-flex;align-items:center;max-width:100%;margin:-3px 1px 0;padding:1px 8px;border-radius:999px;background:#e8f4fd;color:#0369a1;font-size:10.5px;font-weight:800;line-height:1.55;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .d-trip-daysum{background:#14324a;color:#7cc4f8}
+/* ── ⏱️ 시간 배지 버튼 (카드 왼쪽 레일 · 누르면 빠른 변경 시트) ── */
+.d-sub-rail.d-sub-timebtn{flex:none;width:auto;min-width:44px;max-width:64px;align-items:flex-start;justify-content:center;padding:0 2px;margin:0;border:0;border-radius:8px;background:transparent;font-family:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-timebtn:hover{background:var(--rose-bg)}
+.d-sub-timebtn:active{transform:scale(.97)}
+.d-sub-timeuntimed{font-size:10px;font-weight:800;color:var(--sub);letter-spacing:-.03em;line-height:1.45;white-space:nowrap}
+/* 연결 맛집·기록 카드: 바깥 div(카드) 안의 본문 버튼 */
+.d-sub-card-link .d-sub-main.d-link-main{align-items:center}
+.d-sub-card-link .d-sub-main.d-link-main:hover{background:transparent}
+html[data-theme="dark"] .d-sub-timebtn:hover{background:var(--rose-bg)}
+/* ── 📅 기간 외 연결 → 원탭 DAY 배치 칩 ── */
+.d-sub-outrow{display:flex;align-items:center;gap:4px;min-width:0}
+.d-sub-outrow .d-sub-outlink{flex:1;min-width:0;width:auto}
+.d-sub-outdays{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px;max-width:54%}
+.d-sub-outday{flex:none;height:26px;padding:0 8px;border-radius:8px;border:1.5px solid #bcd7ff;background:#f3f8ff;color:#15509e;font-family:inherit;font-size:10.5px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sub-outday:hover{background:#dcebff}
+.d-sub-outday:active{transform:scale(.96)}
+html[data-theme="dark"] .d-sub-outday{background:#16283f;border-color:#2d5a78;color:#8fc0ff}
+html[data-theme="dark"] .d-sub-outday:hover{background:#1d3550}
+/* ── ⏱️ 빠른 변경 시트 ── */
+.d-qt-backdrop{position:fixed;inset:0;z-index:160;display:flex;align-items:flex-end;justify-content:center;padding:16px 12px calc(16px + env(safe-area-inset-bottom));background:rgba(15,20,25,.44);animation:fadeIn .12s}
+.d-qt-sheet{width:100%;max-width:430px;max-height:calc(100vh - 40px);overflow-y:auto;background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:0 20px 60px rgba(0,0,0,.28);padding:14px 16px 14px;min-width:0}
+.d-qt-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.d-qt-title{margin:0;font-size:14.5px;font-weight:800;letter-spacing:-.02em;color:var(--text);line-height:1.35}
+.d-qt-item{margin:2px 0 2px;font-size:12px;font-weight:700;color:var(--sub);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-qt-row{display:flex;flex-direction:column;gap:6px;margin-top:10px;min-width:0}
+.d-qt-label{font-size:11.5px;font-weight:800;color:var(--sub);line-height:1.3}
+.d-qt-timewrap{display:flex;align-items:center;gap:6px;min-width:0}
+.d-qt-time{flex:1;min-width:0;height:38px;box-sizing:border-box}
+.d-qt-chips{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.d-qt-chip{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:0 11px;border-radius:999px;border:1.5px solid var(--gray2);background:var(--surface-2);color:var(--sub);font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-qt-chip:hover{border-color:var(--rose);color:var(--rose-d)}
+.d-qt-chip.on{border-color:var(--rose);background:var(--rose-weak);color:var(--rose-d)}
+.d-qt-chip:disabled{opacity:.5;cursor:default}
+.d-qt-daychip{min-height:34px;border-radius:12px;padding:0 10px}
+.d-qt-daychip b{font-weight:800}
+.d-qt-daychip small{font-size:10.5px;font-weight:700;opacity:.82;font-variant-numeric:tabular-nums}
+.d-qt-foot{display:flex;align-items:center;gap:8px;margin-top:14px}
+.d-qt-foot .spacer{flex:1}
+html[data-theme="dark"] .d-qt-sheet{border-color:var(--line);background:var(--surface)}
+html[data-theme="dark"] .d-qt-chip{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-qt-chip.on{border-color:var(--rose);background:var(--rose-weak);color:var(--rose-d)}
+@media (min-width:761px){
+  .d-qt-backdrop{align-items:center;padding-bottom:16px}
+}

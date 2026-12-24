@@ -161,7 +161,7 @@
   /* ── 🧳 여행(__trip__) 메타 파싱 헬퍼 — memo JSON 을 유연하게 읽는다 ── */
   const TRIP_YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
   function tripParse(m) {
-    const out = { start: '', end: '', region: '', note: '', plan: [], checklist: [], pin: false };
+    const out = { start: '', end: '', region: '', note: '', plan: [], checklist: [], pin: false, ord: {} };
     const s0 = String((m && m.start_date) || '');
     const e0 = String((m && m.end_date) || '');
     out.start = TRIP_YMD_RE.test(s0) ? s0 : '';
@@ -175,6 +175,10 @@
       if (Array.isArray(js.plan)) out.plan = js.plan.map(p => ({ day: Math.max(1, Math.round(Number(p && p.day) || 1)), text: String((p && p.text) || '') })).filter(p => p.text.trim());
       if (Array.isArray(js.checklist)) out.checklist = js.checklist.map(c => ({ text: String((c && c.text) || ''), done: !!(c && c.done) })).filter(c => c.text.trim());
       if (js.pin) out.pin = true; // v50 — ⭐ 즐겨찾기 고정(옵셔널 키)
+      // v63 — 선택 키: 연결 맛집·기록(__place__/__mem__)의 DAY 안 수동 순서 { 'place:<id>': n, 'mem:<id>': n } — 드래그로 바꾸면 저장
+      if (js.ord && typeof js.ord === 'object' && !Array.isArray(js.ord)) {
+        Object.keys(js.ord).forEach(k => { const v = js.ord[k]; const n = Number(v); if (v != null && v !== '' && isFinite(n)) out.ord[String(k)] = Math.round(n * 1000) / 1000; });
+      }
     }
     if (!out.region) out.region = String((m && m.location) || '').trim();
     if (!out.start && out.end) out.start = out.end;
@@ -191,6 +195,12 @@
       note: String(tr.note || '').trim(),
     };
     if (tr.pin) obj.pin = true; // v50 — ⭐ 즐겨찾기 고정(옵셔널 키 · 없으면 예전 봉투 그대로)
+    // v63 — 선택 키: 연결 맛집·기록의 DAY 안 수동 순서(드래그) — 없으면 예전 봉투 그대로
+    if (tr.ord && typeof tr.ord === 'object' && !Array.isArray(tr.ord)) {
+      const oo = {};
+      Object.keys(tr.ord).forEach(k => { const v = tr.ord[k]; const n = Number(v); if (v != null && v !== '' && isFinite(n)) oo[String(k)] = Math.round(n * 1000) / 1000; });
+      if (Object.keys(oo).length) obj.ord = oo;
+    }
     return JSON.stringify(obj);
   }
   function tripEntries() {
@@ -1175,6 +1185,9 @@
     // v49 — 선택 키(있을 때만): 같은 날짜 안 수동 순서(order) — ↑↓ 버튼으로 바꾸면 저장
     const od = Number(o && o.order);
     if (o && o.order != null && o.order !== '' && isFinite(od)) obj.order = Math.round(od * 1000) / 1000;
+    // v63 — 선택 키(있을 때만): 체류 시간(분 · 시간 배지 빠른 변경에서 고른 30/60/90/120 … · 없으면 종류별 기본값)
+    const sm = Number(o && o.stayMin);
+    if (o && o.stayMin != null && o.stayMin !== '' && isFinite(sm) && sm >= 0 && sm <= 1440) obj.stayMin = Math.round(sm);
     // v51 — 선택 키(있을 때만): 가볼 후보(bucket) · 다녀옴 완료 체크(done·doneAt) · 숙소·예약(kind='stay' 의 stayType·checkIn·checkOut·bookingNo·url)
     if (o && o.bucket === 'candidate') obj.bucket = 'candidate';
     if (o && o.done) { obj.done = true; if (o.doneAt) obj.doneAt = String(o.doneAt).slice(0, 40); }
@@ -1193,7 +1206,7 @@
   function subParse(m) {
     const rs = TRIP_YMD_RE.test(String((m && m.start_date) || '')) ? String(m.start_date) : (m && m.created_at ? dateKey(m.created_at) : '');
     const out = {
-      id: (m && m.id) || '', parentId: '', time: '', place: '', memo: '', lat: null, lng: null, kind: '', order: null,
+      id: (m && m.id) || '', parentId: '', time: '', place: '', memo: '', lat: null, lng: null, kind: '', order: null, stayMin: null,
       bucket: '', done: false, doneAt: '', stayType: '', checkIn: '', checkOut: '', bookingNo: '', url: '',
       addr: '', sido: '', sigungu: '', // v52 — 장소 선택 주소 · 2026 행정구역(옵셔널 키)
       title: String((m && m.title) || ''), date: rs, author: String((m && m.author_label) || '').trim(),
@@ -1213,6 +1226,9 @@
           out.kind = String(o.kind || '');
           const od = Number(o.order);
           if (o.order != null && o.order !== '' && isFinite(od)) out.order = od;
+          // v63 — 옵셔널 키: 체류 시간(분)
+          const sm = Number(o.stayMin);
+          if (o.stayMin != null && o.stayMin !== '' && isFinite(sm) && sm >= 0 && sm <= 1440) out.stayMin = Math.round(sm);
           // v51 — 옵셔널 키: 가볼 후보 · 완료 체크 · 숙소·예약
           if (o.bucket === 'candidate') out.bucket = 'candidate';
           if (o.done === true) { out.done = true; out.doneAt = String(o.doneAt || ''); }
@@ -1394,7 +1410,7 @@
   /* 파싱된 세부 기록 → 저장용 봉투(옵셔널 키 그대로 보존 + extra 덮어쓰기) */
   function subEnvOf(s, extra) {
     const o = Object.assign({}, s, extra || {});
-    return subMemoEncode({ parentId: o.parentId, time: o.time, place: o.place, memo: o.memo, lat: o.lat, lng: o.lng, kind: o.kind, order: o.order, bucket: o.bucket, done: o.done, doneAt: o.doneAt, stayType: o.stayType, checkIn: o.checkIn, checkOut: o.checkOut, bookingNo: o.bookingNo, url: o.url, addr: o.addr, sido: o.sido, sigungu: o.sigungu });
+    return subMemoEncode({ parentId: o.parentId, time: o.time, place: o.place, memo: o.memo, lat: o.lat, lng: o.lng, kind: o.kind, order: o.order, stayMin: o.stayMin, bucket: o.bucket, done: o.done, doneAt: o.doneAt, stayType: o.stayType, checkIn: o.checkIn, checkOut: o.checkOut, bookingNo: o.bookingNo, url: o.url, addr: o.addr, sido: o.sido, sigungu: o.sigungu });
   }
   function stayWhenText(v) {
     const t = String(v || '').trim(); if (!t) return '';
@@ -1512,20 +1528,27 @@
     const lk = tripLinkedSplit(tr);
     return subEntryCount(pid) + lk.inCount + tripLegacyPlanLines(pid).length;
   }
-  /* 연결 맛집·기록 카드 — DAY 타임라인 안 (탭 → place-view / mem-view) */
+  /* v63 — ⠿ 드래그 핸들 (카드 왼쪽 가장자리 · touch-action:none 은 CSS) */
+  function dndHandleHTML(label) {
+    return `<button type="button" class="d-dnd-handle" data-dnd-handle="1" aria-label="${esc(label || '일정')} 드래그해서 순서·날짜 옮기기" title="⠿ 잡고 끌어서 순서·날짜 옮기기"><span aria-hidden="true">⠿</span></button>`;
+  }
+  /* 연결 맛집·기록 카드 — DAY 타임라인 안 (탭 → place-view / mem-view · v63 ⠿ 드래그 앤 드롭) */
   function tripLinkCardHTML(it, tripId, prefix) {
     const isPlace = it.kind === 'place';
     const attrs = isPlace
       ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`
       : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`;
-    return `<button type="button" class="d-sub-card d-sub-card-link${isPlace ? ' is-place' : ' is-mem'}" ${attrs} id="${esc(prefix || 'sub-link-card')}-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 이 여행에 연결됨">
-        <span class="d-sub-rail" aria-hidden="true"><small class="d-sub-tl-date">${esc(railDateText(it.date))}</small></span>
-        <span class="d-sub-body">
-          <span class="d-sub-titlerow"><b class="d-sub-title">${it.icon} ${esc(it.title)}</b><span class="d-sub-linktag">🔗 ${isPlace ? '맛집' : '기록'}</span></span>
-          ${it.sub ? `<span class="d-sub-place">${esc(it.sub)}</span>` : ''}
-        </span>
-        <span class="d-sub-editarr" aria-hidden="true">›</span>
-      </button>`;
+    return `<div class="d-sub-card d-sub-card-link${isPlace ? ' is-place' : ' is-mem'} d-dnd-card" id="dnd-link-${it.kind}-${esc(it.id)}" data-dnd-card="1" data-dnd-kind="link" data-dnd-id="${esc(it.id)}" data-dnd-linkkind="${esc(it.kind)}" data-dnd-date="${esc(it.date || '')}">
+        ${dndHandleHTML(it.title || '연결 항목')}
+        <button type="button" class="d-sub-main d-link-main" ${attrs} id="${esc(prefix || 'sub-link-card')}-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 이 여행에 연결됨">
+          <span class="d-sub-rail" aria-hidden="true"><small class="d-sub-tl-date">${esc(railDateText(it.date))}</small></span>
+          <span class="d-sub-body">
+            <span class="d-sub-titlerow"><b class="d-sub-title">${it.icon} ${esc(it.title)}</b><span class="d-sub-linktag">🔗 ${isPlace ? '맛집' : '기록'}</span></span>
+            ${it.sub ? `<span class="d-sub-place">${esc(it.sub)}</span>` : ''}
+          </span>
+          <span class="d-sub-editarr" aria-hidden="true">›</span>
+        </button>
+      </div>`;
   }
   /* 📌 기간 외 연결 — DAY 리스트 바로 아래 슬림 박스 (0개면 숨김 · 탭 → place-view / mem-view) */
   function tripOutLinksHTML(pid) {
@@ -1533,6 +1556,8 @@
     const out = tripLinkedSplit(tr).out;
     if (!out.length) return '';
     const thisYear = todayKST().slice(0, 4);
+    const start = subParentStart(pid) || '';
+    const days = (subParentDays(pid).dates || []);
     const rows = out.map(it => {
       const isPlace = it.kind === 'place';
       const attrs = isPlace
@@ -1540,12 +1565,19 @@
         : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(pid)}"`;
       const ds = String(it.date || '');
       const dateTxt = ds ? (ds.slice(0, 4) === thisYear ? shortDate(ds) : fullDateLabel(ds)) : '';
-      return `<button type="button" class="d-sub-outlink${isPlace ? ' is-place' : ' is-mem'}" ${attrs} id="outlink-card-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 기간 외 연결">
-          <span class="d-sub-outlink-ico" aria-hidden="true">${it.icon}</span>
-          <span class="d-sub-outlink-body"><b class="d-sub-outlink-title">${esc(it.title)}</b>${it.sub ? `<small class="d-sub-outlink-sub">${esc(it.sub)}</small>` : ''}</span>
-          ${dateTxt ? `<span class="d-sub-outlink-date">${esc(dateTxt)}</span>` : ''}
-          <span class="d-sub-editarr" aria-hidden="true">›</span>
-        </button>`;
+      /* v63 — 기간 외 연결 → 원탭 DAY 배치 칩 (여행 기간의 날짜들) */
+      const dayBtns = days.length
+        ? `<div class="d-sub-outdays" id="outlink-days-${it.kind}-${esc(it.id)}" role="group" aria-label="${esc(it.title)} DAY 날짜로 옮기기">${days.slice(0, 14).map((d, i) => { const lbl = subDayLabel(start, d); return `<button type="button" class="d-sub-outday" data-act="outlink-day-set" data-trip-id="${esc(pid)}" data-kind="${it.kind}" data-id="${esc(it.id)}" data-date="${esc(d)}" id="outlink-day-${it.kind}-${esc(it.id)}-${i}" aria-label="${esc(it.title)} ${esc(lbl)}로 옮기기" title="${esc(fullDateLabel(d))} · ${esc(lbl)}로 옮기기">${esc(lbl)}</button>`; }).join('')}</div>`
+        : '';
+      return `<div class="d-sub-outrow" id="outrow-${it.kind}-${esc(it.id)}">
+          <button type="button" class="d-sub-outlink${isPlace ? ' is-place' : ' is-mem'}" ${attrs} id="outlink-card-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 기간 외 연결">
+            <span class="d-sub-outlink-ico" aria-hidden="true">${it.icon}</span>
+            <span class="d-sub-outlink-body"><b class="d-sub-outlink-title">${esc(it.title)}</b>${it.sub ? `<small class="d-sub-outlink-sub">${esc(it.sub)}</small>` : ''}</span>
+            ${dateTxt ? `<span class="d-sub-outlink-date">${esc(dateTxt)}</span>` : ''}
+            <span class="d-sub-editarr" aria-hidden="true">›</span>
+          </button>
+          ${dayBtns}
+        </div>`;
     }).join('');
     return `<div class="d-sub-outlinks" id="trip-outlinks-${esc(pid)}" aria-label="기간 외 연결">
         <div class="d-sub-outhead"><span class="d-sub-outhead-txt">📌 기간 외 연결 <span class="cnt" id="trip-outlink-count">${out.length}개</span></span></div>
@@ -1555,6 +1587,8 @@
   /* v60 — 타임라인 통합 목록: 본 일정(plan) + 숙소(kind:stay · 체크인 날) + 체크아웃 표기 + 연결 맛집·기록(날짜 매칭) + 예전 텍스트 계획 */
   function timelineEntriesForDate(parentId, ds) {
     const out = [];
+    const tr = tripRecOfId(parentId);
+    const ordMap = tr ? (tripParse(tr).ord || {}) : {};
     for (const x of planSubsFor(parentId)) {
       if (String(x.s.date || '') !== ds) continue;
       out.push({ type: 'plan', x, date: ds, time: String(x.s.time || '00:00'), order: spotOrderVal(x.s), created: String(x.m.created_at || ''), id: x.m.id });
@@ -1565,11 +1599,13 @@
       const d2 = stayDateOf(x.s.checkOut);
       if (d2 && d2 !== d1 && d2 === ds) out.push({ type: 'checkout', x, date: ds, time: stayTimeOf(x.s.checkOut) || '00:00', order: null, created: String(x.m.created_at || '') + '~checkout', id: x.m.id + ':c' });
     }
-    const tr = tripRecOfId(parentId);
     if (tr) {
       const lk = tripLinkedSplit(tr);
       for (const it of (lk.inMap.get(ds) || [])) {
-        out.push({ type: 'link', it, date: ds, time: '', order: null, created: '', id: 'link-' + it.kind + '-' + it.id });
+        /* v63 — 연결 맛집·기록의 수동 순서는 여행 봉투(tripParse.ord)의 'place:<id>' / 'mem:<id>' */
+        const ov = ordMap[it.kind + ':' + it.id];
+        const on = (ov != null && ov !== '' && isFinite(Number(ov))) ? Number(ov) : null;
+        out.push({ type: 'link', it, date: ds, time: '', order: null, ord: on, created: '', id: 'link-' + it.kind + '-' + it.id });
       }
       for (const ln of tripLegacyPlanLines(parentId)) {
         if (ln.ds !== ds) continue;
@@ -1577,13 +1613,36 @@
       }
     }
     out.sort((a, b) => {
-      if (a.type === 'plan' && b.type === 'plan') return tripSpotCmp(a.x.s, b.x.s);
+      /* v63 — 일정(plan)과 연결 항목(link)은 한 줄기 순서(ord)로: 드래그로 매긴 order 가 명시 순서처럼 먼저 적용된다 */
+      const dra = (a.type === 'plan' || a.type === 'link');
+      const drb = (b.type === 'plan' || b.type === 'link');
+      const oa = a.type === 'plan' ? spotOrderVal(a.x.s) : (a.type === 'link' ? a.ord : null);
+      const ob = b.type === 'plan' ? spotOrderVal(b.x.s) : (b.type === 'link' ? b.ord : null);
+      if (dra && drb && (oa != null || ob != null)) { if (oa == null) return 1; if (ob == null) return -1; if (oa !== ob) return oa - ob; }
       const ta = a.time || '00:00', tb = b.time || '00:00';
       if (ta !== tb) return ta.localeCompare(tb);
-      if ((a.order != null) !== (b.order != null)) return a.order != null ? -1 : 1;
+      if ((oa != null) !== (ob != null)) return oa != null ? -1 : 1;
       return String(a.created || '').localeCompare(String(b.created || '')) || String(a.id).localeCompare(String(b.id));
     });
     return out;
+  }
+  /* v63 — 타임라인 항목 좌표 (일정·숙소 __sub__ / 연결 맛집·기록) */
+  function timelineEntryCoords(e) {
+    if (e.type === 'plan' || e.type === 'stay') return subCoords(e.x.s, e.x.m);
+    if (e.type === 'link') return tripLinkedCoords(e.it);
+    return null;
+  }
+  /* v63 — DAY 헤더 요약: 일정·숙소·연결 항목 수 → 좌표 2곳 이상이면 구간 거리·이동시간 합계 (예: 3곳 · 14.2km · 약 25분) */
+  function timelineDaySummary(pid, ds) {
+    const entries = timelineEntriesForDate(pid, ds);
+    const stops = entries.filter(e => e.type === 'plan' || e.type === 'link' || e.type === 'stay');
+    if (!stops.length) return { count: 0, text: '' };
+    const coords = [];
+    stops.forEach(e => { const c = timelineEntryCoords(e); if (c) coords.push(c); });
+    if (coords.length < 2) return { count: stops.length, text: `${stops.length}곳` };
+    let km = 0, mins = 0;
+    for (let i = 0; i < coords.length - 1; i++) { const seg = tripSegInfo(coords[i], coords[i + 1]); if (seg) { km += seg.km; mins += seg.mins; } }
+    return { count: stops.length, km, mins, text: `${stops.length}곳 · ${km.toFixed(1)}km · 약 ${mins}분` };
   }
   function timelineEntriesAll(parentId) {
     const tr = tripRecOfId(parentId);
@@ -1655,7 +1714,11 @@
 
   /* ── ③ ✅ 완료 체크·진행률 · ④ ⏰ 시간 겹침 경고 ── */
   function parseHm(t) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim()); if (!m) return null; const h = Number(m[1]), mi = Number(m[2]); if (h > 23 || mi > 59) return null; return h * 60 + mi; }
-  function subDwellMins(s) { const k = s && s.kind; if (k === 'cafe') return 45; if (k === 'bar') return 90; if (k === 'photo') return 20; return 60; }
+  /* v63 — 체류 시간: 빠른 변경에서 고른 stayMin(분)이 있으면 그 값, 없으면 종류별 기본값 */
+  function subDwellMins(s) {
+    if (s && s.stayMin != null && s.stayMin !== '' && isFinite(Number(s.stayMin))) return Math.max(0, Math.round(Number(s.stayMin)));
+    const k = s && s.kind; if (k === 'cafe') return 45; if (k === 'bar') return 90; if (k === 'photo') return 20; return 60;
+  }
   /* 인접한 두 본 일정: 앞 시작 + 체류 예상 + 두 스팟 간 이동(v49 Haversine×1.3) > 뒤 시작이면 경고 */
   function planGapInfo(a, b) {
     const ta = parseHm(a && a.s && a.s.time), tb = parseHm(b && b.s && b.s.time);
@@ -1693,10 +1756,28 @@
       </div>`;
   }
   /* v59 — 슬림 세부 기록 행: 완료 동그라미 + 행 탭(수정) + 작은 길찾기 아이콘만. ↑↓·보관·삭제는 수정 모달 안으로 정돈 */
-  function subCardHTML(m, s, c, isNext) {
+  function subCardHTML(m, s, c, isNext, opts) {
+    const o = opts || {};
     const phs = (m.photos || []);
     const ttl = s.title || '세부 기록';
     const done = !!s.done;
+    /* v63 — 여행 상세(trip-view) 타임라인 카드: 왼쪽 ⠿ 드래그 핸들 + 시간 배지(누르면 시간·체류시간·DAY 빠른 변경 시트) */
+    if (o.quick) {
+      return `<div class="d-sub-card d-dnd-card${done ? ' done' : ''}${isNext ? ' is-next' : ''}" id="sub-card-${esc(m.id)}" data-id="${esc(m.id)}" data-dnd-card="1" data-dnd-kind="plan" data-dnd-id="${esc(m.id)}" data-dnd-date="${esc(s.date || '')}">
+          ${dndHandleHTML(ttl)}
+          <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="sub-done" data-id="${esc(m.id)}" id="sub-done-${esc(m.id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(ttl)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
+          <button type="button" class="d-sub-rail d-sub-timebtn" data-act="sub-quick-time" data-id="${esc(m.id)}" id="sub-time-${esc(m.id)}" aria-label="${esc(ttl)} ${s.time ? esc(s.time) : '시간 미정'} · 시간·날짜 빠르게 변경" title="시간·체류 시간·DAY 빠르게 변경"><b class="d-sub-tl-time${s.time ? '' : ' d-sub-timeuntimed'}">${esc(s.time || '시간 미정')}</b><small class="d-sub-tl-date">${esc(railDateText(s.date))}</small></button>
+          <button type="button" class="d-sub-main" data-act="sub-edit" data-id="${esc(m.id)}" id="sub-edit-${esc(m.id)}" aria-label="${esc(ttl)} 수정">
+            <span class="d-sub-body">
+              <span class="d-sub-titlerow"><b class="d-sub-title">${subKindIcon(s.kind)} ${esc(ttl)}</b>${isNext ? `<span class="d-sub-nextbadge" id="sub-next-badge-${esc(m.id)}">다음 일정</span>` : ''}${done ? `<span class="d-sub-donepeg" id="sub-donepeg-${esc(m.id)}">다녀옴</span>` : ''}</span>
+              ${s.place ? `<span class="d-sub-place">📍 ${esc(s.place)}</span>` : ''}
+              ${s.memo ? `<span class="d-sub-memo">${esc(s.memo)}</span>` : ''}
+              ${phs.length ? `<span class="d-sub-photos">${phs.slice(0, 4).map((ph, n) => `<img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(ttl)} 사진 ${n + 1}">`).join('')}${phs.length > 4 ? `<em class="d-sub-moreimgs">+${phs.length - 4}</em>` : ''}</span>` : ''}
+            </span>
+          </button>
+          ${c ? `<a class="d-sub-navicon" id="sub-nav-${esc(m.id)}" href="${esc(kakaoToUrl(ttl, c))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(ttl)} 카카오맵 길찾기 (새 탭)" title="카카오맵 길찾기"><span aria-hidden="true">🧭</span></a>` : ''}
+        </div>`;
+    }
     return `<div class="d-sub-card${done ? ' done' : ''}${isNext ? ' is-next' : ''}" id="sub-card-${esc(m.id)}" data-id="${esc(m.id)}">
           <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="sub-done" data-id="${esc(m.id)}" id="sub-done-${esc(m.id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(ttl)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
           <button type="button" class="d-sub-main" data-act="sub-edit" data-id="${esc(m.id)}" id="sub-edit-${esc(m.id)}" aria-label="${esc(ttl)} 수정">
@@ -1877,11 +1958,7 @@
     const nextId = nextX ? nextX.m.id : '';
     let hasSeg = false;
     /* v60 — 연결 맛집·기록도 일정(__sub__)과 같은 구간 거리·이동시간 계산에 참여 (좌표가 있을 때만 · 숙소·체크아웃은 제외) */
-    const entryCoords = (e) => {
-      if (e.type === 'plan' || e.type === 'stay') return subCoords(e.x.s, e.x.m);
-      if (e.type === 'link') return tripLinkedCoords(e.it);
-      return null;
-    };
+    const entryCoords = (e) => timelineEntryCoords(e);
     const segAdapter = (e) => {
       if (e.type === 'plan') return e.x;
       const c = entryCoords(e) || {};
@@ -1904,7 +1981,7 @@
         }
         else {
           const x = e.x; const c = subCoords(x.s, x.m);
-          rows.push(subCardHTML(x.m, x.s, c, x.m.id === nextId));
+          rows.push(subCardHTML(x.m, x.s, c, x.m.id === nextId, { quick: !!trRec }));
         }
         if (i < entries.length - 1) {
           const e2 = entries[i + 1];
@@ -1935,12 +2012,14 @@
       const lbl = subDayLabel(parentStart, ds);
       const md = `${Number(String(ds).slice(5, 7))}/${Number(String(ds).slice(8, 10))}`;
       const dow = dowKR(ds);
+      const sum = trRec ? timelineDaySummary(parentId, ds) : { text: '' }; // v63 — DAY 헤더 요약 칩
       const rowsHtml = entries.length ? renderRows(entries) : `<div class="d-sub-dayempty" id="sub-dayempty-${esc(ds)}">아직 일정이 없어요 · ＋ 추가로 이 날 일정을 넣어 보세요</div>`;
       return `<section class="d-sub-daygroup" id="sub-daygroup-${esc(ds)}" data-date="${esc(ds)}">
           <div class="d-sub-dayhead" id="sub-dayhead-${esc(ds)}">
             <b class="d-sub-daylabel">${esc(lbl)}</b><span class="d-sub-daydate">· ${esc(md)} (${esc(dow)})</span><small class="d-sub-daycount">${entries.length}개</small>
             <button type="button" class="d-sub-dayadd" data-act="sub-add" data-parent-kind="${esc(kind)}" data-parent-id="${esc(parentId)}" data-date="${esc(ds)}" id="sub-dayadd-${esc(ds)}" aria-label="${esc(lbl)} ${esc(md)} 일정 추가">＋ 추가</button>
           </div>
+          ${sum.text ? `<div class="d-trip-daysum" id="sub-daysum-${esc(ds)}" aria-label="${esc(lbl)} 요약">${esc(sum.text)}</div>` : ''}
           ${entries.length ? `<div class="d-sub-dayitems">${rowsHtml}</div>` : rowsHtml}
         </section>`;
     }).join('');
@@ -1963,6 +2042,220 @@
     }
     const tl = subTimelineHTML(pid);
     return `${tl.pills}${tl.sortBar}${tl.preview}${tl.html}${cann}`;
+  }
+
+  /* ═══════════════ v63 — ⠿ 드래그 앤 드롭 · ⏱️ 시간·날짜 빠른 변경 · 📅 기간 외 연결 DAY 배치
+     · DB 스키마·RPC 무변경: __sub__ 봉투의 order·stayMin 옵셔널 키, 여행 봉투(_trp)의 ord 맵(연결 맛집·기록 순서), 기존 start_date 만 쓴다. */
+  function timelineEntryKey(e) {
+    if (e.type === 'plan') return 'plan:' + e.x.m.id;
+    if (e.type === 'link') return 'link:' + e.it.kind + ':' + e.it.id;
+    if (e.type === 'stay') return 'stay:' + e.x.m.id;
+    return '';
+  }
+  /* 드래그 대상: 본 일정(__sub__ plan) + 날짜 매칭 연결 맛집·기록(link). 숙소·체크아웃·예전 계획 줄은 제외 */
+  function timelineDayDraggables(pid, ds) {
+    return timelineEntriesForDate(pid, ds).filter(e => e.type === 'plan' || e.type === 'link');
+  }
+  /* 대상 DAY 맨 끝 순서값 — 그 날에 명시 order 가 이미 있을 때만 max+1, 없으면 null(시간 순 유지) */
+  function timelineNextOrdinal(pid, ds, excludeKey) {
+    const list = timelineDayDraggables(pid, ds).filter(e => timelineEntryKey(e) !== excludeKey);
+    let any = false, mx = -1;
+    list.forEach(e => { const o = e.type === 'plan' ? spotOrderVal(e.x.s) : e.ord; if (o != null && isFinite(Number(o))) { any = true; if (Number(o) > mx) mx = Number(o); } });
+    return any ? mx + 1 : null;
+  }
+
+  /* ── ⏱️ 일정 카드 시간 배지 → 빠른 변경 시트 (시간 · 체류 시간 · DAY 이동) ── */
+  const QUICK_STAY_OPTS = [
+    { v: '30', label: '30분' }, { v: '60', label: '1시간' }, { v: '90', label: '1시간 30분' }, { v: '120', label: '2시간' }, { v: '', label: '미정' },
+  ];
+  function openQuickTime(id) {
+    if (!id) return;
+    const rec = (S.data.subs || []).find(x => x.id === id); if (!rec) return;
+    const s = subParse(rec);
+    if (isStaySub(s) || isCandSub(s)) return;
+    S.quickTime = { id: rec.id, parentId: s.parentId, time: s.time || '', stayMin: s.stayMin != null ? s.stayMin : null, date: s.date || '', busy: false };
+    renderModalKeepScroll();
+  }
+  function tripQuickSheetHTML(tr) {
+    const q = S.quickTime; if (!q || q.parentId !== tr.id) return '';
+    const rec = (S.data.subs || []).find(x => x.id === q.id); if (!rec) return '';
+    const s = subParse(rec);
+    const dis = q.busy ? 'disabled' : '';
+    const start = subParentStart(tr.id) || '';
+    const days = subParentDays(tr.id).dates || [];
+    const curStay = q.stayMin == null ? '' : String(q.stayMin);
+    return `<div class="d-qt-backdrop" id="qt-backdrop" data-act="qt-backdrop"><div class="d-qt-sheet" id="quick-time-sheet" role="dialog" aria-modal="true" aria-labelledby="qt-title">
+        <div class="d-qt-head"><h3 class="d-qt-title" id="qt-title">⏱️ 시간·날짜 빠른 변경</h3><button type="button" class="icon-btn" data-act="sub-quick-close" id="qt-close-x" aria-label="닫기" ${dis}>✕</button></div>
+        <div class="d-qt-item" id="qt-item-title">${subKindIcon(s.kind)} ${esc(rec.title || '세부 기록')}</div>
+        <div class="d-qt-row"><label class="d-qt-label" for="qt-time">🕒 시간</label><div class="d-qt-timewrap"><input class="input d-qt-time" id="qt-time" type="time" data-qt="time" value="${esc(q.time || '')}" ${dis}><button type="button" class="d-qt-chip${q.time ? '' : ' on'}" data-act="sub-quick-timeclear" id="qt-time-clear" aria-pressed="${!q.time}" ${dis}>시간 미정</button></div></div>
+        <div class="d-qt-row"><span class="d-qt-label" id="qt-stay-label">⏳ 체류 시간</span><div class="d-qt-chips" id="qt-stay-chips" role="group" aria-labelledby="qt-stay-label">${QUICK_STAY_OPTS.map(o => `<button type="button" class="d-qt-chip${curStay === o.v ? ' on' : ''}" data-act="sub-quick-stay" data-val="${o.v}" id="qt-stay-${o.v || 'none'}" aria-pressed="${curStay === o.v}" ${dis}>${esc(o.label)}</button>`).join('')}</div></div>
+        ${days.length >= 2 ? `<div class="d-qt-row"><span class="d-qt-label" id="qt-day-label">📅 DAY 이동</span><div class="d-qt-chips" id="qt-day-chips" role="group" aria-labelledby="qt-day-label">${days.slice(0, 14).map((ds, i) => `<button type="button" class="d-qt-chip d-qt-daychip${q.date === ds ? ' on' : ''}" data-act="sub-quick-day" data-date="${esc(ds)}" id="qt-day-${i}" aria-pressed="${q.date === ds}" aria-label="${esc(subDayLabel(start, ds))} ${esc(shortDate(ds))}로 옮기기" ${dis}><b>${esc(subDayLabel(start, ds))}</b><small>${esc(railDateText(ds))} (${esc(dowKR(ds))})</small></button>`).join('')}</div></div>` : ''}
+        <div class="d-qt-foot"><span class="spacer"></span><button type="button" class="btn" data-act="sub-quick-close" id="qt-cancel-btn" ${dis}>취소</button><button type="button" class="btn btn-primary" data-act="sub-quick-save" id="qt-save-btn" ${dis}>${q.busy ? '저장 중…' : '저장'}</button></div>
+      </div></div>`;
+  }
+  async function saveQuickTime() {
+    const q = S.quickTime; if (!q || q.busy || subMoveBusy) return;
+    const rec = (S.data.subs || []).find(x => x.id === q.id);
+    if (!rec) { S.quickTime = null; renderModalKeepScroll(); return; }
+    const s = subParse(rec);
+    const timeEl = document.getElementById('qt-time');
+    const time = String((timeEl ? timeEl.value : q.time) || '').trim();
+    if (time && !/^\d{2}:\d{2}$/.test(time)) { toast('시간을 다시 확인해 주세요', true); return; }
+    const stayMin = (q.stayMin != null && isFinite(Number(q.stayMin))) ? Math.round(Number(q.stayMin)) : null;
+    const targetDate = TRIP_YMD_RE.test(String(q.date || '')) ? String(q.date) : s.date;
+    const dateChanged = targetDate !== s.date;
+    const timeChanged = time !== (s.time || '');
+    const stayChanged = stayMin !== (s.stayMin == null ? null : Number(s.stayMin));
+    if (!dateChanged && !timeChanged && !stayChanged) { S.quickTime = null; renderModalKeepScroll(); return; }
+    const order = dateChanged ? timelineNextOrdinal(s.parentId, targetDate, 'plan:' + rec.id) : s.order;
+    const env = subEnvOf(s, { time, stayMin, order });
+    const prevMemo = rec.memo, prevDate = rec.start_date;
+    subMoveBusy = true; q.busy = true;
+    rec.memo = env; rec.start_date = targetDate;
+    renderModalKeepScroll();
+    try {
+      const r = await saveDateMemory({ id: rec.id, title: s.title || rec.title || '세부 기록', start_date: targetDate, end_date: null, sido: null, sigungu: null, location: null, tag: SUB_TAG, author_label: s.author || rec.author_label || currentAuthor(), memo: env });
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '빠른 변경을 저장하지 못했어요');
+      await loadData();
+      S.quickTime = null;
+      renderModalKeepScroll();
+      const lbl = subDayLabel(subParentStart(s.parentId) || '', targetDate);
+      toast(dateChanged ? `${lbl}로 옮겼어요` : (timeChanged ? '시간을 바꿨어요' : '체류 시간을 바꿨어요'));
+    } catch (e) {
+      if (e instanceof AuthError) { subMoveBusy = false; authLost(); return; }
+      rec.memo = prevMemo; rec.start_date = prevDate;
+      try { await loadData(); } catch (e2) { }
+      if (S.quickTime) S.quickTime.busy = false;
+      renderModalKeepScroll();
+      toast(e && e.message ? e.message : '빠른 변경을 저장하지 못했어요', true);
+    } finally { subMoveBusy = false; }
+  }
+
+  /* ── 연결 맛집·기록의 날짜를 옮길 때 저장할 payload (나머지 필드·봉투는 그대로 보존) ── */
+  function tripLinkMovePayload(it, targetDate) {
+    const isPlace = it.kind === 'place';
+    const list = isPlace ? (S.data.places || []) : (S.data.memories || []);
+    const m = list.find(x => x.id === it.id); if (!m) return null;
+    const oldStart = itemTripDateSpan(m).s || targetDate;
+    const delta = diffDaysDs(targetDate, oldStart);
+    if (isPlace) {
+      const p = placeParse(m); const co = placeRecordCoords(m);
+      const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
+      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: p.pin });
+      return {
+        rec: m, prevMemo: m.memo, prevStart: m.start_date, prevEnd: m.end_date,
+        payload: { id: m.id, title: m.title || '', start_date: targetDate, end_date: m.end_date || null, sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null, tag: PLACE_TAG, author_label: m.author_label || null, memo: memoField || null, lat: co ? co.lat : null, lng: co ? co.lng : null },
+      };
+    }
+    const mm = memMemoParts(m.memo);
+    let newEnd = m.end_date || null;
+    if (newEnd && TRIP_YMD_RE.test(String(newEnd))) { newEnd = addDaysDs(String(newEnd), delta); if (newEnd < targetDate) newEnd = targetDate; }
+    return {
+      rec: m, prevMemo: m.memo, prevStart: m.start_date, prevEnd: m.end_date,
+      payload: { id: m.id, title: m.title || '', start_date: targetDate, end_date: newEnd, sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null, tag: m.tag || null, author_label: m.author_label || null, memo: memMemoEncode(mm.memo, mm.tripId, mm.tripEx, mm.pin, mm.placeAddr) || null },
+    };
+  }
+
+  /* ── ⠿ 드롭 결과를 저장: 대상 DAY 의 드래그 항목(일정+연결) 전체에 0..n-1 순서를 다시 매긴다 ── */
+  let timelineDropBusy = false;
+  async function applyTimelineDrop(drag, drop) {
+    if (timelineDropBusy || !drag || !drop) return;
+    const tripRec = (S.modal && S.modal.type === 'trip-view') ? (S.data.trips || []).find(x => x.id === S.modal.id) : null;
+    if (!tripRec) return;
+    const pid = tripRec.id;
+    const targetDate = String(drop.date || ''); if (!TRIP_YMD_RE.test(targetDate)) return;
+    const sourceKey = drag.kind === 'plan' ? 'plan:' + drag.id : 'link:' + drag.linkKind + ':' + drag.id;
+    const fromDate = String(drag.date || '');
+    let moved;
+    if (drag.kind === 'plan') {
+      const rec = (S.data.subs || []).find(x => x.id === drag.id); if (!rec) return;
+      const sp = subParse(rec); if (sp.parentId !== pid) return;
+      moved = { type: 'plan', x: { m: rec, s: sp } };
+    } else {
+      const lk = tripLinkedSplit(tripRec);
+      const it = lk.items.find(x => x.kind === drag.linkKind && x.id === drag.id); if (!it) return;
+      moved = { type: 'link', it };
+    }
+    const targetList = timelineDayDraggables(pid, targetDate).filter(e => timelineEntryKey(e) !== sourceKey);
+    const idx = Math.max(0, Math.min(targetList.length, Number(drop.index) || 0));
+    targetList.splice(idx, 0, moved);
+
+    const ordMap = Object.assign({}, tripParse(tripRec).ord || {});
+    let ordChanged = false;
+    const subWrites = [];
+    let linkWrite = null;
+    targetList.forEach((e, i) => {
+      if (e.type === 'plan') {
+        const rec = e.x.m, s = e.x.s;
+        const isMoved = drag.kind === 'plan' && rec.id === drag.id;
+        const newDate = isMoved ? targetDate : s.date;
+        if (spotOrderVal(s) !== i || newDate !== s.date) {
+          const env = subEnvOf(s, { order: i });
+          subWrites.push({ rec, prevMemo: rec.memo, prevStart: rec.start_date, memo: env, date: newDate, payload: { id: rec.id, title: s.title || rec.title || '세부 기록', start_date: newDate, end_date: null, sido: null, sigungu: null, location: null, tag: SUB_TAG, author_label: s.author || rec.author_label || currentAuthor(), memo: env } });
+        }
+      } else if (e.type === 'link') {
+        const ok = e.it.kind + ':' + e.it.id;
+        if (ordMap[ok] == null || Number(ordMap[ok]) !== i) { ordMap[ok] = i; ordChanged = true; }
+        if (drag.kind === 'link' && e.it.kind === drag.linkKind && e.it.id === drag.id && targetDate !== e.it.date) linkWrite = tripLinkMovePayload(e.it, targetDate);
+      }
+    });
+    let tripPayload = null, prevTripMemo = tripRec.memo;
+    if (ordChanged) {
+      const t = tripParse(tripRec);
+      const memo = tripMemoEncode(Object.assign({}, t, { ord: ordMap }));
+      tripPayload = { id: tripRec.id, title: tripRec.title || '', start_date: t.start || tripRec.start_date, end_date: t.end || null, location: t.region ? t.region.slice(0, 200) : null, memo, tag: TRIP_TAG, author_label: tripRec.author_label || currentAuthor(), sido: null, sigungu: null };
+    }
+    if (!subWrites.length && !linkWrite && !tripPayload) return;
+    timelineDropBusy = true;
+    if (tripPayload) tripRec.memo = tripPayload.memo;
+    subWrites.forEach(u => { u.rec.memo = u.memo; u.rec.start_date = u.date; });
+    if (linkWrite) { linkWrite.rec.start_date = linkWrite.payload.start_date; linkWrite.rec.end_date = linkWrite.payload.end_date; }
+    renderModalKeepScroll();
+    try {
+      if (tripPayload) {
+        const r = await saveDateMemory(tripPayload);
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '순서를 저장하지 못했어요');
+      }
+      for (const u of subWrites) {
+        const r = await saveDateMemory(u.payload);
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '순서를 저장하지 못했어요');
+      }
+      if (linkWrite) {
+        const r = await saveDateMemory(linkWrite.payload);
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '날짜를 옮기지 못했어요');
+      }
+      await loadData();
+      renderModalKeepScroll();
+      toast(fromDate === targetDate ? '순서를 바꿨어요' : `${subDayLabel(subParentStart(pid) || '', targetDate)}로 옮겼어요`);
+    } catch (e) {
+      if (e instanceof AuthError) { timelineDropBusy = false; authLost(); return; }
+      if (tripPayload) tripRec.memo = prevTripMemo;
+      subWrites.forEach(u => { u.rec.memo = u.prevMemo; u.rec.start_date = u.prevStart; });
+      if (linkWrite) { linkWrite.rec.start_date = linkWrite.prevStart; linkWrite.rec.end_date = linkWrite.prevEnd; }
+      try { await loadData(); } catch (e2) { }
+      renderModalKeepScroll();
+      toast(e && e.message ? e.message : (fromDate === targetDate ? '순서를 저장하지 못했어요' : '날짜를 옮기지 못했어요'), true);
+    } finally { timelineDropBusy = false; }
+  }
+
+  /* ── 📌 기간 외 연결 → 원탭 DAY 배치 (기존 start_date 변경 · 기억/맛집 봉투는 그대로) ── */
+  async function moveOutLinkToDay(tripId, kind, id, date) {
+    if (tripLinkBusy || !tripId || !id || !TRIP_YMD_RE.test(String(date || ''))) return;
+    const tr = (S.data.trips || []).find(x => x.id === tripId); if (!tr) return;
+    const lk = tripLinkedSplit(tr);
+    const it = lk.out.find(x => x.kind === kind && x.id === id); if (!it) return;
+    const mv = tripLinkMovePayload(it, date); if (!mv) return;
+    tripLinkBusy = true;
+    try {
+      const r = await saveDateMemory(mv.payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '날짜를 옮기지 못했어요');
+      await loadData();
+      renderModalKeepScroll();
+      toast(`📅 「${mv.payload.title || it.title || '항목'}」을(를) ${subDayLabel(subParentStart(tripId) || '', date)}로 옮겼어요`);
+    } catch (e) {
+      if (e instanceof AuthError) { tripLinkBusy = false; authLost(); return; }
+      toast(e && e.message ? e.message : '날짜를 옮기지 못했어요', true);
+    } finally { tripLinkBusy = false; }
   }
 
   /* ── ⑤ 🔁 실제 기록 · 나란히 비교 ── */
@@ -2409,6 +2702,7 @@
     pp: {},                       // 폼별 공용 장소 검색 상태 { mem|sub|cand|stay|sched|place: {...} }
     quickDraft: null,             // ⚡ 지금 여기 기록으로 연 폼 컨텍스트 { date, time, tripId, tripTitle, mode }
     sortPreview: null,            // 🧭 동선 정렬 미리보기 { parentId, days: [...], totalBefore, totalAfter }
+    quickTime: null,              // v63 — ⏱️ 시간·날짜 빠른 변경 시트 { id, parentId, time, stayMin, date, busy }
     /* v53 — 🧳 일반 기록→여행 변환 · 여행에 넣기(연결/세부 기록) · 목록 다중 선택 */
     tripConvert: null,            // 일정표로 전환 확인 모달 초안 { id, title, start, end, region, backModal, busy }
     tripPick: null,               // 여행에 넣기 모달 { kind:'single'|'multi', srcKind, srcId, items, mode:'link'|'sub', tripId, keepOriginal, backModal, busy, progress }
@@ -2458,6 +2752,7 @@
   function closeDetailForTab() {
     dvMenuClose();
     S.placeRateOpen = false;
+    S.quickTime = null; // v63
     S.modal = null;
   }
 
@@ -2478,6 +2773,8 @@
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view') && S.modal.zoom) {
       S.modal.zoom = false; renderModal(); return;
     }
+    // ②-a v63 — ⏱️ 빠른 변경 시트가 열려 있으면 먼저 시트만 닫기
+    if (S.quickTime) { S.quickTime = null; renderModalKeepScroll(); return; }
     // ②-a v56 — 상세 모달 「⋯」 더보기 메뉴가 열려 있으면 먼저 메뉴만 닫기
     if (dvMenuIsOpen()) { dvMenuClose(); return; }
     // ②-b v35 기록 작성 플로팅 메뉴가 열려 있으면 닫기
@@ -5496,7 +5793,7 @@
             <button type="button" class="btn btn-primary" data-act="trip-edit" data-id="${esc(m.id)}" id="trip-view-edit-btn"${tripBusy ? ' disabled' : ''}>수정</button>
           </div>
         </div>
-      </div></div>${tripLightboxHTML(m)}`;
+      </div></div>${tripLightboxHTML(m)}${tripQuickSheetHTML(m)}`;
   }
 
   /* 🧳 여행 만들기·수정 모달 — 제목 · 출발일~도착일 · 지역 · 메모 · 일정 계획(일자별 항목 추가·삭제) · 체크리스트(항목 추가·체크 토글·삭제) */
@@ -5617,9 +5914,11 @@
     if (plan.some(p => p.text.length > 120)) { toast('일정 항목은 120자 이하로 입력해 주세요', true); return; }
     const checklist = (d.checklist || []).map(c => ({ text: String(c.text || '').trim(), done: !!c.done })).filter(c => c.text);
     if (checklist.some(c => c.text.length > 60)) { toast('체크리스트 항목은 60자 이하로 입력해 주세요', true); return; }
-    const memo = tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin });
-    if (memo.length > 5000) { toast('일정·체크리스트가 너무 많아요. 항목을 줄여 주세요', true); return; }
     const rec = d.id ? (S.data.trips || []).find(x => x.id === d.id) : null;
+    // v63 — 기존 여행의 연결 항목 수동 순서(tripParse.ord)를 수정 저장에서도 보존한다
+    const prevOrd = rec ? tripParse(rec).ord : null;
+    const memo = tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin, ord: prevOrd });
+    if (memo.length > 5000) { toast('일정·체크리스트가 너무 많아요. 항목을 줄여 주세요', true); return; }
     const payload = {
       title, start_date: start, end_date: end, location: region ? region.slice(0, 200) : null, memo,
       tag: TRIP_TAG, author_label: (rec && rec.author_label) || d.author_label || currentAuthor(), sido: null, sigungu: null,
@@ -6264,6 +6563,7 @@
 
   function closeModal() {
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
+    S.quickTime = null; // v63 — 상세 모달을 닫으면 빠른 변경 시트도 함께 닫는다
     // v61 — 📤 공유 시트를 닫으면 보던 상세 모달로 복귀
     if (S.modal && S.modal.type === 'share') {
       const back = S.shareDraft && S.shareDraft.back;
@@ -8709,7 +9009,8 @@
       place: sub ? parsed.place : '',
       addr: sub ? (parsed.addr || '') : '', sido: sub ? (parsed.sido || '') : '', sigungu: sub ? (parsed.sigungu || '') : '', // v52 — 장소 선택 주소·2026 행정구역(옵셔널 키)
       memo: sub ? parsed.memo : '',
-      lat: sub ? parsed.lat : null, lng: sub ? parsed.lng : null, kind: sub ? parsed.kind : '', order: sub ? parsed.order : null, // v48 — 코스·사진 묶음 좌표·종류 보존 · v49 순서(order) 보존
+      lat: sub ? parsed.lat : null, lng: sub ? parsed.lng : null, kind: sub ? parsed.kind : '', order: sub ? parsed.order : null, stayMin: sub ? parsed.stayMin : null, // v48 — 코스·사진 묶음 좌표·종류 보존 · v49 순서(order) 보존 · v63 체류 시간
+
       stayType: isStayRec ? (parsed.stayType || 'stay') : 'stay',
       checkIn: isStayRec ? (parsed.checkIn || '') : '', checkOut: isStayRec ? (parsed.checkOut || '') : '',
       bookingNo: isStayRec ? (parsed.bookingNo || '') : '', url: isStayRec ? (parsed.url || '') : '',
@@ -8906,7 +9207,7 @@
       if (checkIn && !inDate) { toast('체크인 일시를 다시 확인해 주세요', true); return; }
       if (TRIP_YMD_RE.test(String(d.date || '')) && !checkIn) startDate = String(d.date);
       startDate = inDate || startDate || todayKST();
-      env = subMemoEncode({ parentId: d.parentId, time: stayTimeOf(checkIn) || String(d.time || '').trim(), place, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayType, checkIn, checkOut, bookingNo, url, sido: d.sido || '', sigungu: d.sigungu || '' });
+      env = subMemoEncode({ parentId: d.parentId, time: stayTimeOf(checkIn) || String(d.time || '').trim(), place, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayMin: d.stayMin, stayType, checkIn, checkOut, bookingNo, url, sido: d.sido || '', sigungu: d.sigungu || '' });
       if (env.length > 5000) { toast('메모가 너무 길어요', true); return; }
     } else {
       if (!TRIP_YMD_RE.test(String(d.date || ''))) { toast('날짜를 선택해 주세요', true); return; }
@@ -8917,7 +9218,7 @@
       const memoText = String(d.memo || '').trim();
       if (memoText.length > 2000) { toast('메모는 2000자 이하로 입력해 주세요', true); return; }
       startDate = d.date;
-      env = subMemoEncode({ parentId: d.parentId, time, place, memo: memoText, lat: d.lat, lng: d.lng, kind: d.kind, order: d.order, addr: d.addr || '', sido: d.sido || '', sigungu: d.sigungu || '' });
+      env = subMemoEncode({ parentId: d.parentId, time, place, memo: memoText, lat: d.lat, lng: d.lng, kind: d.kind, order: d.order, stayMin: d.stayMin, addr: d.addr || '', sido: d.sido || '', sigungu: d.sigungu || '' });
       if (env.length > 5000) { toast('메모가 너무 길어요', true); return; }
     }
     d.busy = true; d.progress = ''; renderModalKeepScroll();
@@ -9004,7 +9305,7 @@
     const prevMemos = new Map();
     for (const u of updates) {
       prevMemos.set(u.rec.id, u.rec.memo);
-      u.rec.memo = subMemoEncode({ parentId: pid, time: u.s.time, place: u.s.place, memo: u.s.memo, lat: u.s.lat, lng: u.s.lng, kind: u.s.kind, order: u.order, bucket: u.s.bucket, done: u.s.done, doneAt: u.s.doneAt, stayType: u.s.stayType, checkIn: u.s.checkIn, checkOut: u.s.checkOut, bookingNo: u.s.bookingNo, url: u.s.url, addr: u.s.addr, sido: u.s.sido, sigungu: u.s.sigungu });
+      u.rec.memo = subEnvOf(u.s, { order: u.order }); // v63 — stayMin 등 선택 키 보존
     }
     renderModalKeepScroll();
     try {
@@ -12148,7 +12449,7 @@
 
   /* ═══════════════ events ═══════════════ */
   let acting = false;
-  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save', 'place-save', 'trip-save', 'trip-delete', 'sub-save', 'sub-delete', 'sub-move', 'trash-restore', 'trash-purge', 'trash-empty', 'trip-dup-save', 'stay-save', 'stay-delete', 'cand-save', 'cand-delete', 'cand-place', 'sub-to-cand', 'sub-done', 'sub-sort-apply', 'trip-convert-save', 'trip-pick-save']);
+  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save', 'place-save', 'trip-save', 'trip-delete', 'sub-save', 'sub-delete', 'sub-move', 'trash-restore', 'trash-purge', 'trash-empty', 'trip-dup-save', 'stay-save', 'stay-delete', 'cand-save', 'cand-delete', 'cand-place', 'sub-to-cand', 'sub-done', 'sub-sort-apply', 'trip-convert-save', 'trip-pick-save', 'sub-quick-save', 'outlink-day-set']);
 
   async function handleAct(act, el) {
     if (acting && GUARDED.has(act)) return;
@@ -12838,6 +13139,25 @@
       case 'sub-delete': acting = true; try { await deleteSub(el.dataset.id); } finally { acting = false; } break;
       /* ── v49 — 🧭 ↑↓ 순서 바꾸기 · DAY 필터 ── */
       case 'sub-move': acting = true; try { await moveSub(el.dataset.id, Number(el.dataset.dir)); } finally { acting = false; } break;
+      /* ── v63 — ⏱️ 시간·체류시간·DAY 빠른 변경 시트 · 📅 기간 외 연결 DAY 배치 ── */
+      case 'sub-quick-time': openQuickTime(el.dataset.id); break;
+      case 'sub-quick-close': { S.quickTime = null; renderModalKeepScroll(); break; }
+      case 'sub-quick-timeclear': { const q = S.quickTime; if (!q || q.busy) break; q.time = ''; renderModalKeepScroll(); break; }
+      case 'sub-quick-stay': {
+        const q = S.quickTime; if (!q || q.busy) break;
+        const v = String(el.dataset.val == null ? '' : el.dataset.val);
+        q.stayMin = v === '' ? null : Number(v);
+        renderModalKeepScroll();
+        break;
+      }
+      case 'sub-quick-day': {
+        const q = S.quickTime; if (!q || q.busy) break;
+        const ds = String(el.dataset.date || '');
+        if (TRIP_YMD_RE.test(ds)) { q.date = ds; renderModalKeepScroll(); }
+        break;
+      }
+      case 'sub-quick-save': acting = true; try { await saveQuickTime(); } finally { acting = false; } break;
+      case 'outlink-day-set': acting = true; try { await moveOutLinkToDay(el.dataset.tripId, el.dataset.kind === 'place' ? 'place' : 'mem', el.dataset.id, el.dataset.date); } finally { acting = false; } break;
       case 'sub-day': {
         const pid = el.dataset.parentId; if (!pid) break;
         if (!S.subDay) S.subDay = {};
@@ -13143,6 +13463,7 @@
     if (!el) return;
     const act = el.dataset.act;
     if (act === 'modal-backdrop') { if (ev.target === el) closeModal(); return; }
+    if (act === 'qt-backdrop') { if (ev.target === el) { S.quickTime = null; renderModalKeepScroll(); } return; } // v63 — 바깥을 누르면 빠른 변경 시트만 닫힘
     if (el.disabled) return;
     try { await handleAct(act, el); }
     catch (e) { handleErr(e); }
@@ -13179,6 +13500,14 @@
   document.addEventListener('change', async ev => {
     const tgt = ev.target;
     if (tgt && tgt.matches) {
+      /* v63 — ⏱️ 빠른 변경 시트 시간 입력 → 초안에만 반영(저장 버튼을 눌러야 커밋) */
+      if (tgt.matches('[data-qt="time"]') && S.quickTime && !S.quickTime.busy) {
+        const v = String(tgt.value || '').trim();
+        S.quickTime.time = /^\d{2}:\d{2}$/.test(v) ? v : '';
+        const cb = document.querySelector('#qt-time-clear');
+        if (cb) { const on = !S.quickTime.time; cb.classList.toggle('on', on); cb.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+        return;
+      }
       /* v53 — 🗓️ 일정표로 전환 날짜 변경 → 겹치는 맛집 미리보기 갱신 · 여행에 넣기 「원본 유지」 체크박스 */
       if (S.tripConvert && !S.tripConvert.busy && tgt.matches('[data-cv]')) {
         const k = tgt.dataset.cv;
@@ -13536,6 +13865,8 @@
       if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && !commentBusy) addComment(S.modal.id).catch(handleErr);
       return;
     }
+    if (ev.key === 'Escape' && dndPending) { dndFinish(false); return; } // v63 — 드래그 취소 시 원위치
+    if (ev.key === 'Escape' && S.quickTime) { S.quickTime = null; renderModalKeepScroll(); return; }
     if (ev.key === 'Escape' && dvMenuIsOpen()) { dvMenuClose(); return; }
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
@@ -13749,6 +14080,152 @@
   document.addEventListener('contextmenu', ev => {
     const t = ev.target;
     if (t && t.closest && t.closest('#mem-timeline .d-card, #place-list .d-place-card')) ev.preventDefault();
+  });
+
+  /* ═══════════════ v63 — ⠿ Pointer Events 드래그 앤 드롭 (모바일 터치 + PC 마우스) ═══════════════
+     · ⠿ 핸들에서만 시작(touch-action:none) · 5px 이상 움직이면 고스트·파란 삽입선(.d-dnd-line)·대상 DAY 하이라이트
+     · 같은 DAY 안에는 순서(order) 재계산, 다른 DAY 로 놓으면 start_date 변경 + order 저장
+     · 화면 가장자리 근처에서 자동 미세 스크롤 · navigator.vibrate(15) · 손 뗄 때 click 1회 억제 · Escape/pointercancel 취소 */
+  const DND_MOVE_MIN = 5;
+  let dndPending = null;
+  let dndRaf = 0, dndLastX = 0, dndLastY = 0, dndSuppressUntil = 0;
+  function dndScrollEl() {
+    const modal = document.getElementById('trip-view-modal');
+    return modal ? modal.closest('.modal-backdrop') : null;
+  }
+  function dndCardInfo(card) {
+    const kind = card.dataset.dndKind || '', id = card.dataset.dndId || '';
+    if (kind === 'plan') return { kind, id, linkKind: '', date: card.dataset.dndDate || '' };
+    if (kind === 'link') return { kind, id, linkKind: card.dataset.dndLinkkind || '', date: card.dataset.dndDate || '' };
+    return null;
+  }
+  function dndBegin(st, ev) {
+    const card = st.card, rect = card.getBoundingClientRect();
+    st.active = true;
+    st.grabX = ev.clientX - rect.left; st.grabY = ev.clientY - rect.top;
+    const ghost = card.cloneNode(true);
+    ghost.id = 'dnd-ghost';
+    ghost.classList.remove('d-dnd-source', 'is-next');
+    ghost.classList.add('d-dnd-ghost');
+    ghost.removeAttribute('data-dnd-card');
+    ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    ghost.style.position = 'fixed'; ghost.style.left = '0'; ghost.style.top = '0'; ghost.style.margin = '0';
+    ghost.style.width = rect.width + 'px'; ghost.style.pointerEvents = 'none'; ghost.style.zIndex = '300';
+    document.body.appendChild(ghost);
+    st.ghost = ghost;
+    card.classList.add('d-dnd-source');
+    document.body.classList.add('d-dnd-dragging');
+    const line = document.createElement('div');
+    line.className = 'd-dnd-line'; line.id = 'dnd-line'; line.setAttribute('aria-hidden', 'true');
+    st.line = line;
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { }
+    dndMove(ev.clientX, ev.clientY);
+    dndRaf = requestAnimationFrame(dndAutoScroll);
+  }
+  function dndComputeTarget(st, x, y) {
+    const modal = document.getElementById('trip-view-modal'); if (!modal) return null;
+    const groups = [...modal.querySelectorAll('.d-sub-daygroup')];
+    if (!groups.length) return null;
+    let g = groups.find(el => { const r = el.getBoundingClientRect(); return y >= r.top - 8 && y <= r.bottom + 8; });
+    if (!g) {
+      let bd = Infinity;
+      groups.forEach(el => { const r = el.getBoundingClientRect(); const d = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0); if (d < bd) { bd = d; g = el; } });
+    }
+    if (!g) return null;
+    const ds = g.dataset.date || ''; if (!ds) return null;
+    groups.forEach(el => el.classList.toggle('d-dnd-over', el === g));
+    const cards = [...g.querySelectorAll('[data-dnd-card]')].filter(c => c !== st.card);
+    let index = cards.length;
+    for (let i = 0; i < cards.length; i++) { const r = cards[i].getBoundingClientRect(); if (y < r.top + r.height / 2) { index = i; break; } }
+    const line = st.line;
+    if (line) {
+      const items = g.querySelector('.d-sub-dayitems');
+      if (items) {
+        if (index < cards.length) items.insertBefore(line, cards[index]);
+        else { const last = cards[cards.length - 1]; items.insertBefore(line, last ? last.nextSibling : items.firstChild); }
+      } else {
+        const empty = g.querySelector('.d-sub-dayempty');
+        if (empty) g.insertBefore(line, empty); else g.appendChild(line);
+      }
+    }
+    return { date: ds, index };
+  }
+  function dndMove(x, y) {
+    const st = dndPending; if (!st || !st.active) return;
+    dndLastX = x; dndLastY = y;
+    if (st.ghost) st.ghost.style.transform = `translate(${Math.round(x - st.grabX)}px, ${Math.round(y - st.grabY)}px) scale(1.03)`;
+    st.drop = dndComputeTarget(st, x, y);
+  }
+  function dndAutoScroll() {
+    const st = dndPending; if (!st || !st.active) { dndRaf = 0; return; }
+    const sc = dndScrollEl();
+    if (sc && sc.scrollHeight > sc.clientHeight + 1) {
+      const r = sc.getBoundingClientRect(); const edge = 72; let v = 0;
+      if (dndLastY < r.top + edge) v = -Math.ceil((r.top + edge - dndLastY) / 8);
+      else if (dndLastY > r.bottom - edge) v = Math.ceil((dndLastY - (r.bottom - edge)) / 8);
+      if (v) { v = Math.max(-16, Math.min(16, v)); sc.scrollTop += v; dndMove(dndLastX, dndLastY); }
+    }
+    dndRaf = requestAnimationFrame(dndAutoScroll);
+  }
+  function dndCleanup(st) {
+    if (!st) return;
+    cancelAnimationFrame(dndRaf); dndRaf = 0;
+    if (st.ghost && st.ghost.parentNode) st.ghost.parentNode.removeChild(st.ghost);
+    if (st.line && st.line.parentNode) st.line.parentNode.removeChild(st.line);
+    if (st.card) st.card.classList.remove('d-dnd-source');
+    document.querySelectorAll('.d-sub-daygroup.d-dnd-over').forEach(el => el.classList.remove('d-dnd-over'));
+    document.body.classList.remove('d-dnd-dragging');
+    try { if (st.handle && st.handle.releasePointerCapture) st.handle.releasePointerCapture(st.pointerId); } catch (e) { }
+  }
+  function dndFinish(commit) {
+    const st = dndPending; if (!st) return;
+    dndPending = null;
+    const wasActive = !!st.active;
+    dndCleanup(st);
+    if (!wasActive) return;
+    dndSuppressUntil = performance.now() + 450; // 손 뗄 때 click 1회 억제 (상세 모달·수정 오오픈 방지)
+    if (!commit) return;
+    const info = dndCardInfo(st.card);
+    if (!info || !st.drop) return;
+    Promise.resolve(applyTimelineDrop(Object.assign({}, info), Object.assign({}, st.drop))).catch(handleErr);
+  }
+  if (window.PointerEvent) {
+    document.addEventListener('pointerdown', ev => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      const t = ev.target;
+      const h = (t && t.closest) ? t.closest('.d-dnd-handle') : null;
+      if (!h) return;
+      if (!S.modal || S.modal.type !== 'trip-view' || S.quickTime || timelineDropBusy) return;
+      const card = h.closest('[data-dnd-card]'); if (!card) return;
+      if (dndPending) dndFinish(false);
+      ev.preventDefault(); // 텍스트 선택·이미지 드래그 방지 (touch-action:none 은 CSS 에서 핸들에만)
+      dndPending = { pointerId: ev.pointerId, handle: h, card, x0: ev.clientX, y0: ev.clientY, active: false, drop: null, ghost: null, line: null };
+      try { h.setPointerCapture(ev.pointerId); } catch (e) { }
+    }, { passive: false });
+    document.addEventListener('pointermove', ev => {
+      const st = dndPending; if (!st || ev.pointerId !== st.pointerId) return;
+      if (!st.active) {
+        const dx = ev.clientX - st.x0, dy = ev.clientY - st.y0;
+        if (Math.sqrt(dx * dx + dy * dy) < DND_MOVE_MIN) return;
+        dndBegin(st, ev);
+        return;
+      }
+      if (ev.cancelable) { try { ev.preventDefault(); } catch (e) { } }
+      dndMove(ev.clientX, ev.clientY);
+    }, { passive: false });
+    document.addEventListener('pointerup', ev => { if (dndPending && ev.pointerId === dndPending.pointerId) dndFinish(true); });
+    document.addEventListener('pointercancel', ev => { if (dndPending && ev.pointerId === dndPending.pointerId) dndFinish(false); });
+  }
+  /* 드래그 후 손을 떼며 오는 click 1회 억제 — 카드 탭(상세·수정) 오오픈 방지 */
+  document.addEventListener('click', ev => {
+    if (!dndSuppressUntil) return;
+    if (performance.now() > dndSuppressUntil) { dndSuppressUntil = 0; return; }
+    dndSuppressUntil = 0;
+    ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('contextmenu', ev => {
+    const t = ev.target;
+    if (t && t.closest && t.closest('.d-dnd-handle')) ev.preventDefault();
   });
 
   /* ═══════════════ start ═══════════════ */
