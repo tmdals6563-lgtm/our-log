@@ -2057,12 +2057,17 @@
   let histLastKey = '';          // 마지막으로 pushState 한 상태 키 (중복 push 방지)
   let allowExit = false;         // '종료' 확인 후 실제 history.back() 허용
   let exitConfirmOpen = false;   // '앱을 종료할까요?' 확인 팝업 열림 여부
+  /* v54 — ☑️ 선택 모드 히스토리 정리용 */
+  let selHistPrevKey = '';       // 선택 모드 진입 직전의 histLastKey (엔트리 소비 후 복원)
+  let selHistDepth = 0;          // 선택 모드 엔트리('sel') 위로 지금까지 push 한 엔트리 수(모달 등)
+  let selHistSkipPops = 0;       // 선택 모드 엔트리 소비용 history.go() 가 만든 popstate 무시 횟수
 
   function pushHist(key) {
     if (allowExit || !S.token) return;
     const k = key || 'step';
     if (k === histLastKey) return;
     try { history.pushState({ ourlog: k }, ''); } catch (e) { }
+    if (S.selMode && k !== 'sel') selHistDepth++; // v54 — 선택 모드 위로 쌓인 엔트리 수
     histLastKey = k;
   }
   function ensureHomeGuard() {
@@ -2091,6 +2096,9 @@
   function onPopState() {
     if (allowExit || !S.token) return;
     histLastKey = '';
+    // ⓪ v54 — 선택 모드 엔트리 정리(selExitClean)용 history.go() 가 만든 popstate 는 무시하고 직전 키만 복원
+    if (selHistSkipPops > 0) { selHistSkipPops--; histLastKey = selHistPrevKey || ''; return; }
+    if (S.selMode && selHistDepth > 0) selHistDepth--; // v54 — 실제 뒤로가기 한 칸 → 선택 모드 위 엔트리 하나 소모
     // ① 종료 확인 팝업이 열려 있으면 닫고 가드 복구(계속 보기)
     if (exitConfirmOpen) { stayAndRestoreGuard(); return; }
     // ② 사진 라이트박스 (v45: 맛집 상세 place-view 도 같은 라이트박스를 쓴다)
@@ -2115,6 +2123,14 @@
       if (S.stayDraft && S.stayDraft.busy) return;
       if (S.candDraft && S.candDraft.busy) return;
       closeModal();
+      return;
+    }
+    // ③-b v54 — ☑️ 선택 모드: 모달이 닫혀 있으면 뒤로가기는 선택 모드만 해제하고 현재 탭(타임라인/맛집)에 그대로 남는다
+    if (S.selMode) {
+      selExit(); selHistDepth = 0; keepScrollRender();
+      // v54 — 피커 취소 등으로 모달 엔트리가 먼저 소비되어 'sel' 엔트리 상태로 돌아온 경우, 이제 선택 모드가 아니므로 라벨을 직전 키로 정리
+      if (selHistOnTop()) { try { history.replaceState({ ourlog: selHistPrevKey || 'home' }, ''); } catch (e) { } }
+      histLastKey = selHistPrevKey || '';
       return;
     }
     // ④ 지도 2단계 → 1단계(전국 시·도 지도)
@@ -2516,6 +2532,7 @@
     S.token = null; S.modal = null; S.ddayDraft = null; closeDraftCleanup();
     S.userKey = null; S.userName = null; S.users = null;
     exitConfirmOpen = false; allowExit = false; histLastKey = '';
+    selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
     clearPhotoCache();
     render();
     toast('다시 로그인해 주세요', true);
@@ -5147,7 +5164,7 @@
         await loadData();
         S.tripPick = null;
         if (!afterPick.single) {
-          selExit();
+          selExit(); selHistDepth = 0; // v53 · v54 — 새 여행 경로는 아래에서 여행 상세를 새로 push
           S.selDone = { tripId: savedTripId, tripTitle: title, count: linked || (afterPick.items || []).length };
         }
         S.modal = { type: 'trip-view', id: savedTripId };
@@ -10774,6 +10791,32 @@
     return [];
   }
   function selExit() { S.selMode = false; S.selKeys = []; }
+  /* v54 — ☑️ 선택 모드 진입: 히스토리 엔트리 1개 push ('sel') → 뒤로가기(popstate) 시 선택 모드만 해제되고 현재 탭 유지 */
+  function selEnterHist() {
+    selHistPrevKey = (histLastKey === 'sel') ? '' : histLastKey;
+    selHistDepth = 0;
+    if (allowExit || !S.token) return;
+    try { history.pushState({ ourlog: 'sel' }, ''); } catch (e) { }
+    histLastKey = 'sel';
+  }
+  /* v54 — 현재 히스토리 맨 위 엔트리가 우리가 push 한 선택 모드 엔트리인지 */
+  function selHistOnTop() {
+    try { return !!(history.state && history.state.ourlog === 'sel'); } catch (e) { return false; }
+  }
+  /* v54 — ☑️ 선택 모드 해제 + 히스토리 정리 (취소·토글 끄기·홈 클릭·여행에 넣기 완료 공용)
+     · 선택 모드 엔트리('sel')와 그 위로 쌈인 엔트리(모달 등)를 history.go(-n) 로 실제 소비한다
+       → 잔여 엔트리 때문에 뒤로가기를 두 번 눌러야 하거나 엉뚱한 화면(종료 확인)으로 튀지 않는다.
+     · 소비로 생기는 popstate 1회는 selHistSkipPops 로 무시하고 histLastKey 만 진입 직전 키로 복원. */
+  function selExitClean() {
+    selExit();
+    const n = (selHistDepth || 0) + 1;
+    selHistDepth = 0;
+    if (allowExit || !S.token) return;
+    if (selHistSkipPops > 0) return; // 이미 소비 중이면 중복 호출 무시
+    selHistSkipPops += 1;
+    histLastKey = '';
+    try { history.go(-n); } catch (e) { selHistSkipPops = Math.max(0, selHistSkipPops - 1); }
+  }
   function selToggleBtnHTML(id) {
     return `<button type="button" class="d-sel-toggle${S.selMode ? ' on' : ''}" data-act="sel-toggle-mode" id="${esc(id)}" aria-pressed="${S.selMode ? 'true' : 'false'}">☑️ ${S.selMode ? '선택 중' : '선택'}</button>`;
   }
@@ -11249,7 +11292,7 @@
       } else {
         toastMsg = `${res.count}개 항목을 '${tripTitle}'에 넣었어요`;
         if (res.failCount) toastMsg += ` · ${res.failCount}개는 실패`;
-        selExit();
+        selExitClean(); // v53 · v54 — 선택 모드 해제 + 'sel'·모달 엔트리 소비
         S.selDone = { tripId: tripRec.id, tripTitle, count: res.count };
         S.modal = null; histLastKey = '';
       }
@@ -11288,6 +11331,7 @@
         S.calYm = null; S.calSel = null;
         S.tripSub = 'trip'; S.tripDraft = null; S.fabOpen = false; S.filterOpen = false; S.placeBack = null; S.memBack = null;
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
+        selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
         S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] };
         S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; cleanupPlaceDraft(); cleanupSubDraft();
@@ -11483,9 +11527,11 @@
       case 'trip-pick-save': acting = true; try { await saveTripPick(); } finally { acting = false; } break;
       case 'sel-toggle-mode': {
         if (S.fabOpen) setFabOpen(false);
-        S.selMode = !S.selMode;
+        if (S.selMode) { selExitClean(); keepScrollRender(); break; } // v54 — 켜져 있으면 끄기 + 선택 모드 엔트리 소비
+        S.selMode = true;
         S.selKeys = [];
         S.selDone = null;
+        selEnterHist(); // v54 — 선택 모드 진입: 히스토리 엔트리 1개 push (뒤로가기 → 선택 모드만 해제)
         keepScrollRender();
         break;
       }
@@ -11506,7 +11552,7 @@
         break;
       }
       case 'sel-cancel': {
-        if (S.selMode) { selExit(); keepScrollRender(); }
+        if (S.selMode) { selExitClean(); keepScrollRender(); } // v54 — 해제 + 선택 모드 엔트리 소비
         break;
       }
       case 'sel-to-trip': {
@@ -11663,12 +11709,21 @@
         // 같은 탭을 다시 누르면 그대로 (단, 여행 탭의 색칠 지도 보기에서 ‘여행’을 누르면 일정 목록으로 돌아온다)
         if (curNav === navV && !(navV === 'trip' && S.tripSub === 'map')) break;
         if (S.fabOpen) setFabOpen(false);
+        const selWas = !!S.selMode; // v54 — 선택 모드에서 탭 이동: 'sel' 엔트리를 새 탭 엔트리로 교체
         if (S.selMode) selExit(); // v53 — 탭을 옮기면 선택 모드 해제
         S.selDone = null;
         S.memView = navV;
         if (navV === 'trip') S.tripSub = 'trip';
         if (navV === 'calendar') { const today = todayKST(); if (!S.calYm) S.calYm = today.slice(0, 7); if (!S.calSel) S.calSel = today; }
-        pushHist('view:' + navV + (navV === 'trip' ? ':' + S.tripSub : ''));
+        const viewKey = 'view:' + navV + (navV === 'trip' ? ':' + S.tripSub : '');
+        if (selWas && selHistOnTop()) {
+          // v54 — 맨 위가 선택 모드 엔트리면 그 자리를 새 탭 키로 바꿔 잔여 엔트리를 남기지 않는다(뒤로가기 1회로 이전 화면)
+          try { history.replaceState({ ourlog: viewKey }, ''); histLastKey = viewKey; } catch (e) { histLastKey = ''; pushHist(viewKey); }
+        } else {
+          if (selWas) histLastKey = ''; // v54 — 모달 엔트리가 위에 남아 있으면 새 탭 엔트리를 그대로 push
+          pushHist(viewKey);
+        }
+        selHistDepth = 0;
         render();
         window.scrollTo(0, 0);
         break;
@@ -11763,7 +11818,7 @@
       }
       case 'home': {
         // 상단 로고 클릭: 타임라인 첫 화면으로 전환 + 필터 초기화 + 맨 위로 부드럽게 스크롤
-        if (S.selMode) selExit(); // v53
+        if (S.selMode) selExitClean(); // v53 · v54 — 선택 모드 해제 + 엔트리 소비
         S.selDone = null;
         S.memView = 'timeline';
         S.tripSub = 'trip';
