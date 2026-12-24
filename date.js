@@ -2268,6 +2268,31 @@
     setTimeout(() => el.remove(), 2800);
   }
 
+  /* ═══════════════ ↩️ v61 — 삭제 직후 5초 되돌리기 토스트 ═══════════════
+     · 기록·맛집·여행·세부 기록을 휴지통(__trash__)으로 보낸 직후 하단에 「삭제했어요 · 되돌리기」 토스트를 5초 동안 띄운다.
+     · 되돌리기 를 누르면 기존 restoreTrashItem() 을 그대로 호출해 원래 태그·메모·자리로 100% 복원한다.
+     · 5초가 지나면 토스트만 자동으로 사라지고, 휴지통(설정 → 휴지통)은 그대로 남는다. */
+  let undoTimer = null, undoToastEl = null;
+  function hideUndoToast() {
+    if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
+    if (undoToastEl) { undoToastEl.remove(); undoToastEl = null; }
+  }
+  function showUndoToast(id) {
+    const root = document.getElementById('toast-root'); if (!root || !id) return;
+    hideUndoToast();
+    const el = document.createElement('div');
+    el.className = 'toast d-undo-toast';
+    el.id = 'undo-toast';
+    el.setAttribute('role', 'status');
+    const txt = document.createElement('span'); txt.className = 'd-undo-txt'; txt.textContent = '삭제했어요';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'd-undo-btn'; btn.id = 'undo-toast-btn';
+    btn.setAttribute('data-act', 'undo-delete'); btn.setAttribute('data-id', id); btn.textContent = '되돌리기';
+    el.appendChild(txt); el.appendChild(btn);
+    root.appendChild(el);
+    undoToastEl = el;
+    undoTimer = setTimeout(() => { if (undoToastEl === el) hideUndoToast(); }, 5000);
+  }
+
   /* ═══════════════ photo cache (RPC → Blob URL) ═══════════════ */
   const PHOTO_CACHE = new Map(); // key → { promise, url }
 
@@ -2376,6 +2401,7 @@
     routeDraft: null,             // 🗺️ 동선 지도 { parentKind, parentId, day }
     subDay: {},                   // v49 — 🧩 세부 기록 DAY 필터(부모 id → 'all' | 'YYYY-MM-DD')
     summaryDraft: null,           // 🎬 여행 요약(포토카드·슬라이드쇼)
+    shareDraft: null,             // v61 — 📤 공유 시트 초안 { kind:'mem'|'place'|'trip', id, back: 이전 상세 모달 }
     /* v50 — 🔍 통합 검색 · 📋 여행 복제 상태 */
     gsQuery: '', gsFilter: 'all', gsPinOnly: false,
     dupDraft: null,               // 📋 여행 코스·체크리스트 복제 초안
@@ -2423,6 +2449,16 @@
     allowExit = true;
     try { history.back(); } catch (e) { }
     try { window.close(); } catch (e) { }
+  }
+
+  /* v61 — 읽기 전용 상세 모달(mem-view·place-view·trip-view)이 열려 있을 때 하단 탭으로 바로 이동할 수 있게 돕는다 */
+  function isDetailModalOpen() {
+    return !!(S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view'));
+  }
+  function closeDetailForTab() {
+    dvMenuClose();
+    S.placeRateOpen = false;
+    S.modal = null;
   }
 
   /* v35 — 여행 탭 내부 색칠 지도가 활성인지(기존 memView='map'도 여행 탭의 지도 보기로 취급) */
@@ -2829,12 +2865,13 @@
     } catch (e) { }
     readCachedUser();
     readActiveUser();
+    pendingOpenId = readOpenParam(); // v61 — 공유 링크(?open={id})로 들어왔으면 로그인 후 상세 모달을 연다
     const saved = localStorage.getItem(DATE_TOKEN_KEY);
     if (saved) {
       try {
         S.token = saved;
         await loadData();
-        S.ready = true; render(); ensureHomeGuard(); return;
+        S.ready = true; render(); ensureHomeGuard(); tryConsumeOpenParam(); return;
       } catch (e) { /* 인증 만료 → 로그인 화면 */ }
       S.token = null; localStorage.removeItem(DATE_TOKEN_KEY);
     }
@@ -2871,6 +2908,7 @@
     S.userKey = null; S.userName = null; S.users = null;
     exitConfirmOpen = false; allowExit = false; histLastKey = '';
     selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
+    hideUndoToast();
     clearPhotoCache();
     render();
     toast('다시 로그인해 주세요', true);
@@ -3793,6 +3831,13 @@
     const mc = mapCounts();
     return `<div class="d-hero-stats" id="hero-stats">함께한 순간 <b>${memories.length}</b> · 사진 <b>${photoCount}</b> · 다녀온 시·도 <b>${mc.visitedSido}</b>${mc.overseas ? ` · 해외 <b>${mc.overseas}</b>` : ''}</div>`;
   }
+  /* v61 — 홈 상단 한 줄 통계 (기록 N개 · 여행 N번 · 맛집 N곳) — 탭하면 설정 → 통계 */
+  function homeStatlineHTML() {
+    const memN = (S.data.memories || []).length;
+    const tripN = (S.data.trips || []).length;
+    const placeN = (S.data.places || []).length;
+    return `<button type="button" class="d-hero-statline" data-act="home-stats-open" id="hero-statline" aria-label="기록 ${memN}개 · 여행 ${tripN}번 · 맛집 ${placeN}곳 — 우리의 한 해 통계 보기"><span>기록 <b>${memN}</b>개</span><span class="dot" aria-hidden="true">·</span><span>여행 <b>${tripN}</b>번</span><span class="dot" aria-hidden="true">·</span><span>맛집 <b>${placeN}</b>곳</span><span class="arr" aria-hidden="true">›</span></button>`;
+  }
 
   /* 상단 히어로: 대표 디데이 배너(설정 시) 또는 한 줄 설정 배너 + 기존 요약 히어로(미설정 시)
      v24: 슬림 카드 — 제목 + D+N 큰 숫자 + 시작일 한 줄 + 다음 기념일/요약을 한 줄로 줄여
@@ -3830,13 +3875,14 @@
           </div>
           <button type="button" class="d-hero-managebtn" data-act="dday-main-edit" id="dday-manage-btn">관리</button>
         </div>
-        ${nm ? `<div class="d-hero-slimrow">
-          <button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
+        <div class="d-hero-slimrow">
+          ${nm ? `<button type="button" class="d-dday-nextrow" data-act="mem-view" data-val="dday" id="dday-next-btn">
             <span class="d-dday-nextlabel">🎉 다음</span><b id="dday-next-label">${nm.icon} ${esc(nm.label)}</b>${nm.auto ? '<span class="d-auto-badge">자동</span>' : ''}
             <span class="d-dday-nextdate">${esc(shortDate(nm.date))}</span>
             <span class="d-dday-next-badge${nm.diff === 0 ? ' today' : ''}">${nm.diff === 0 ? '오늘!' : `D-${nm.diff}`}</span><span class="arr">›</span>
-          </button>
-        </div>` : ''}
+          </button>` : ''}
+          ${homeStatlineHTML()}
+        </div>
       </section>`;
   }
 
@@ -4205,7 +4251,7 @@
             <button type="button" class="d-calbtn d-caltoday" data-act="cal-today" id="cal-today-btn">오늘</button>
           </div>
           <div class="d-calactions">
-            <button type="button" class="d-calbtn" data-act="cal-ics" id="cal-ics-btn" aria-label="이 달의 약속 일정과 근무표를 .ics 파일로 내보내기" title="폰 기본 캘린더로 내보내기 (.ics)">📆 .ics</button>
+            <button type="button" class="d-calbtn" data-act="cal-ics" id="cal-ics-btn" aria-label="이 달의 약속 일정과 근무표를 .ics 파일로 내보내기" title="폰 기본 캘린더로 내보내기 (.ics)">📆 내보내기</button>
           </div>
         </div>
         <div class="d-callegend" id="cal-legend" aria-label="범례">
@@ -5407,6 +5453,7 @@
        (본문에는 뷰 전환 세그먼트·DAY 칩·자주 쓰는 추가 버튼만 남긴다) */
     const sortOk = sortCandidatesFor(m.id).groups.length > 0;
     const tripMenu = [
+      dvMenuItem('📤', '공유하기', `data-act="share-open" data-kind="trip" data-id="${esc(m.id)}"`, 'trip-view-share-btn'),
       dvMenuItem('🍽️', '맛집·카페 추가', `data-act="trip-add-place" data-id="${esc(m.id)}"`, 'trip-add-place-btn'),
       dvMenuItem('📸', '기록·장소 추가', `data-act="trip-add-mem" data-id="${esc(m.id)}"`, 'trip-add-mem-btn'),
       dvMenuItem('🔗', '기존 기록 연결', `data-act="trip-link-picker" data-id="${esc(m.id)}"`, 'trip-link-picker-btn'),
@@ -5668,7 +5715,7 @@
       await loadData();
       const y = window.scrollY;
       render(); window.scrollTo(0, y);
-      toast('여행을 휴지통으로 옮겼어요 · 설정 → 휴지통에서 되살릴 수 있어요');
+      showUndoToast(id);
     } catch (e) {
       if (e instanceof AuthError) { tripBusy = false; authLost(); return; }
       toast(e && e.message ? e.message : '휴지통으로 옮기지 못했어요', true);
@@ -6217,6 +6264,15 @@
 
   function closeModal() {
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
+    // v61 — 📤 공유 시트를 닫으면 보던 상세 모달로 복귀
+    if (S.modal && S.modal.type === 'share') {
+      const back = S.shareDraft && S.shareDraft.back;
+      S.shareDraft = null; shareCardSeq++;
+      S.modal = back ? Object.assign({}, back, { zoom: false, photoIdx: 0 }) : null;
+      histLastKey = '';
+      renderModal();
+      return;
+    }
     clearRandomTimer();
     if (S.random) S.random.rolling = false;
     if (S.modal && S.modal.type === 'mem-edit' && S.draft && S.draft.busy) return;
@@ -6516,6 +6572,9 @@
       } else if (S.modal.type === 'trip-pick') {
         if (S.tripPick) html = tripPickModalHTML();
         else S.modal = null;
+      } else if (S.modal.type === 'share') {
+        if (S.shareDraft) html = shareModalHTML();
+        else S.modal = null;
       }
     }
     clearPlaceKdetailMap(); // 이전 상세 모달의 미니 지도(마커) 정리
@@ -6524,12 +6583,26 @@
     stopSummaryTimer();     // v48 — 슬라이드쇼 타이머 중지(아래에서 슬라이드쇼면 다시 시작)
     root.innerHTML = html;
     document.body.style.overflow = html ? 'hidden' : '';
+    // v61 — 읽기 전용 상세 모달(mem-view·place-view·trip-view)이 열려 있으면 하단 내비 바를 최상단(z-index)에 두어 탭 이동을 가능하게 한다
+    // (작성/수정 폼·확인 모달·라이트박스 등은 기존처럼 백드롭 아래 가림 유지)
+    try {
+      document.body.classList.toggle('d-detail-modal', !!(html && !exitConfirmOpen && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view') && /id="(?:mem-view-modal|place-view-modal|trip-view-modal)"/.test(html)));
+    } catch (e) { }
     if (html && !exitConfirmOpen) hydratePhotos(root);
     if (S.modal && S.modal.type === 'place-kdetail' && root.querySelector('#place-kdetail-modal')) mountPlaceKdetailMap();
     if (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view') && root.querySelector('#place-view-modal, #mem-view-modal')) mountPlaceDetailMap();
     if (S.modal && S.modal.type === 'route-map' && root.querySelector('#route-map-modal')) mountRouteMap();
     if (S.modal && S.modal.type === 'trip-summary' && root.querySelector('#trip-summary-modal')) {
       if (S.summaryDraft && S.summaryDraft.tab === 'slides') ensureSummaryTimer(); else mountSummaryCard();
+    }
+    // v61 — 📤 공유 시트 카드 미리보기: 먼저 아이콘 폴백으로 즉시 그리고, 사진이 오면 다시 그린다
+    if (S.modal && S.modal.type === 'share' && root.querySelector('#share-modal')) {
+      try {
+        const shd = S.shareDraft ? shareModelOf(S.shareDraft.kind, S.shareDraft.id) : null;
+        const shc = root.querySelector('#share-card-canvas');
+        if (shd && shc) drawShareCard(shc, shd, null, themeResolved() === 'dark');
+      } catch (e) { }
+      mountShareCard();
     }
     // v50 — 여행(trip-view)·여행 기록(mem-view) 상세가 열리면 날짜별 날씨 미리보기를 비동기로 채운다
     if (S.modal && (S.modal.type === 'trip-view' || S.modal.type === 'mem-view')) ensureWeather();
@@ -8137,7 +8210,7 @@
       await loadData();
       const y = window.scrollY;
       render(); window.scrollTo(0, y);
-      toast('맛집 기록을 휴지통으로 옮겼어요 · 설정 → 휴지통에서 되살릴 수 있어요');
+      showUndoToast(id);
     } catch (e) {
       if (e instanceof AuthError) { placeBusy = false; authLost(); return; }
       toast(e && e.message ? e.message : '휴지통으로 옮기지 못했어요', true);
@@ -8296,6 +8369,7 @@
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
     /* v56 — 흩어졌던 6~8개 버튼을 「본문 핵심 1개(다녀옴/가볼 곳) + 우상단 ⋯ 더보기 메뉴 + 하단 ♥·수정」으로 압축 */
     const placeMenu = [
+      dvMenuItem('📤', '공유하기', `data-act="share-open" data-kind="place" data-id="${esc(m.id)}"`, 'place-view-share-btn'),
       dvMenuItem('🧳', '여행에 넣기', `data-act="trip-pick-open" data-kind="place" data-id="${esc(m.id)}" aria-label="${esc(m.title)}을(를) 여행에 넣기"`, 'place-view-trip-add-btn'),
       hasMap ? '' : dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'place-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`),
     ];
@@ -8417,6 +8491,7 @@
     /* v59 — mem-view 본문 도구 줄(코스·사진 묶음·동선 지도·요약)을 우상단 ⋯ 더보기 메뉴로 통합 */
     const memSortOk = memSubEnabled(m) && sortCandidatesFor(m.id).groups.length > 0;
     const memMenu = [
+      dvMenuItem('📤', '공유하기', `data-act="share-open" data-kind="mem" data-id="${esc(m.id)}"`, 'mem-view-share-btn'),
       regionLabel(m) ? dvMenuItem('🗺️', '지도에서 보기', `data-act="mem-show-map" data-id="${esc(m.id)}" aria-label="색칠 지도에서 보기"`, 'mem-show-map-btn') : '',
       dvMenuItem('🗓️', '일정표로 전환', `data-act="mem-to-trip-open" data-id="${esc(m.id)}"`, 'mem-view-conv-btn'),
       memSubEnabled(m) ? dvMenuItem('📝', '코스 한 번에 등록', `data-act="course-add" data-parent-kind="mem" data-parent-id="${esc(m.id)}"`, 'mem-course-add-btn') : '',
@@ -8975,7 +9050,7 @@
       histLastKey = '';
       const y = window.scrollY;
       render(); window.scrollTo(0, y);
-      toast('세부 기록을 휴지통으로 옮겼어요 · 설정 → 휴지통에서 되살릴 수 있어요');
+      showUndoToast(id);
     } catch (e) {
       if (e instanceof AuthError) { authLost(); return; }
       toast(e && e.message ? e.message : '휴지통으로 옮기지 못했어요', true);
@@ -10049,6 +10124,231 @@
     } catch (e) { toast('이미지를 저장하지 못했어요', true); }
   }
 
+  /* ═══════════════ 📤 v61 — 공유하기 (링크 복사 · 이미지 카드 저장) · ?open={id} 딥링크 ═══════════════
+     · 링크: https://.../our-log/?open={id} — 공유 비밀번호 로그인 후 앱이 열리면 그 상세 모달을 자동으로 연다.
+     · 이미지: v48 summaryCard 캔버스 유틸 패턴을 그대로 재사용해 1080×1350 PNG 카드를 그린다.
+     · 사진은 RPC 로 받은 Blob URL(같은 출처)이라 canvas 가 오염되지 않는다(CORS 안전). 실패하면 아이콘 패널로 폴백. */
+  function shareLinkFor(id) {
+    return location.origin + location.pathname + '?open=' + encodeURIComponent(String(id || ''));
+  }
+  function shareModelOf(kind, id) {
+    if (kind === 'place') {
+      const m = (S.data.places || []).find(x => x.id === id); if (!m) return null;
+      const p = placeParse(m);
+      const rs = placeRateSummary(id);
+      const badges = [placeCatLabel(p.cat), p.status === 'want' ? '가볼 곳' : '다녀옴'];
+      if (rs.count) badges.push(`평균 ★${rs.avg.toFixed(1)} (${rs.count}명)`);
+      else if (p.rating) badges.push(`${starsText(p.rating)} ${p.rating}`);
+      if (p.revisit) badges.push(PLACE_REVISIT[p.revisit]);
+      return {
+        kind: 'place', kindLabel: '맛집 기록', icon: placeCatIcon(p.cat), title: m.title || '맛집 기록',
+        date: m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : ''),
+        region: p.address || placeRegionText(p),
+        memo: placeMemoText(m, p),
+        badges: badges.filter(Boolean),
+        photoId: ((m.photos || [])[0] || {}).id || null,
+      };
+    }
+    if (kind === 'trip') {
+      const m = (S.data.trips || []).find(x => x.id === id); if (!m) return null;
+      const t = tripParse(m);
+      const dd = tripDDayInfo(t, todayKST());
+      const nights = (t.start && t.end && t.end > t.start) ? diffDaysDs(t.end, t.start) : 0;
+      const pg = tripProgress(t);
+      const badges = [dd.text, nights > 0 ? `${nights}박 ${nights + 1}일` : (t.start ? `${tripDayCount(t)}일` : '')].filter(Boolean);
+      if (pg.total) badges.push(`준비물 ${pg.done}/${pg.total}`);
+      return {
+        kind: 'trip', kindLabel: '여행', icon: '🧳', title: m.title || '여행', date: tripRangeText(t), region: t.region,
+        memo: t.note, badges, photoId: ((m.photos || [])[0] || {}).id || null,
+      };
+    }
+    const m = (S.data.memories || []).find(x => x.id === id); if (!m) return null;
+    const isTravel = isTravelMemory(m);
+    const badges = [];
+    if (isTravel) badges.push('여행 기록');
+    if (memTagBadgeAllowed(m)) badges.push(String(m.tag || '').trim());
+    badges.push(`♥ ${heartsFor(m.id).length}`);
+    return {
+      kind: 'mem', kindLabel: '기록', icon: isTravel ? '🧳' : tagEmoji(m.tag), title: m.title || '기록',
+      date: rangeLabel(m), region: regionLine(m), memo: memMemoText(m), badges: badges.filter(Boolean),
+      photoId: ((m.photos || [])[0] || {}).id || null,
+    };
+  }
+  function drawShareCard(c, sd, img, dark) {
+    const W = 1080, H = 1350, ctx = c.getContext('2d');
+    const FONT = '"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#f06a85'); g.addColorStop(.55, '#ff9c7a'); g.addColorStop(1, '#ffd0b8');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.beginPath(); ctx.arc(W - 110, 80, 220, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(50, H - 30, 170, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#fff'; ctx.font = `800 30px ${FONT}`;
+    ctx.fillText(`우리, 기록 · ${sd.kindLabel}`, 72, 96);
+    ctx.font = `800 68px ${FONT}`;
+    const titleLines = cWrapLines(ctx, sd.title || sd.kindLabel, W - 144).slice(0, 2);
+    let ty = 190;
+    for (const ln of titleLines) { ctx.fillText(ln, 72, ty); ty += 78; }
+    ctx.fillStyle = 'rgba(255,255,255,.95)';
+    ctx.font = `700 30px ${FONT}`;
+    const metaBits = [sd.date, sd.region].filter(Boolean);
+    let my = Math.min(ty + 4, 340);
+    for (const ln of (metaBits.length ? cWrapLines(ctx, metaBits.join(' · '), W - 144).slice(0, 2) : [])) { ctx.fillText(ln, 72, my); my += 40; }
+    const px = 56, py = Math.max(352, Math.min(my + 18, 420)), pw = W - 112, ph = H - py - 52;
+    ctx.fillStyle = dark ? 'rgba(22,29,38,.95)' : 'rgba(255,255,255,.95)';
+    roundRectPath(ctx, px, py, pw, ph, 44); ctx.fill();
+    const ink = dark ? '#e6edf3' : '#191f28', subInk = dark ? '#a9b6c4' : '#6b7684', roseInk = dark ? '#ff9aae' : '#e84764';
+    const cx = px + 32, cw = pw - 64;
+    let cy = py + 34;
+    if (img) { drawCoverImage(ctx, img, cx, cy, cw, 420, 26); cy += 444; }
+    else {
+      const gr = ctx.createLinearGradient(cx, cy, cx + cw, cy + 300);
+      gr.addColorStop(0, '#ffd1da'); gr.addColorStop(1, '#ffe6d3');
+      ctx.fillStyle = gr; roundRectPath(ctx, cx, cy, cw, 300, 26); ctx.fill();
+      ctx.fillStyle = roseInk; ctx.font = `800 110px ${FONT}`; ctx.textAlign = 'center';
+      ctx.fillText(sd.icon || '💝', cx + cw / 2, cy + 188); ctx.textAlign = 'left'; cy += 330;
+    }
+    let bx = cx, by = cy + 6;
+    ctx.font = `800 27px ${FONT}`;
+    for (const b of (sd.badges || []).slice(0, 6)) {
+      const tw = ctx.measureText(b).width;
+      const w = Math.min(cw, tw + 34);
+      if (bx + w > cx + cw + 1) { bx = cx; by += 54; }
+      ctx.fillStyle = dark ? '#3a2630' : '#ffeef2';
+      roundRectPath(ctx, bx, by, w, 44, 14); ctx.fill();
+      ctx.fillStyle = roseInk; ctx.fillText(tw > w - 20 ? cWrapLines(ctx, b, w - 20)[0] + '…' : b, bx + 14, by + 31);
+      bx += w + 10;
+    }
+    cy = by + 64;
+    ctx.fillStyle = ink; ctx.font = `600 30px ${FONT}`;
+    const memoLines = cWrapLines(ctx, sd.memo || '', cw);
+    const maxY = py + ph - 40;
+    let shown = 0;
+    for (const ln of memoLines) {
+      if (cy + 24 > maxY) break;
+      ctx.fillText(ln, cx, cy + 30); cy += 44; shown++;
+    }
+    if (shown < memoLines.length) {
+      ctx.fillStyle = subInk; ctx.font = `700 26px ${FONT}`;
+      ctx.fillText('…', cx, Math.min(cy + 28, maxY));
+    }
+    if (!sd.memo) { ctx.fillStyle = subInk; ctx.font = `700 28px ${FONT}`; ctx.fillText('우리, 기록에 남긴 순간', cx, cy + 30); }
+    ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.font = `800 26px ${FONT}`; ctx.textAlign = 'right';
+    ctx.fillText('우리, 기록 💑', W - 56, H - 20); ctx.textAlign = 'left';
+  }
+  let shareCardSeq = 0;
+  async function mountShareCard() {
+    if (!S.modal || S.modal.type !== 'share' || !S.shareDraft) return;
+    const c = document.getElementById('share-card-canvas'); if (!c) return;
+    const sd = shareModelOf(S.shareDraft.kind, S.shareDraft.id); if (!sd) return;
+    const seq = ++shareCardSeq;
+    let img = null;
+    if (sd.photoId) {
+      try {
+        const url = await photoUrl(sd.photoId, false);
+        img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('img')); i.src = url; });
+      } catch (e) { img = null; }
+    }
+    if (seq !== shareCardSeq || !S.modal || S.modal.type !== 'share' || !S.shareDraft) return;
+    try { drawShareCard(c, sd, img, themeResolved() === 'dark'); c.dataset.ready = '1'; c.dataset.photo = img ? '1' : '0'; } catch (e) { }
+  }
+  function shareSavePng() {
+    const d = S.shareDraft; if (!d) return;
+    const c = document.getElementById('share-card-canvas');
+    if (!c) { toast('이미지를 만들지 못했어요', true); return; }
+    try {
+      const sd = shareModelOf(d.kind, d.id);
+      const url = c.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url; a.download = `우리-기록-${(sd && sd.kindLabel ? sd.kindLabel.replace(/\s+/g, '') : '공유')}-${todayKST()}.png`; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('공유 카드를 이미지로 저장했어요');
+    } catch (e) { toast('이미지를 저장하지 못했어요', true); }
+  }
+  function shareModalHTML() {
+    const d = S.shareDraft; if (!d) return '';
+    const sd = shareModelOf(d.kind, d.id); if (!sd) return '';
+    const url = shareLinkFor(d.id);
+    const sub = [sd.date, sd.region].filter(Boolean).join(' · ');
+    return `<div class="modal-backdrop d-share-backdrop" data-act="modal-backdrop"><div class="modal d-share-modal" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+      <div class="modal-head"><h3 class="modal-title" id="share-modal-title">📤 공유하기</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="share-close-x">✕</button></div>
+      <div class="modal-body">
+        <div class="d-share-head">
+          <span class="d-share-ico" aria-hidden="true">${esc(sd.icon || '💝')}</span>
+          <div class="d-share-meta"><b id="share-target-title">${esc(sd.title)}</b><small id="share-target-sub">${esc(sub)}</small></div>
+        </div>
+        <div class="d-share-preview"><canvas id="share-card-canvas" width="1080" height="1350" aria-label="${esc(sd.title)} 공유 카드 미리보기"></canvas></div>
+        <div class="d-share-opts">
+          <button type="button" class="d-share-opt" data-act="share-copy-link" id="share-copy-link-btn"><span class="d-share-opt-ico" aria-hidden="true">🔗</span><span class="d-share-opt-txt"><b>링크 복사</b><small>이 기록이 바로 열리는 주소를 복사해요</small></span></button>
+          <button type="button" class="d-share-opt" data-act="share-save-image" id="share-save-image-btn"><span class="d-share-opt-ico" aria-hidden="true">🖼️</span><span class="d-share-opt-txt"><b>이미지로 저장</b><small>예쁜 카드 한 장을 PNG로 저장해요</small></span></button>
+        </div>
+        <div class="d-share-url" id="share-url-text">${esc(url)}</div>
+        <p class="d-share-note">🔒 링크는 공유 비밀번호로 로그인한 뒤에만 열려요.</p>
+        <div class="modal-foot"><span class="spacer"></span><button type="button" class="btn" data-act="modal-close" id="share-close-btn">닫기</button></div>
+      </div>
+    </div></div>`;
+  }
+  function openShareSheet(kind, id) {
+    if (!id) return;
+    const k = (kind === 'place' || kind === 'trip') ? kind : 'mem';
+    const back = (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view'))
+      ? Object.assign({}, S.modal, { zoom: false }) : null;
+    dvMenuClose();
+    S.shareDraft = { kind: k, id, back };
+    S.modal = { type: 'share' };
+    pushHist('modal:share');
+    renderModal();
+  }
+  /* ── 🔗 ?open={id} / #open={id} 딥링크 — 로그인 후 그 상세 모달을 열고 주소 파라미터를 정리 ── */
+  let pendingOpenId = '';
+  function readOpenParam() {
+    try {
+      const u = new URL(location.href);
+      let id = u.searchParams.get('open') || '';
+      if (!id && u.hash) { const m = /^#open=(.+)$/.exec(u.hash); if (m) id = decodeURIComponent(m[1]); }
+      return String(id || '').trim();
+    } catch (e) { return ''; }
+  }
+  function clearOpenParam() {
+    try {
+      const u = new URL(location.href);
+      let changed = false;
+      if (u.searchParams.has('open')) { u.searchParams.delete('open'); changed = true; }
+      if (/^#open=/.test(u.hash)) { u.hash = ''; changed = true; }
+      if (!changed) return;
+      const qs = u.searchParams.toString();
+      history.replaceState(history.state, '', u.pathname + (qs ? '?' + qs : '') + u.hash);
+    } catch (e) { }
+  }
+  function openDeepLink(id) {
+    if (!id) return false;
+    if ((S.data.memories || []).some(x => x.id === id)) {
+      S.memView = 'timeline'; S.tripSub = 'trip';
+      S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false };
+      histLastKey = ''; pushHist('modal:view'); render(); return true;
+    }
+    if ((S.data.places || []).some(x => x.id === id)) {
+      S.memView = 'place';
+      S.modal = { type: 'place-view', id, photoIdx: 0, zoom: false };
+      histLastKey = ''; pushHist('modal:place-view'); render(); return true;
+    }
+    if ((S.data.trips || []).some(x => x.id === id)) {
+      S.memView = 'trip'; S.tripSub = 'trip';
+      S.modal = { type: 'trip-view', id };
+      histLastKey = ''; pushHist('modal:trip-view'); render(); return true;
+    }
+    return false;
+  }
+  function tryConsumeOpenParam() {
+    if (!pendingOpenId || !S.token) return;
+    if (!S.activeUserKey) return; // ‘누구로 기록할까요?’ 선택을 마친 뒤에 연다
+    const id = pendingOpenId; pendingOpenId = '';
+    const ok = openDeepLink(id);
+    clearOpenParam();
+    if (!ok) toast('공유된 기록을 찾을 수 없어요', true);
+  }
+
   /* ═══════════════ 디데이 · 기념일 모달 ═══════════════ */
   function ddayEditModalHTML() {
     const d = S.ddayDraft;
@@ -11006,7 +11306,7 @@
     if (S.mapFocusMem === id) S.mapFocusMem = null;
     await loadData();
     keepScrollRender();
-    toast('기록을 휴지통으로 옮겼어요 · 설정 → 휴지통에서 되살릴 수 있어요');
+    showUndoToast(id);
   }
 
   /* v45: 사진 라이트박스 이전/다음 — 일반 기록 상세(mem-view)와 맛집 상세(place-view) 모두 지원 */
@@ -11862,7 +12162,7 @@
         localStorage.removeItem(DATE_TOKEN_KEY);
         localStorage.removeItem(USER_CACHE_KEY);
         clearPhotoCache(); closeDraftCleanup();
-        clearRandomTimer();
+        clearRandomTimer(); hideUndoToast();
         S.token = null; S.modal = null; S.ddayDraft = null; S.schedDraft = null; S.shiftDraft = null; S.shiftBulk = null; S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.statsYear = null; S.random = null;
         S.memView = 'timeline'; S.mapStep = 1; S.mapSido = null; S.mapSidoPrev = null; S.mapSigungu = null; S.mapFocusMem = null;
         S.calYm = null; S.calSel = null;
@@ -11910,6 +12210,7 @@
         if (!setActiveUser(el.dataset.val)) break;
         if (S.modal && S.modal.type === 'user-select') { S.modal = null; histLastKey = ''; }
         render();
+        tryConsumeOpenParam(); // v61 — 공유 링크(?open=)로 들어왔으면 사용자 선택 후 상세 모달을 연다
         toast(`${S.activeUserName}으로 기록해요`);
         break;
       }
@@ -12177,6 +12478,22 @@
       case 'stats-open': { openStatsModal(); break; }
       case 'backup-export': { exportDataBackup(); break; }
       case 'trash-open': { S.modal = { type: 'trash' }; pushHist('modal:trash'); renderModal(); break; }
+      case 'undo-delete': {
+        // v61 — 삭제 직후 5초 되돌리기 토스트 → 기존 휴지통 복원 로직 그대로 호출
+        const uid = el.dataset.id;
+        hideUndoToast();
+        await restoreTrashItem(uid);
+        break;
+      }
+      case 'share-open': { openShareSheet(el.dataset.kind, el.dataset.id); break; }
+      case 'share-copy-link': {
+        const d = S.shareDraft; if (!d) break;
+        const url = shareLinkFor(d.id);
+        const copied = await copyPlainText(url);
+        toast(copied ? '공유 링크를 복사했어요' : '복사하지 못했어요 · 아래 주소를 길게 눌러 복사해 주세요', !copied);
+        break;
+      }
+      case 'share-save-image': { shareSavePng(); break; }
       case 'trash-restore': { await restoreTrashItem(el.dataset.id); break; }
       case 'trash-purge': { await purgeTrashItem(el.dataset.id); break; }
       case 'trash-empty': { await emptyTrash(); break; }
@@ -12269,9 +12586,11 @@
         const v = ['timeline', 'calendar', 'trip', 'place', 'dday', 'settings', 'map'].includes(raw) ? raw : 'timeline';
         const navV = v === 'map' ? 'trip' : v;
         const curNav = S.memView === 'map' ? 'trip' : S.memView;
-        // 같은 탭을 다시 누르면 그대로 (단, 여행 탭의 색칠 지도 보기에서 ‘여행’을 누르면 일정 목록으로 돌아온다)
-        if (curNav === navV && !(navV === 'trip' && S.tripSub === 'map')) break;
+        const detailOpen = isDetailModalOpen(); // v61 — 상세 모달이 열린 채 하단 탭을 누르면 닫고 바로 이동
+        // 같은 탭을 다시 누르면 그대로 (단, 여행 탭의 색칠 지도 보기에서 ‘여행’을 누르면 일정 목록으로 돌아온다 · 상세 모달이 열려 있으면 닫고 이동)
+        if (curNav === navV && !(navV === 'trip' && S.tripSub === 'map') && !detailOpen) break;
         if (S.fabOpen) setFabOpen(false);
+        if (detailOpen) closeDetailForTab();
         const selWas = !!S.selMode; // v54 — 선택 모드에서 탭 이동: 'sel' 엔트리를 새 탭 엔트리로 교체
         if (S.selMode) selExit(); // v53 — 탭을 옮기면 선택 모드 해제
         S.selDone = null;
@@ -12279,7 +12598,10 @@
         if (navV === 'trip') S.tripSub = 'trip';
         if (navV === 'calendar') { const today = todayKST(); if (!S.calYm) S.calYm = today.slice(0, 7); if (!S.calSel) S.calSel = today; }
         const viewKey = 'view:' + navV + (navV === 'trip' ? ':' + S.tripSub : '');
-        if (selWas && selHistOnTop()) {
+        if (detailOpen) {
+          // v61 — 방금 닫은 상세 모달 히스토리 엔트리를 새 탭 키로 교체해 잔여 엔트리를 남기지 않는다
+          try { history.replaceState({ ourlog: viewKey }, ''); histLastKey = viewKey; } catch (e) { histLastKey = ''; pushHist(viewKey); }
+        } else if (selWas && selHistOnTop()) {
           // v54 — 맨 위가 선택 모드 엔트리면 그 자리를 새 탭 키로 바꿔 잔여 엔트리를 남기지 않는다(뒤로가기 1회로 이전 화면)
           try { history.replaceState({ ourlog: viewKey }, ''); histLastKey = viewKey; } catch (e) { histLastKey = ''; pushHist(viewKey); }
         } else {
@@ -12289,6 +12611,18 @@
         selHistDepth = 0;
         render();
         window.scrollTo(0, 0);
+        break;
+      }
+      case 'home-stats-open': {
+        // v61 — 홈 한 줄 통계 → 설정 탭으로 이동하며 통계 모달 열기
+        if (S.selMode) selExit();
+        S.selDone = null;
+        if (S.fabOpen) setFabOpen(false);
+        S.memView = 'settings';
+        pushHist('view:settings');
+        render();
+        window.scrollTo(0, 0);
+        openStatsModal();
         break;
       }
       case 'cal-prev': shiftCalMonth(-1); break;
@@ -12833,7 +13167,7 @@
         S.token = r.token;
         await loadData();
         S.loginBusy = false;
-        render(); ensureHomeGuard(); return;
+        render(); ensureHomeGuard(); tryConsumeOpenParam(); return;
       }
       S.loginErr = (r && r.error === 'locked') ? lockedMsg(r.locked_until)
         : (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? '비밀번호가 맞지 않아요'
