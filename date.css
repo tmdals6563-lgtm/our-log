@@ -3412,3 +3412,127 @@ html[data-theme="dark"] .d-daymap-miss{color:#ffb3c1}
 html[data-theme="dark"] .d-daymap-empty{background:#1a222c;color:#dbe3ec}
 html[data-theme="dark"] .d-daymap-pin-ov{background:#bf3a54}
 html[data-theme="dark"] .d-daymap-legday{color:#ffd4dd;background:#4a1f2a}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v69 — ✨ 여행 상세 정리(날짜별 동선 색·선 분리 · 상태 줄 · 슬림 카드 통일 · 하단 버튼 제거)
+        · 💸 여행 경비 합계 · 🌧️ DAY 헤더 날씨 칩 · ⭐ 대표 사진 · 📍 카카오맵 장소 링크
+   ═══════════════════════════════════════════════════════════════════════ */
+/* ── 1) 날짜(DAY)별 지도 색 점 ── */
+.d-daymap-daydot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none;vertical-align:middle}
+.d-daymap-legday{display:inline-flex;align-items:center;gap:3px}
+.d-daymap-pin-ov{background:var(--pin-c,#c2334f)}
+html[data-theme="dark"] .d-daymap-pin-ov{background:var(--pin-c,#bf3a54)}
+.d-route-pin{background:var(--pin-c,var(--rose))}
+html[data-theme="dark"] .d-route-pin{background:var(--pin-c,var(--rose))}
+
+/* ── 2) 여행 상태 줄: 다녀옴/여행 중 배지 옆 작은 칩 버튼(#trip-view-end-btn) · 경비 합계 ── */
+.d-tripv-statusrow{align-items:center;gap:6px}
+.d-tripv-endchip{flex:none;display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 9px;border-radius:999px;border:1px solid #f0b8c4;background:#fff0f3;color:#b8324d;font-family:inherit;font-size:11px;font-weight:800;letter-spacing:-.01em;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tripv-endchip:hover{background:#ffe4ea}
+.d-tripv-endchip:active{transform:scale(.96)}
+.d-tripv-endchip.restore{background:var(--surface);border-color:var(--gray2);color:#2c5d8f}
+.d-tripv-endchip.restore:hover{background:var(--gray)}
+html[data-theme="dark"] .d-tripv-endchip{border-color:#5c303a;background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-tripv-endchip.restore{background:#1a222c;border-color:var(--gray2);color:#9dc0ff}
+.d-tripv-cost{flex:none;display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:999px;background:#e8f4fd;color:#0b4f8a;font-size:11.5px;font-weight:800;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .d-tripv-cost{background:#14324a;color:#7cc4f8}
+
+/* ── 3) DAY 헤더 한 줄 날씨 칩 ── */
+.d-sub-daywx{flex:none;display:inline-flex;align-items:center;gap:2px;height:22px;padding:0 7px;border-radius:999px;background:#e8f4fd;color:#0b4f8a;font-size:10.5px;font-weight:800;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-sub-daywx[hidden]{display:none}
+html[data-theme="dark"] .d-sub-daywx{background:#14324a;color:#7cc4f8}
+
+/* ── 4) 여행 일정 카드 완전 통일(맛집 ① 카드 기준): ⠿ · 번호 원 · 시간/날짜 1열 · 가운데 제목+부제 · 오른쪽 배지/아이콘/› ── */
+.d-tl-card{display:flex;flex-direction:row;align-items:center;gap:6px;width:100%;min-width:0;min-height:52px;padding:7px 8px 7px 26px;border:1px solid var(--line);border-radius:11px;background:var(--surface);box-sizing:border-box;font-family:inherit;text-align:left;color:var(--text)}
+.d-tl-card:hover{background:var(--gray)}
+.d-tl-card.d-sub-card-link,.d-tl-card.d-sub-card-link.is-mem,.d-tl-card.d-sub-card-stay{background:var(--surface);border-color:var(--line)}
+.d-tl-card.d-sub-card-link:hover,.d-tl-card.d-sub-card-stay:hover{background:var(--gray)}
+.d-tl-card .d-tl-num{flex:none;align-self:center;margin-top:0;width:22px;height:22px;font-size:13px}
+.d-tl-rail{flex:none;width:40px;min-width:40px;max-width:48px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:0;margin:0;border:0;border-radius:8px;background:transparent;font-family:inherit;text-align:left;color:inherit;cursor:default;overflow:hidden}
+.d-tl-rail .d-sub-tl-time{font-size:12px;font-weight:800;line-height:1.3;white-space:nowrap}
+.d-tl-rail .d-sub-tl-date{font-size:9.5px;line-height:1.3;white-space:nowrap}
+.d-tl-rail.d-sub-timebtn{cursor:pointer;background:transparent;align-items:flex-start;justify-content:center;padding:2px 2px;min-width:40px;max-width:56px}
+.d-tl-rail.d-sub-timebtn:hover{background:var(--rose-bg)}
+.d-tl-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:0;margin:0;border:0;background:transparent;font-family:inherit;text-align:left;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+span.d-tl-main{cursor:default}
+.d-tl-titlerow{display:flex;align-items:center;gap:5px;min-width:0;min-height:18px}
+.d-tl-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:800;letter-spacing:-.02em;line-height:1.35;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-tl-titlerow .d-sub-linktag,.d-tl-titlerow .d-tl-badge{margin-left:auto;flex:none}
+.d-tl-badge{display:inline-flex;align-items:center;font-size:9.5px;font-weight:800;border-radius:6px;padding:1px 5px;line-height:1.45;white-space:nowrap}
+.d-tl-badge.stay{color:#8a5a00;background:#ffefd2}
+.d-tl-sub{display:flex;align-items:center;gap:5px;min-width:0;min-height:15px;font-size:11px;font-weight:600;line-height:1.4;color:#5c6773;overflow:hidden}
+.d-tl-subtxt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-tl-subtxt.d-tl-memo{flex:0 1 auto;color:inherit}
+.d-tl-amt{flex:none;display:inline-flex;align-items:center;font-size:10px;font-weight:800;line-height:1.45;color:#8a4e05;background:#fdeed6;border-radius:6px;padding:0 5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-tl-book{flex:none;font-size:10px;font-weight:700;line-height:1.45;color:#5c6773;white-space:nowrap;font-variant-numeric:tabular-nums;max-width:96px;overflow:hidden;text-overflow:ellipsis}
+.d-tl-side{flex:none;display:flex;align-items:center;gap:3px}
+.d-tl-side .d-sub-donebox{flex:none;width:21px;height:21px;font-size:12px;margin-top:0}
+.d-tl-side .d-sub-editarr{align-self:center}
+.d-tl-mapicon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border-radius:8px;border:1px solid var(--gray2);background:var(--surface-2);color:#b8324d;font-family:inherit;font-size:12px;line-height:1;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tl-mapicon:hover{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+.d-tl-card .d-sub-photos{margin-top:2px}
+.d-tl-card .d-tl-main .d-sub-photos img{width:34px;height:34px}
+.d-tl-card.done{background:var(--gray);border-color:var(--line)}
+.d-tl-card.done .d-tl-title{color:#5c6773;text-decoration:line-through;text-decoration-thickness:1.5px;text-decoration-color:rgba(120,130,145,.55)}
+.d-tl-card.done .d-tl-sub{opacity:.78}
+.d-tl-card.is-next{border-color:#ff9cb0;box-shadow:0 0 0 2px rgba(255,92,122,.14);background:var(--rose-bg,#fff6f8)}
+.d-tl-card-legacy{border-style:dashed;background:var(--surface-2)}
+html[data-theme="dark"] .d-tl-card,html[data-theme="dark"] .d-tl-card.d-sub-card-link,html[data-theme="dark"] .d-tl-card.d-sub-card-link.is-mem,html[data-theme="dark"] .d-tl-card.d-sub-card-stay{background:var(--surface);border-color:var(--line);color:var(--text)}
+html[data-theme="dark"] .d-tl-card:hover,html[data-theme="dark"] .d-tl-card.d-sub-card-link:hover,html[data-theme="dark"] .d-tl-card.d-sub-card-stay:hover{background:var(--gray)}
+html[data-theme="dark"] .d-tl-sub,html[data-theme="dark"] .d-tl-book{color:var(--sub)}
+html[data-theme="dark"] .d-tl-amt{background:#4a3417;color:#ffe2b8}
+html[data-theme="dark"] .d-tl-badge.stay{background:#3a2f16;color:#ffd27a}
+html[data-theme="dark"] .d-tl-mapicon{background:#1a222c;border-color:var(--gray2);color:var(--rose-d)}
+html[data-theme="dark"] .d-tl-mapicon:hover{background:var(--rose-bg);border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="dark"] .d-tl-card.done{background:var(--gray);border-color:var(--line)}
+html[data-theme="dark"] .d-tl-card.done .d-tl-title{color:var(--sub)}
+html[data-theme="dark"] .d-tl-card.is-next{background:var(--rose-bg);border-color:var(--rose);box-shadow:0 0 0 2px rgba(210,74,100,.28)}
+html[data-theme="dark"] .d-tl-card-legacy{background:var(--surface-2);border-color:var(--line)}
+@media (max-width:360px){
+  .d-tl-card{gap:5px;padding-left:24px}
+  .d-tl-rail{width:36px;min-width:36px}
+  .d-tl-title{font-size:12.5px}
+  .d-tl-sub{font-size:10.5px}
+  .d-tl-mapicon{width:24px;height:24px}
+}
+
+/* ── 5) ⭐ 여행 대표 사진(cover_id): 갤러리 ⭐ 대표 버튼 · 라이트박스 · trip-edit · 목록/타임라인 썸네일 ── */
+.d-trip-photo-cell{position:relative;flex:none;width:78px;height:78px;border-radius:12px}
+.d-trip-photo-cell .d-trip-photo{width:78px;height:78px;border-radius:12px}
+.d-trip-photo-cell.is-cover .d-trip-photo{box-shadow:0 0 0 2px #c2334f}
+.d-trip-cover-btn{position:absolute;left:4px;bottom:4px;height:20px;padding:0 6px;border-radius:999px;border:0;background:rgba(25,31,40,.74);color:#fff;font-family:inherit;font-size:9.5px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;z-index:2}
+.d-trip-cover-btn.on{background:#b8324d;color:#fff}
+.d-trip-cover-btn:active{transform:scale(.95)}
+.lb-cover{position:absolute;left:50%;bottom:116px;transform:translateX(-50%);height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(20,24,30,.66);color:#fff;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;z-index:3;white-space:nowrap}
+.lb-cover.on{background:#b8324d;border-color:#b8324d;color:#fff}
+.d-photo-item.is-cover{box-shadow:0 0 0 2px #c2334f}
+.d-photo-coverbtn{position:absolute;left:4px;bottom:4px;width:24px;height:24px;padding:0;border-radius:999px;border:0;background:rgba(25,31,40,.7);color:#ffd23e;font-family:inherit;font-size:12px;font-weight:800;line-height:1;cursor:pointer;z-index:2;display:inline-flex;align-items:center;justify-content:center}
+.d-photo-coverbtn.on{background:#b8324d;color:#fff}
+.d-trip-thumb{flex:none;width:54px;height:54px;border-radius:12px;overflow:hidden;background:var(--gray);display:inline-flex;align-items:center;justify-content:center}
+.d-trip-thumb img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s}
+.d-trip-thumb img.loaded{opacity:1}
+.d-tl-trip-photo.is-cover{box-shadow:0 0 0 2px #c2334f}
+.d-tl-trip-covermark{position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:999px;background:rgba(25,31,40,.72);color:#fff;font-size:10px;line-height:18px;text-align:center;z-index:2}
+/* v69 라이트 대비 보정 — 지도 아이콘·체크아웃 줄·사진 추가 버튼 (라이트 ≥4.5) */
+.date-body a.d-tl-mapicon{color:#b8324d}
+html[data-theme="light"] a.d-tl-mapicon{color:#b8324d}
+html[data-theme="dark"] a.d-tl-mapicon{color:var(--rose-d)}
+html[data-theme="light"] .d-sub-checkout,html[data-theme="light"] .d-sub-checkout-txt,html[data-theme="light"] .d-sub-checkout-time,html[data-theme="light"] .d-sub-checkout-ico{color:#57626e}
+html[data-theme="light"] .d-trip-photos-add{color:#b8324d}
+/* v69 넘침 보정 — 카드 본문(버튼) 안 슬림 줄이 max-content 로 넓어지지 않게 폭 고정 */
+.d-tl-card{overflow:hidden}
+.d-tl-main{overflow:hidden}
+.d-tl-main > *{max-width:100%;box-sizing:border-box}
+.d-tl-titlerow,.d-tl-sub{width:100%}
+/* v69 슬림 카드 다듬기 — 부제 10.5px 통일 · 메모 최대 42% · 숙소 부제 여유 · 금액 9.5px */
+.d-tl-sub{font-size:10.5px;letter-spacing:-.01em}
+.d-tl-sub .d-tl-subtxt.d-tl-memo{max-width:42%}
+.d-tl-amt{font-size:9.5px}
+.d-tl-titlerow .d-tl-amt{margin-left:auto;flex:none}
+/* v69 슬림 카드 폭 미세 조정 — 부제 한 줄(체크인→체크아웃)이 390px에서도 들어오게 */
+.d-tl-card{gap:4px;padding-left:24px}
+.d-tl-card .d-tl-num{width:20px;height:20px;font-size:12px}
+.d-tl-rail,.d-tl-rail.d-sub-timebtn{width:38px;min-width:38px}
+.d-tl-side{gap:2px}
+.d-tl-sub{font-size:10px;letter-spacing:-.02em;gap:4px}
+.d-tl-amt{font-size:9.5px;padding:0 4px}
