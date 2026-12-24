@@ -3701,3 +3701,6 @@ html[data-theme="dark"] .d-places-head small{color:var(--sub)}
 html[data-theme="dark"] .date-body .btn-primary{background:#b02e48}
 html[data-theme="dark"] .date-body .btn-primary:hover{background:#9c2740}
 html[data-theme="dark"] .date-body .chip.on{background:#b02e48;border-color:#b02e48;color:#fff}
+/* v72 — 설정 백업 카드의 JSON 백업 버튼 대비 ≥4.5 (흰 글자 / #c92a4c) */
+.date-body #set-backup-card .btn-primary{background:#c92a4c}
+.date-body #set-backup-card .btn-primary:hover{background:#b32847}
