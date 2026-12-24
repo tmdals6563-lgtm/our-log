@@ -3395,9 +3395,9 @@
       histLastKey = selHistPrevKey || '';
       return;
     }
-    // ④-a v70 — 📍 다녀온 핀 모드에서 뒤로가기 → 🎨 색칠 지도로 돌아온다
+    // ④-a v70 — 📍 다녀온 핀 모드에서 뒤로가기 → 🎨 색칠 지도로 돌아온다 (v71: 가까운 순 상태도 정리)
     if (mapActive() && S.mapMode === 'pins') {
-      S.mapMode = 'color'; S.pinsSelected = null;
+      S.mapMode = 'color'; S.pinsSelected = null; pinsNearbyReset();
       render(); scrollToMap();
       return;
     }
@@ -4850,6 +4850,7 @@
   function mountPinsMap() { if (window.OurLogPins) window.OurLogPins.mount(); }
   function clearPinsMap() { if (window.OurLogPins) window.OurLogPins.clear(); }
   function pinsSelectUI(id, pan) { if (window.OurLogPins) window.OurLogPins.select(id, pan); }
+  function pinsNearbyReset() { if (window.OurLogPins && window.OurLogPins.nearbyReset) window.OurLogPins.nearbyReset(); }
   function pinsMapModeTabsHTML(mode) { return window.OurLogPins ? window.OurLogPins.mapModeTabsHTML(mode) : ''; }
 
   function mapViewHTML() {
@@ -13721,6 +13722,7 @@
         S.calYm = null; S.calSel = null;
         S.tripSub = 'trip'; S.tripDraft = null; S.fabOpen = false; S.filterOpen = false; S.placeBack = null; S.memBack = null;
         S.mapMode = 'color'; S.pinsFilter = 'all'; S.pinsSelected = null; S.recapYear = null; // v70
+        pinsNearbyReset(); // v71
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
         S.tlTripOpen = {}; // v64
         S.tlType = 'all'; S.tripAddSheet = false; // v67
@@ -13819,9 +13821,15 @@
         const v = el.dataset.val === 'pins' ? 'pins' : 'color';
         if (S.mapMode === v) break;
         S.mapMode = v; S.pinsSelected = null;
+        if (v !== 'pins') pinsNearbyReset(); // v71 — 색칠 지도로 돌아가면 가까운 순 상태 정리
         if (S.fabOpen) setFabOpen(false);
         keepScrollRender();
         scrollToMap();
+        break;
+      }
+      /* v71 — 🧭 가까운 순 토글: 현재 위치 1회 조회 → 거리순 목록/파란 점, 다시 누르면 기본 핀 지도로 복귀 */
+      case 'pins-nearby': {
+        if (window.OurLogPins && window.OurLogPins.nearbyToggle) window.OurLogPins.nearbyToggle();
         break;
       }
       case 'pins-filter': {
@@ -13837,6 +13845,12 @@
         if (!id) break;
         pinsSelectUI(id, true);
         break;
+      }
+      /* v71 — 거리순 목록 항목 탭: 핀 강조(+지도 이동) 뒤 해당 상세 모달을 바로 연다 */
+      case 'pins-near-open': {
+        const nid = String(el.dataset.pinId || el.dataset.id || '');
+        if (nid) pinsSelectUI(nid, true);
+        /* fallthrough → 바로 아래 pins-open 이 상세 모달을 연다 */
       }
       case 'pins-open': {
         const kind = String(el.dataset.kind || ''), id = String(el.dataset.id || ''), pid = String(el.dataset.parentId || '');
@@ -14265,7 +14279,7 @@
         if (S.selMode) selExit(); // v53 — 탭을 옮기면 선택 모드 해제
         S.selDone = null;
         S.memView = navV;
-        if (navV === 'trip') { S.tripSub = 'trip'; S.mapMode = 'color'; S.pinsSelected = null; }
+        if (navV === 'trip') { S.tripSub = 'trip'; S.mapMode = 'color'; S.pinsSelected = null; pinsNearbyReset(); }
         if (navV === 'calendar') { const today = todayKST(); if (!S.calYm) S.calYm = today.slice(0, 7); if (!S.calSel) S.calSel = today; }
         const viewKey = 'view:' + navV + (navV === 'trip' ? ':' + S.tripSub : '');
         if (detailOpen) {
@@ -15731,6 +15745,13 @@
       pinsMiniCardHTML: e => (window.OurLogPins ? window.OurLogPins.miniCardHTML(e) : ''), mapModeTabsHTML: m => (window.OurLogPins ? window.OurLogPins.mapModeTabsHTML(m) : ''),
       recapCtx, recapModalHTML, openRecapModal, recapValidYear,
     };
+    /* v71 — 🧭 가까운 내 기록 단위 검증용 읽기 전용 훅(거리 계산·정렬만 노출 · 위치 저장·전송 없음) */
+    window.__ourlogV71 = {
+      haversine: (a, b, c, d) => (window.OurLogPins ? window.OurLogPins.haversine(a, b, c, d) : null),
+      fmtDist: m => (window.OurLogPins ? window.OurLogPins.fmtDist(m) : ''),
+      nearItems: (entries, pos) => (window.OurLogPins ? window.OurLogPins.nearItems(entries, pos) : []),
+      nearbyState: () => (window.OurLogPins ? window.OurLogPins.nearbyState() : null),
+    };
   } catch (e) { }
 
   /* v70 — 신규 모듈 pins.js 에 date.js 헬퍼·상태 접근을 연결한다 */
@@ -15742,6 +15763,7 @@
       setSelected: id => { S.pinsSelected = id; },
       getMapMode: () => S.mapMode,
       isMapActive: () => mapActive(),
+      rerender: () => keepScrollRender(), // v71 — 가까운 순 상태 변화(위치 확인 중 → 완료/실패) 때 지도 화면 다시 그리기
       today: () => todayKST(),
       hydratePhotos,
       loadKakaoMaps,
