@@ -1553,6 +1553,8 @@
   function openSortPreview(pid) {
     const dom = sortCandidatesFor(pid);
     if (!dom.groups.length) { toast('좌표가 있는 일정이 2개 이상 있어야 동선을 정렬할 수 있어요', true); return; }
+    // v56 — ⋯ 메뉴에서 눌러도 미리보기가 보이도록 세부 기록 보기를 「계획 일정」 모드로 맞춘다
+    try { if (!S.planMode) S.planMode = {}; S.planMode[pid] = 'plan'; } catch (e) { }
     const allDayByPid = planSubsFor(pid);
     const parentStart = subParentStart(pid);
     const days = dom.groups.map(g => {
@@ -1641,9 +1643,11 @@
       </div>` : '';
     const list = dayVal === 'all' ? all : all.filter(x => x.s.date === dayVal);
     // 🧭 v52 — 좌표 있는 일정이 같은 날 2곳 이상이면 「동선 정렬」 버튼 노출 (미리보기 → 적용/취소)
+    // v56 — 여행 상세(trip-view)는 이 버튼을 우상단 ⋯ 더보기 메뉴로 옮겼다(일반 기록 상세의 세부 기록 섹션에선 그대로 노출)
+    const isTripParent = (S.data.trips || []).some(x => x.id === parentId);
     const sc = sortCandidatesFor(parentId);
     const sortN = sc.groups.reduce((n, g) => n + g.items.length, 0);
-    const sortBar = sc.groups.length ? `<div class="d-sort-bar" id="sort-bar-${esc(parentId)}"><button type="button" class="d-sort-btn" data-act="sub-sort-open" data-parent-id="${esc(parentId)}" id="sub-sort-btn-${esc(parentId)}" aria-label="동선 최단순 자동 정렬 미리보기">🧭 동선 정렬</button><span class="d-sort-hint" id="sort-hint-${esc(parentId)}">좌표 있는 일정 ${sortN}곳 · 최단 동선 미리보기</span></div>` : '';
+    const sortBar = (!isTripParent && sc.groups.length) ? `<div class="d-sort-bar" id="sort-bar-${esc(parentId)}"><button type="button" class="d-sort-btn" data-act="sub-sort-open" data-parent-id="${esc(parentId)}" id="sub-sort-btn-${esc(parentId)}" aria-label="동선 최단순 자동 정렬 미리보기">🧭 동선 정렬</button><span class="d-sort-hint" id="sort-hint-${esc(parentId)}">좌표 있는 일정 ${sortN}곳 · 최단 동선 미리보기</span></div>` : '';
     const preview = (S.sortPreview && S.sortPreview.parentId === parentId) ? sortPreviewHTML(S.sortPreview) : '';
     const gaps = planGapsFor(list);
     const nextX = list.find(x => !x.s.done);
@@ -1791,11 +1795,13 @@
     if (mode === 'compare') return compareSectionHTML(kind, pid);
     return planModeBodyHTML(kind, pid);
   }
-  /* 여행 상세(trip-view)의 세부 기록 섹션 — 부모 id 는 __trip__ 레코드 id */
+  /* 여행 상세(trip-view)의 세부 기록 섹션 — 부모 id 는 __trip__ 레코드 id (v56: 「＋ 세부 기록 추가」를 이 머리줄에 둔다) */
   function tripSubSectionHTML(tr) {
+    const addBtn = `<button type="button" class="d-tripv-addbtn d-sub-addbtn" data-act="sub-add" data-parent-kind="trip" data-parent-id="${esc(tr.id)}" id="trip-add-sub-btn">＋ 세부 기록 추가</button>`;
     return `<section class="d-tripv-sec d-sub-sec d-v51-sec" id="trip-view-sub-sec" aria-label="세부 기록">
         <div class="d-sub-head">
           <h4 class="d-sub-heading">🧩 세부 기록 <span class="cnt" id="trip-sub-count">${planSubsFor(tr.id).length}개</span></h4>
+          ${addBtn}
         </div>
         ${planSegmentHTML('trip', tr.id)}
         <div class="d-plan-body" id="trip-plan-body-${esc(tr.id)}">${travelPlanBodyHTML('trip', tr.id)}</div>
@@ -1808,6 +1814,30 @@
   function memKakaoOpenUrl(m) {
     const q = memMapQuery(m);
     return q ? `https://map.kakao.com/?q=${encodeURIComponent(q)}` : 'https://map.kakao.com/';
+  }
+  /* ═══════════════ v56 — 🧹 상세 모달(mem-view · place-view · trip-view) 공통 「⋯」 더보기 메뉴 ═══════════════
+     · 헤더 우상단 [⋯] → 팝오버 메뉴. 바깥 클릭 · Esc · 항목 클릭 · 뒤로가기(popstate) 시 닫힌다.
+     · 메뉴 열림 상태는 DOM(hidden)으로만 관리하므로 모달을 다시 그리면 자동으로 접힌 상태가 된다. */
+  function dvMenuClose() {
+    try {
+      document.querySelectorAll('.d-dv-menu').forEach(m => { m.hidden = true; });
+      document.querySelectorAll('.d-dv-more-btn').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    } catch (e) { }
+  }
+  function dvMenuIsOpen() { return !!document.querySelector('.d-dv-menu:not([hidden])'); }
+  function dvMenuItem(icon, label, attrs, id) {
+    return `<button type="button" class="d-dv-mi" role="menuitem" ${attrs} id="${esc(id)}"><span class="ico" aria-hidden="true">${icon}</span><span class="d-dv-mi-txt">${esc(label)}</span></button>`;
+  }
+  function dvMoreLinkHTML(icon, label, href, id, ariaLabel) {
+    return `<a class="d-dv-mi" role="menuitem" id="${esc(id)}" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(ariaLabel || label)}"><span class="ico" aria-hidden="true">${icon}</span><span class="d-dv-mi-txt">${esc(label)}</span></a>`;
+  }
+  function dvMoreMenuHTML(prefix, items) {
+    const rows = items.filter(Boolean).join('');
+    if (!rows) return '';
+    return `<div class="d-dv-more">
+        <button type="button" class="icon-btn d-dv-more-btn" data-act="dv-more-toggle" id="${esc(prefix)}-more-btn" aria-haspopup="true" aria-expanded="false" aria-controls="${esc(prefix)}-more-menu" aria-label="더보기 메뉴" title="더보기"><span aria-hidden="true">⋯</span></button>
+        <div class="d-dv-menu" id="${esc(prefix)}-more-menu" role="menu" aria-label="더보기" hidden>${rows}</div>
+      </div>`;
   }
   /* ── ⭐ 맛집 각자 평가(__place_rate__) 헬퍼 — 1인 1레코드 (location=맛집 id, memo=JSON) ── */
   function rateParse(m) {
@@ -2027,7 +2057,7 @@
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
     checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
-    placeStatus: 'all', placeCat: 'all', placeQuery: '', placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안
+    placeStatus: 'all', placeCat: 'all', placeQuery: '', placeFilterOpen: false, placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안 (v56: 필터 칩 접기 상태)
     placeRateOpen: false,         // v40 — 상세 모달 「우리의 평가」 접기/펼치기(기본 접힘 · 모달을 새로 열면 초기화)
     memMonth: 'all',              // 월별 막대 클릭 시 임시 월 필터(YYYY-MM) — 기본 전체
     statsYear: null,              // 📊 통계 모달에서 보고 있는 연도('all' 또는 'YYYY')
@@ -2105,6 +2135,8 @@
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) {
       S.modal.zoom = false; renderModal(); return;
     }
+    // ②-a v56 — 상세 모달 「⋯」 더보기 메뉴가 열려 있으면 먼저 메뉴만 닫기
+    if (dvMenuIsOpen()) { dvMenuClose(); return; }
     // ②-b v35 기록 작성 플로팅 메뉴가 열려 있으면 닫기
     if (S.fabOpen) { setFabOpen(false); return; }
     // ③ 일반 모달(상세·작성/수정·기념일·알림함 등) — 사용자 선택은 반드시 골라야 닫는다
@@ -2824,6 +2856,8 @@
     return n;
   }
 
+  /* v56 — 타임라인 상단: 제목·검색·필터·선택을 누르기 좋은 1줄 슬림 툴바로 통일(390px 줄바꿈·가로 넘침 0)
+     필터를 열면 연도·작성자·태그 드롭다운이 같은 카드 아래에 펼쳐진다. */
   function buildFilterHTML() {
     const years = timelineFilterYears();
     const authors = timelineFilterAuthors();
@@ -2831,16 +2865,16 @@
     const q = S.memQuery || '';
     const cnt = filterSelectCount();
     const open = !!S.filterOpen;
-    const toggleTxt = open ? (cnt ? `필터 닫기 <b class="d-filter-badge" id="mem-filter-badge">${cnt}</b>` : '필터 닫기')
-      : (cnt ? `필터 <b class="d-filter-badge" id="mem-filter-badge">${cnt}</b>` : '필터 열기');
-    return `<section class="card d-filter" id="mem-filter">
-        <div class="d-filter-top">
+    const badge = cnt ? `<b class="d-filter-badge" id="mem-filter-badge">${cnt}</b>` : '';
+    return `<section class="card d-slimbar" id="mem-filter">
+        <div class="d-slimrow">
+          <h2 class="d-slim-title">타임라인</h2>
           <div class="d-search">
-            <input id="mem-search" type="search" data-input="mem-search" placeholder="제목 · 메모 · 장소 · 지역 · 태그 검색" value="${esc(q)}" autocomplete="off" aria-label="기록 검색">
+            <input id="mem-search" type="search" data-input="mem-search" placeholder="기록 검색" value="${esc(q)}" autocomplete="off" aria-label="기록 검색">
             <button type="button" class="d-search-clear" data-act="search-clear" id="mem-search-clear" aria-label="검색어 지우기"${q ? '' : ' hidden'}>✕</button>
           </div>
-          <button type="button" class="d-filter-toggle${cnt ? ' has' : ''}${open ? ' open' : ''}" data-act="filter-toggle" id="mem-filter-toggle" aria-expanded="${open}" aria-controls="mem-filter-selects" aria-label="${open ? '필터 닫기' : (cnt ? `필터 열기 · 선택된 필터 ${cnt}개` : '필터 열기')}"><span class="ico" aria-hidden="true">⚙️</span> <span class="d-filter-toggle-txt">${toggleTxt}</span></button>
-          ${cnt ? `<button type="button" class="d-filter-reset d-filter-quick" data-act="filter-reset" id="mem-filter-quick-reset" aria-label="필터 초기화">초기화</button>` : ''}
+          <button type="button" class="d-slim-btn${cnt ? ' has' : ''}${open ? ' open' : ''}" data-act="filter-toggle" id="mem-filter-toggle" aria-expanded="${open}" aria-controls="mem-filter-selects" aria-label="${open ? '필터 닫기' : (cnt ? `필터 열기 · 선택된 필터 ${cnt}개` : '필터 열기')}" title="필터"><span class="ico" aria-hidden="true">⚙️</span><span class="d-slim-btn-txt">필터</span>${badge}</button>
+          ${selToggleBtnHTML('mem-select-toggle')}
         </div>
         <div class="d-filter-selects" id="mem-filter-selects" role="group" aria-label="기록 필터"${open ? '' : ' hidden'}>
           <select class="select" data-change="mem-year" id="mem-year-sel" aria-label="연도 필터">
@@ -2856,7 +2890,7 @@
             ${tags.map(t => `<option value="${esc(t)}" ${S.memTag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
         </div>
-        <div id="mem-filter-status-wrap">${filterStatusHTML(timelineItems())}</div>
+        <div class="d-slim-status" id="mem-filter-status-wrap">${filterStatusHTML(timelineItems())}</div>
       </section>`;
   }
 
@@ -4898,19 +4932,11 @@
     }).join('');
     const body = items.length
       ? `<div class="d-tripv-links" id="trip-view-linked-list">${rows}</div>`
-      : `<div class="d-tripv-linkedempty" id="trip-view-linked-empty"><span>아직 이 여행에 연결된 기록·맛집이 없어요 · 위 버튼으로 바로 추가하거나 기존 기록을 연결해 보세요</span></div>`;
+      : `<div class="d-tripv-linkedempty" id="trip-view-linked-empty"><span>아직 이 여행에 연결된 기록·맛집이 없어요 · 우상단 ⋯ 메뉴에서 바로 추가하거나 기존 기록을 연결해 보세요</span></div>`;
+    /* v56 — 흩어졌던 보조 기능 버튼 8개(맛집·기록 추가·기존 기록 연결·코스·사진 묶음·동선 지도·요약 등)를
+       상단 우상단 「⋯」 더보기 메뉴(tripDetailModalHTML)로 접어 넣어 본문은 목록만 시원하게 보여 준다. */
     return `<section class="d-tripv-sec" id="trip-view-linked-sec" aria-label="이 여행의 기록·맛집">
         <h4 class="d-tripv-sechead">📸 이 여행의 기록·맛집 <span class="d-tripv-secsub" id="trip-view-linked-count">${items.length}개</span></h4>
-        <div class="d-tripv-addrow" id="trip-view-addbtns" role="group" aria-label="이 여행에 기록·맛집 추가">
-          <button type="button" class="d-tripv-addbtn" data-act="trip-add-place" data-id="${esc(m.id)}" id="trip-add-place-btn">🍽️ 맛집·카페 추가</button>
-          <button type="button" class="d-tripv-addbtn" data-act="trip-add-mem" data-id="${esc(m.id)}" id="trip-add-mem-btn">📸 기록·장소 추가</button>
-          <button type="button" class="d-tripv-addbtn" data-act="trip-link-picker" data-id="${esc(m.id)}" id="trip-link-picker-btn">🔗 기존 기록 연결</button>
-          <button type="button" class="d-tripv-addbtn" data-act="sub-add" data-parent-kind="trip" data-parent-id="${esc(m.id)}" id="trip-add-sub-btn">＋ 세부 기록</button>
-          <button type="button" class="d-tripv-addbtn" data-act="course-add" data-parent-kind="trip" data-parent-id="${esc(m.id)}" id="trip-course-add-btn">📝 코스 한 번에 등록</button>
-          <button type="button" class="d-tripv-addbtn" data-act="photo-batch-add" data-parent-kind="trip" data-parent-id="${esc(m.id)}" id="trip-photo-batch-btn">📸 사진 묶음 등록</button>
-          <button type="button" class="d-tripv-addbtn" data-act="route-map" data-parent-kind="trip" data-parent-id="${esc(m.id)}" id="trip-route-map-btn">🗺️ 동선 지도</button>
-          <button type="button" class="d-tripv-addbtn" data-act="trip-summary" data-parent-kind="trip" data-parent-id="${esc(m.id)}" id="trip-summary-btn">🎬 요약 보기</button>
-        </div>
         ${body}
       </section>`;
   }
@@ -5033,10 +5059,28 @@
       ? `<div class="d-tripv-prog" id="trip-view-prog"><div class="d-check-prog-top"><b id="trip-view-prog-text">준비물 ${pg.done} / ${pg.total}</b><span>${pg.pct}%</span></div><div class="d-check-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${pg.total}" aria-valuenow="${pg.done}" aria-label="체크리스트 진행률"><i style="width:${pg.pct}%"></i></div></div>
           <div class="d-tripv-chklist" id="trip-view-checklist">${chkRows}</div>`
       : `<div class="d-tripv-none" id="trip-view-chk-empty">아직 체크리스트가 없어요 · 수정에서 짐 목록을 추가해 보세요</div>`;
+    /* v56 — 흩어졌던 보조 기능 버튼을 우상단 「⋯」 더보기 메뉴로 수납
+       (본문에는 뷰 전환 세그먼트·DAY 칩·자주 쓰는 추가 버튼만 남긴다) */
+    const sortOk = sortCandidatesFor(m.id).groups.length > 0;
+    const tripMenu = [
+      dvMenuItem('🍽️', '맛집·카페 추가', `data-act="trip-add-place" data-id="${esc(m.id)}"`, 'trip-add-place-btn'),
+      dvMenuItem('📸', '기록·장소 추가', `data-act="trip-add-mem" data-id="${esc(m.id)}"`, 'trip-add-mem-btn'),
+      dvMenuItem('🔗', '기존 기록 연결', `data-act="trip-link-picker" data-id="${esc(m.id)}"`, 'trip-link-picker-btn'),
+      dvMenuItem('📝', '코스 한 번에 등록', `data-act="course-add" data-parent-kind="trip" data-parent-id="${esc(m.id)}"`, 'trip-course-add-btn'),
+      dvMenuItem('📸', '사진 묶음 등록', `data-act="photo-batch-add" data-parent-kind="trip" data-parent-id="${esc(m.id)}"`, 'trip-photo-batch-btn'),
+      dvMenuItem('🗺️', '동선 지도', `data-act="route-map" data-parent-kind="trip" data-parent-id="${esc(m.id)}"`, 'trip-route-map-btn'),
+      sortOk ? dvMenuItem('🧭', '동선 정렬', `data-act="sub-sort-open" data-parent-id="${esc(m.id)}"`, 'sub-sort-btn-' + m.id) : '',
+      dvMenuItem('🖼️', '요약 포토카드', `data-act="trip-summary" data-parent-kind="trip" data-parent-id="${esc(m.id)}"`, 'trip-summary-btn'),
+      dvMenuItem('✅', '공용 체크리스트', `data-act="check-open" data-from="trip-view" data-id="${esc(m.id)}" aria-label="같이 쓰는 공용 체크리스트 열기"`, 'trip-view-check-btn'),
+      dvMenuItem('📋', '복제해서 새 여행', `data-act="trip-dup-open" data-kind="trip" data-id="${esc(m.id)}"${tripBusy ? ' disabled' : ''}`, 'trip-view-dup-btn'),
+    ];
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-trip-modal" id="trip-view-modal" role="dialog" aria-modal="true" aria-labelledby="trip-view-title">
-        <div class="modal-head">
+        <div class="modal-head d-dv-head">
           <h3 class="modal-title" id="trip-view-title">🧳 <span id="trip-view-name">${esc(m.title || '여행')}</span></h3>
-          <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="trip-view-close-x">✕</button>
+          <div class="d-dv-headbtns">
+            ${dvMoreMenuHTML('trip-view', tripMenu)}
+            <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="trip-view-close-x">✕</button>
+          </div>
         </div>
         <div class="modal-body">
           <div class="d-tripv-hero">
@@ -5060,15 +5104,12 @@
           <section class="d-tripv-sec" id="trip-view-chk-sec" aria-label="체크리스트">
             <div class="d-tripv-chkheadrow">
               <h4 class="d-tripv-sechead">🎒 여행 준비물 <span class="d-tripv-secsub">누르면 바로 저장돼요</span></h4>
-              <button type="button" class="d-tripv-sharedbtn" data-act="check-open" data-from="trip-view" data-id="${esc(m.id)}" id="trip-view-check-btn" aria-label="같이 쓰는 공용 체크리스트 열기"><span class="ico" aria-hidden="true">✅</span> 공용 체크리스트</button>
             </div>
             ${chkBody}
           </section>
-          <div class="modal-foot" style="margin-top:16px">
+          <div class="modal-foot d-tripv-foot" style="margin-top:16px">
             <button type="button" class="btn btn-danger" data-act="trip-delete" data-id="${esc(m.id)}" id="trip-view-del-btn"${tripBusy ? ' disabled' : ''}>삭제</button>
             <span class="spacer"></span>
-            <button type="button" class="btn d-dup-openbtn" data-act="trip-dup-open" data-kind="trip" data-id="${esc(m.id)}" id="trip-view-dup-btn"${tripBusy ? ' disabled' : ''}>📋 복제해서 새 여행</button>
-            <button type="button" class="btn" data-act="modal-close" id="trip-view-close-btn">닫기</button>
             <button type="button" class="btn btn-primary" data-act="trip-edit" data-id="${esc(m.id)}" id="trip-view-edit-btn"${tripBusy ? ' disabled' : ''}>수정</button>
           </div>
         </div>
@@ -5290,28 +5331,34 @@
 
   /* ═══════════════ 🍽️ 맛집 탭 (하단 메뉴 승격 · v35) ═══════════════
      기존 맛집 기록 모달의 검색·필터·+ 맛집 추가·상세 모달·평가·공감·댓글·카카오맵으로 열기를 그대로 탭 화면에 옮겼다. */
+  /* v56 — 맛집 탭 상단: 제목·검색·필터·선택을 타임라인과 같은 1줄 슬림 툴바로 통일
+     상태·유형 칩 필터는 ⚙️ 필터 버튼으로 접어 두고, 누르면 같은 카드 아래에 펼쳐진다(활성 개수 배지). */
   function placeTabHTML() {
     const all = placeEntries();
     const statusChips = [{ v: 'all', label: '전체' }, { v: 'visited', label: '다녀옴' }, { v: 'want', label: '가볼 곳' }, { v: 'revisit', label: '⭐ 재방문' }];
     const catChips = [{ v: 'all', label: '전체' }].concat(PLACE_CATS.map(c => ({ v: c.v, label: `${c.icon} ${c.label}` })));
     const q = String(S.placeQuery || '');
+    const fCnt = (S.placeStatus !== 'all' ? 1 : 0) + (S.placeCat !== 'all' ? 1 : 0);
+    const fOpen = !!S.placeFilterOpen;
+    const fBadge = fCnt ? `<b class="d-filter-badge" id="place-filter-badge">${fCnt}</b>` : '';
     return `<div class="d-placeview" id="d-placeview">
-      <div class="d-sec-head d-place-head">
-        <h2 id="place-tab-title">🍽️ 맛집 기록 <span class="d-place-count" id="place-count">${all.length}</span></h2>
-        ${all.length ? selToggleBtnHTML('place-select-toggle') : ''}
-      </div>
       ${selDoneBannerHTML()}
-      <section class="card d-place-tabcard" id="place-tab-card">
-        <div class="d-search d-place-search">
-          <input id="place-search" type="search" data-input="place-search" placeholder="가게명 · 지역 · 메모 검색" value="${esc(q)}" autocomplete="off" aria-label="맛집 기록 검색">
-          <button type="button" class="d-search-clear" data-act="place-search-clear" id="place-search-clear" aria-label="검색어 지우기"${q.trim() ? '' : ' hidden'}>✕</button>
+      <section class="card d-slimbar" id="place-tab-card">
+        <div class="d-slimrow">
+          <h2 class="d-slim-title" id="place-tab-title">🍽️ 맛집 <span class="d-place-count" id="place-count">${all.length}</span></h2>
+          <div class="d-search d-place-search">
+            <input id="place-search" type="search" data-input="place-search" placeholder="가게·지역" value="${esc(q)}" autocomplete="off" aria-label="맛집 기록 검색">
+            <button type="button" class="d-search-clear" data-act="place-search-clear" id="place-search-clear" aria-label="검색어 지우기"${q.trim() ? '' : ' hidden'}>✕</button>
+          </div>
+          ${all.length ? `<button type="button" class="d-slim-btn${fCnt ? ' has' : ''}${fOpen ? ' open' : ''}" data-act="place-filter-toggle" id="place-filter-toggle" aria-expanded="${fOpen}" aria-controls="place-filters" aria-label="${fOpen ? '필터 닫기' : (fCnt ? `필터 열기 · 선택된 필터 ${fCnt}개` : '필터 열기')}" title="필터"><span class="ico" aria-hidden="true">⚙️</span><span class="d-slim-btn-txt">필터</span>${fBadge}</button>` : ''}
+          ${all.length ? selToggleBtnHTML('place-select-toggle') : ''}
         </div>
-        <div class="d-place-filters">
+        ${all.length ? `<div class="d-place-filters" id="place-filters" role="group" aria-label="맛집 필터"${fOpen ? '' : ' hidden'}>
           <div class="chips d-place-frow" id="place-status-chips" role="group" aria-label="방문 상태 필터">${statusChips.map(c => `<button type="button" class="chip${S.placeStatus === c.v ? ' on' : ''}" data-act="place-status" data-val="${c.v}" id="place-st-${c.v}" aria-pressed="${S.placeStatus === c.v}">${esc(c.label)}</button>`).join('')}</div>
           <div class="chips d-place-frow" id="place-cat-chips" role="group" aria-label="유형 필터">${catChips.map(c => `<button type="button" class="chip${S.placeCat === c.v ? ' on' : ''}" data-act="place-cat" data-val="${esc(c.v)}" id="place-cat-${c.v === 'all' ? 'all' : (PLACE_CAT_MAP[c.v] || {}).key || 'etc'}" aria-pressed="${S.placeCat === c.v}">${esc(c.label)}</button>`).join('')}</div>
-        </div>
-        <div class="d-place-list d-place-list-page${S.selMode ? ' sel-mode' : ''}" id="place-list">${placeListInnerHTML()}</div>
+        </div>` : ''}
       </section>
+      <div class="d-place-list d-place-list-page${S.selMode ? ' sel-mode' : ''}" id="place-list">${placeListInnerHTML()}</div>
       ${selBarHTML()}
       ${S.selMode ? `<div class="d-sel-spacer" aria-hidden="true"></div>` : ''}
     </div>`;
@@ -5346,10 +5393,6 @@
       // v36 — 타임라인 도구 칩 줄 제거: ✅ 체크리스트는 🧳 여행 탭으로, 📊 통계는 ⚙️ 설정 탭으로 옮겨
       // 검색(필터 열기)과 타임라인 목록이 바로 이어지게 한다(기록 추가·사진·카메라 작성은 우측 하단 FAB 메뉴).
       body = `
-      <div class="d-sec-head">
-        <h2>기록 타임라인</h2>
-        ${selToggleBtnHTML('mem-select-toggle')}
-      </div>
       ${selDoneBannerHTML()}
       ${filterBar}
       <div id="mem-timeline" class="${S.selMode ? 'sel-mode' : ''}">${timelineHTML(list)}</div>
@@ -6847,6 +6890,7 @@
       if (!saved && !addr) return null;
       return {
         kind: 'place-view', id: k.id, elId: 'place-view-map', wrapId: 'place-view-map-wrap', fbId: 'place-view-kakao-fb',
+        menuId: 'place-view-more-menu',
         actionsSel: '#place-view-modal .d-pv-actions', queries: addr ? [addr] : [], saved,
         kakaoHref: placeKakaoOpenUrl(m, p), kakaoLabel: `${String(m.title || '')} 카카오맵으로 열기(새 탭)`,
       };
@@ -6861,6 +6905,7 @@
       if (!saved && !queries.length) return null;
       return {
         kind: 'mem-view', id: k.id, elId: 'mem-view-map', wrapId: 'mem-view-map-wrap', fbId: 'mem-view-kakao-fb',
+        menuId: 'mem-view-more-menu',
         actionsSel: '#mem-view-modal .d-pv-actions', queries, saved,
         kakaoHref: memKakaoOpenUrl(m), kakaoLabel: `${String(m.title || '')} 카카오맵으로 열기(새 탭)`,
       };
@@ -6874,10 +6919,24 @@
     if (!el) return;
     const seq = placeDetailMapSeq;
     const alive = () => seq === placeDetailMapSeq && S.modal && S.modal.type === spec.kind && S.modal.id === spec.id && document.body.contains(el);
-    const fail = () => { // v44: 지도를 못 그리면 지도 상자만 조용히 지우고, 액션 줄에 작은 「카카오맵으로 열기」 링크로 폴백
+    const fail = () => { // v44: 지도를 못 그리면 지도 상자만 조용히 지우고, v56: 우상단 ⋯ 더보기 메뉴 안에 「카카오맵으로 열기」 링크로 폴백
       if (!alive()) return;
       const wrap = $('#' + spec.wrapId);
       if (wrap) wrap.remove(); else el.remove();
+      const menu = spec.menuId ? document.getElementById(spec.menuId) : null;
+      if (menu && !menu.querySelector('#' + spec.fbId)) {
+        const a = document.createElement('a');
+        a.className = 'd-dv-mi';
+        a.setAttribute('role', 'menuitem');
+        a.id = spec.fbId;
+        a.href = spec.kakaoHref;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.setAttribute('aria-label', spec.kakaoLabel);
+        a.innerHTML = '<span class="ico" aria-hidden="true">🗺️</span><span class="d-dv-mi-txt">카카오맵으로 열기</span>';
+        menu.appendChild(a);
+        return;
+      }
       const actions = document.querySelector(spec.actionsSel);
       if (actions && !actions.querySelector('#' + spec.fbId)) {
         const a = document.createElement('a');
@@ -7867,6 +7926,11 @@
     const heartLabel = heartN ? `공감 ${heartN}명${heartNames.length ? ` (${heartNames.join(', ')})` : ''}` : '공감 0명';
     const cmts = commentsFor(m.id);
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
+    /* v56 — 흩어졌던 6~8개 버튼을 「본문 핵심 1개(다녀옴/가볼 곳) + 우상단 ⋯ 더보기 메뉴 + 하단 ♥·수정」으로 압축 */
+    const placeMenu = [
+      dvMenuItem('🧳', '여행에 넣기', `data-act="trip-pick-open" data-kind="place" data-id="${esc(m.id)}" aria-label="${esc(m.title)}을(를) 여행에 넣기"`, 'place-view-trip-add-btn'),
+      hasMap ? '' : dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'place-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`),
+    ];
     // v45: 저장된 사진 갤러리 + 기존 라이트박스(일반 기록과 같은 DOM) — 사진이 있을 때만
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
       ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
@@ -7876,7 +7940,7 @@
         </div>`
       : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal" id="place-view-modal" role="dialog" aria-modal="true" aria-labelledby="place-view-title">
-      <div class="modal-head"><h3 class="modal-title" id="place-view-title">${placeCatIcon(p.cat)} ${esc(m.title)}</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+      <div class="modal-head d-dv-head"><h3 class="modal-title" id="place-view-title">${placeCatIcon(p.cat)} ${esc(m.title)}</h3><div class="d-dv-headbtns">${dvMoreMenuHTML('place-view', placeMenu)}<button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="place-view-close-x">✕</button></div></div>
       <div class="modal-body">
         <div class="d-pv-hero">
           <span class="d-pv-ico" aria-hidden="true">${placeCatIcon(p.cat)}</span>
@@ -7909,23 +7973,20 @@
           <div class="d-pv-map loading" id="place-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>
           <a class="d-pv-map-kakao" id="place-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="카카오맵으로 열기" title="카카오맵으로 열기">↗</a>
         </div>` : ''}
-        <div class="d-pv-actions">
+        <div class="d-pv-actions" id="place-view-actions">
           ${want
             ? `<button type="button" class="d-pv-status-toggle primary" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="다녀옴으로 표시">✓ 다녀옴으로 표시</button>`
-            : `<button type="button" class="d-pv-status-toggle" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="가볼 곳으로 되돌리기">가볼 곳으로 되돌리기</button>`}
-          <button type="button" class="d-pv-status-toggle d-pv-tripadd" data-act="trip-pick-open" data-kind="place" data-id="${esc(m.id)}" id="place-view-trip-add-btn" aria-label="${esc(m.title)}을(를) 여행에 넣기">🧳 여행에 넣기</button>
-          ${hasMap ? '' : `<a class="d-pv-kakao-fb" id="place-view-kakao-fb" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>`}
+            : `<button type="button" class="d-pv-status-toggle d-pv-status-revert" data-act="place-status-toggle" data-id="${esc(m.id)}" id="place-view-status-toggle" aria-label="가볼 곳으로 되돌리기">가볼 곳으로 되돌리기</button>`}
         </div>
         ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
         ${placeRateSectionHTML(m)}
         ${memCommentsHTML(m, cmts)}
-        <div class="modal-foot d-pv-foot" style="margin-top:16px">
+        <div class="modal-foot d-pv-foot">
           <span class="d-heart-slot d-pv-heart-slot" id="place-view-heart-slot">
             <button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="place-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>
             ${heartNames.length ? `<span class="d-heart-who" id="place-view-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}
           </span>
           <span class="spacer"></span>
-          <button class="btn" data-act="modal-close" id="place-view-close-btn">닫기</button>
           <button class="btn btn-primary" data-act="place-edit" data-id="${esc(m.id)}" id="place-view-edit-btn">수정</button>
         </div>
       </div>
@@ -7981,6 +8042,13 @@
     const tripBadge = tripBadgeHTML(m, 'mem-view-trip');
     const canMap = !!(memMapQuery(m) && m.sido !== OVERSEAS);
     const kakaoHref = memKakaoOpenUrl(m);
+    /* v56 — 흩어졌던 6~8개 버튼을 「본문 핵심 1개(🧳 여행에 넣기) + 우상단 ⋯ 더보기 메뉴 + 하단 ♥·수정」으로 압축 */
+    const memMenu = [
+      regionLabel(m) ? dvMenuItem('🗺️', '지도에서 보기', `data-act="mem-show-map" data-id="${esc(m.id)}" aria-label="색칠 지도에서 보기"`, 'mem-show-map-btn') : '',
+      dvMenuItem('🧳', '여행으로 변환', `data-act="mem-to-trip-open" data-id="${esc(m.id)}"`, 'mem-view-conv-btn'),
+      memDupEligible(m) ? dvMenuItem('📋', '복제해서 새 여행', `data-act="trip-dup-open" data-kind="mem" data-id="${esc(m.id)}"`, 'mem-view-dup-btn') : '',
+      !canMap ? dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'mem-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`) : '',
+    ];
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
       ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
@@ -7989,7 +8057,7 @@
         </div>`
       : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal d-mem-view-modal" id="mem-view-modal" role="dialog" aria-modal="true" aria-labelledby="mem-view-title">
-      <div class="modal-head"><h3 class="modal-title" id="mem-view-title">${tagEmoji(m.tag)} ${esc(m.title)}</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="mem-view-close-x">✕</button></div>
+      <div class="modal-head d-dv-head"><h3 class="modal-title" id="mem-view-title">${tagEmoji(m.tag)} ${esc(m.title)}</h3><div class="d-dv-headbtns">${dvMoreMenuHTML('mem-view', memMenu)}<button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="mem-view-close-x">✕</button></div></div>
       <div class="modal-body">
         <div class="d-pv-hero">
           <span class="d-pv-ico" aria-hidden="true">${tagEmoji(m.tag)}</span>
@@ -8020,24 +8088,17 @@
           <a class="d-pv-map-kakao" id="mem-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="카카오맵으로 열기" title="카카오맵으로 열기">↗</a>
         </div>` : ''}
         <div class="d-pv-actions" id="mem-view-actions">
-          ${regionLabel(m) ? `<button type="button" class="d-pv-status-toggle" data-act="mem-show-map" data-id="${esc(m.id)}" id="mem-show-map-btn" aria-label="색칠 지도에서 보기">🗺️ 지도에서 보기</button>` : ''}
-          <button type="button" class="d-pv-status-toggle d-pv-tripadd" data-act="trip-pick-open" data-kind="mem" data-id="${esc(m.id)}" id="mem-view-trip-add-btn" aria-label="${esc(m.title)}을(를) 여행에 넣기">🧳 여행에 넣기</button>
-          ${!canMap ? `<a class="d-pv-kakao-fb" id="mem-view-kakao-fb" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>` : ''}
-        </div>
-        <div class="d-dup-row" id="mem-view-dup-wrap">
-          <button type="button" class="d-dup-openbtn d-conv-openbtn" data-act="mem-to-trip-open" data-id="${esc(m.id)}" id="mem-view-conv-btn">🧳 여행으로 변환</button>
-          ${memDupEligible(m) ? `<button type="button" class="d-dup-openbtn" data-act="trip-dup-open" data-kind="mem" data-id="${esc(m.id)}" id="mem-view-dup-btn">📋 복제해서 새 여행</button>` : ''}
+          <button type="button" class="d-pv-status-toggle primary d-pv-tripadd" data-act="trip-pick-open" data-kind="mem" data-id="${esc(m.id)}" id="mem-view-trip-add-btn" aria-label="${esc(m.title)}을(를) 여행에 넣기">🧳 여행에 넣기</button>
         </div>
         ${memoShow ? `<div class="d-view-memo" id="mem-view-memo">${esc(memoShow)}</div>` : ''}
         ${memViewSubSectionHTML(m)}
         ${memCommentsHTML(m, cmts)}
-        <div class="modal-foot d-pv-foot" style="margin-top:16px">
+        <div class="modal-foot d-pv-foot">
           <span class="d-heart-slot d-pv-heart-slot" id="mem-heart-slot">
             <button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>
             ${heartNames.length ? `<span class="d-heart-who" id="mem-heart-who">${esc(heartNames.join(' · '))}</span>` : ''}
           </span>
           <span class="spacer"></span>
-          <button class="btn" data-act="modal-close" id="mem-view-close-btn">닫기</button>
           <button class="btn btn-primary" data-act="mem-edit" data-id="${esc(m.id)}" id="mem-view-edit-btn">수정</button>
         </div>
       </div>
@@ -11382,7 +11443,7 @@
         selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
         S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] };
-        S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; cleanupPlaceDraft(); cleanupSubDraft();
+        S.checkCat = 'all'; S.checkAddCat = '기타'; S.placeStatus = 'all'; S.placeCat = 'all'; S.placeQuery = ''; S.placeFilterOpen = false; cleanupPlaceDraft(); cleanupSubDraft();
         if (S.photoBatch) for (const p of S.photoBatch.photos || []) { try { URL.revokeObjectURL(p.url); } catch (e) { } }
         S.courseDraft = null; S.courseSearch = null; S.photoBatch = null; S.routeDraft = null; stopSummaryTimer(); summaryCardSeq++; S.summaryDraft = null;
         S.gsQuery = ''; S.gsFilter = 'all'; S.gsPinOnly = false; S.dupDraft = null;
@@ -11455,6 +11516,16 @@
       case 'fab-close': { if (S.fabOpen) { setFabOpen(false); histLastKey = ''; } break; }
       /* ── v35 타임라인 필터 열기/닫기 ── */
       case 'filter-toggle': { S.filterOpen = !S.filterOpen; keepScrollRender(); break; }
+      case 'place-filter-toggle': { S.placeFilterOpen = !S.placeFilterOpen; placeRefreshUI(); break; }
+      /* v56 — 상세 모달 공통 ⋯ 더보기 메뉴 열기/닫기 (하나만 열린다) */
+      case 'dv-more-toggle': {
+        const wrap = el.closest('.d-dv-more');
+        const menu = wrap ? wrap.querySelector('.d-dv-menu') : null;
+        const willOpen = !!(menu && menu.hidden);
+        dvMenuClose();
+        if (menu && willOpen) { menu.hidden = false; el.setAttribute('aria-expanded', 'true'); }
+        break;
+      }
       /* ── 🧳 여행 ── */
       case 'trip-sub': {
         const v = el.dataset.val === 'map' ? 'map' : 'trip';
@@ -12248,6 +12319,17 @@
     try { Promise.resolve(handleAct(kd.dataset.act || 'place-kdetail', kd)).catch(handleErr); } catch (e) { handleErr(e); }
   }, true);
 
+  /* v56 — 상세 모달 「⋯」 더보기 메뉴: 메뉴 바깥 클릭 · 메뉴 항목(버튼·링크) 클릭 시 즉시 닫는다 (캡처 단계 → handleAct 보다 먼저) */
+  document.addEventListener('click', ev => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.d-dv-more-btn')) return; // 토글 버튼은 dv-more-toggle 이 처리
+    const open = document.querySelector('.d-dv-menu:not([hidden])');
+    if (!open) return;
+    const inMenu = t.closest('.d-dv-menu');
+    if (!inMenu || t.closest('[data-act], a')) dvMenuClose();
+  }, true);
+
   document.addEventListener('click', async ev => {
     // 검색 결과 카드의 「상세」 버튼은 위 캡처 핸들러에서 처리(자동 입력과 분리) — 버블 단계 백업 가드
     if (ev.target && ev.target.closest && ev.target.closest('.d-kcard-detail')) return;
@@ -12645,6 +12727,7 @@
       if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && !commentBusy) addComment(S.modal.id).catch(handleErr);
       return;
     }
+    if (ev.key === 'Escape' && dvMenuIsOpen()) { dvMenuClose(); return; }
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'user-select') return;

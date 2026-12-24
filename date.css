@@ -2603,3 +2603,77 @@ html[data-theme="dark"] .d-tp-keep{background:var(--surface);border-color:var(--
 html[data-theme="dark"] .d-tp-warn{background:#3a2f16;border-color:#6b5520;color:#f0d78a}
 html[data-theme="dark"] .d-tp-linknote,html[data-theme="dark"] .d-tp-empty{background:var(--gray)}
 html[data-theme="dark"] .d-tp-name{background:var(--surface);border-color:var(--line);color:var(--text)}
+
+/* ═══════════════════════════════════════════
+   v56 — 🧹 버튼 정리 · 상세 모달 ⋯ 더보기 메뉴 · 1줄 슬림 툴바 · 여백 리듬
+   ═══════════════════════════════════════════ */
+/* ── 1) 상세 모달 헤더: 제목 + [⋯] [✕] + 팝오버 메뉴 ── */
+.d-dv-head{align-items:center;gap:8px}
+.d-dv-head .modal-title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.d-dv-headbtns{flex:none;display:inline-flex;align-items:center;gap:2px}
+.d-dv-more{position:relative;flex:none}
+.d-dv-more-btn{font-size:21px;font-weight:800;line-height:1;letter-spacing:-.02em;color:var(--sub);padding-bottom:7px}
+.d-dv-more-btn[aria-expanded="true"]{background:var(--gray);color:var(--text)}
+.d-dv-menu{position:absolute;top:44px;right:0;z-index:40;min-width:186px;max-width:min(260px,calc(100vw - 44px));display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:14px;border:1px solid var(--line);background:var(--surface);box-shadow:0 12px 32px rgba(25,31,40,.18)}
+.d-dv-menu[hidden]{display:none}
+.d-dv-mi{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:8px 10px;border:0;border-radius:10px;background:transparent;color:var(--text);font-family:inherit;font-size:13px;font-weight:700;letter-spacing:-.01em;line-height:1.35;text-align:left;text-decoration:none;white-space:nowrap;cursor:pointer}
+.d-dv-mi:hover{background:var(--gray)}
+.d-dv-mi:active{transform:scale(.99)}
+.d-dv-mi .ico{flex:none;width:20px;text-align:center;font-size:15px;line-height:1}
+.d-dv-mi-txt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+/* ── 2) 상세 모달 본문 핵심 액션 1개 · 푸터 [♥] … [수정] ── */
+.d-mem-view-modal .d-pv-actions{margin-top:12px}
+.d-mem-view-modal .d-pv-status-toggle.primary{height:38px;padding:0 16px;font-size:13px;border-radius:999px;border-color:rgba(255,92,122,.32);background:var(--rose-bg);color:var(--rose-d);box-shadow:none}
+.d-mem-view-modal .d-pv-status-toggle.primary:hover{background:var(--rose-weak)}
+.d-place-view-modal .d-pv-actions{margin-top:12px}
+.d-place-view-modal .d-pv-status-toggle{height:38px;padding:0 16px;font-size:13px}
+.d-place-view-modal .d-pv-status-toggle.d-pv-status-revert{border-color:var(--gray2);background:var(--surface);color:var(--sub)}
+.d-pv-foot{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);align-items:center}
+.d-tripv-foot{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* ── 3) 상세 모달 여백 리듬 (헤더 · 본문) ── */
+.d-place-view-modal .modal-head,.d-trip-modal .modal-head{padding-top:18px;padding-bottom:8px;padding-right:16px}
+.d-place-view-modal .modal-body,.d-trip-modal .modal-body{padding-top:10px;padding-bottom:22px}
+
+/* ── 4) 타임라인·맛집 탭 1줄 슬림 툴바 ── */
+.d-slimbar{display:flex;flex-direction:column;gap:8px;padding:8px 10px;margin-bottom:12px;border-radius:16px;box-shadow:none;min-width:0}
+.d-slimrow{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+.d-slim-title{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:15px;font-weight:800;letter-spacing:-.03em;line-height:1.2;white-space:nowrap}
+.d-slim-title .d-place-count{margin-left:0}
+.d-slimbar .d-search{flex:1 1 auto;min-width:0;margin-bottom:0}
+.d-slimbar .d-search input{height:38px;border-radius:11px;font-size:13px;padding:0 28px 0 30px}
+.d-slimbar .d-search::before{left:10px;font-size:12px}
+.d-slimbar .d-search-clear{right:5px;width:24px;height:24px;font-size:11px}
+.d-slim-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;height:38px;padding:0 9px;border-radius:11px;border:1.5px solid var(--gray2);background:var(--surface);color:var(--sub);font-family:inherit;font-size:12px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-slim-btn:hover{background:var(--gray)}
+.d-slim-btn:active{transform:scale(.97)}
+.d-slim-btn .ico{font-size:13px;line-height:1}
+.d-slim-btn.has,.d-slim-btn.open{border-color:#ffc9d4;background:var(--rose-bg);color:var(--rose-d)}
+.d-slim-btn .d-filter-badge{min-width:16px;height:16px;padding:0 4px;margin-left:0;font-size:10px}
+.d-slimbar .d-sel-toggle{height:38px;padding:0 10px;font-size:12px}
+.d-slim-status:empty{display:none}
+.d-slimbar .d-filter-selects select{height:36px!important;font-size:12px!important}
+.d-slimbar .d-place-filters{margin-bottom:0}
+@media (max-width:360px){
+  .d-slimbar{padding:7px 8px;gap:6px}
+  .d-slimrow{gap:4px}
+  .d-slim-btn{padding:0 7px}
+  .d-slim-btn-txt{display:none}
+  .d-slim-title{font-size:14px}
+}
+@media (max-width:420px){
+  .d-dv-menu{top:42px;min-width:176px}
+}
+html[data-theme="dark"] .d-dv-menu{background:var(--surface);border-color:var(--line);box-shadow:0 12px 32px rgba(0,0,0,.5)}
+html[data-theme="dark"] .d-dv-more-btn[aria-expanded="true"]{background:var(--gray);color:var(--text)}
+html[data-theme="dark"] .d-slim-btn.has,html[data-theme="dark"] .d-slim-btn.open{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="dark"] .d-mem-view-modal .d-pv-status-toggle.primary{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="dark"] .d-place-view-modal .d-pv-status-toggle.d-pv-status-revert{background:var(--surface);border-color:var(--line);color:var(--sub)}
+.d-place-filters[hidden]{display:none}
+.date-body a.d-dv-mi{color:var(--text);text-decoration:none}
+/* v56 — 상세 모달 푸터 [수정] 버튼 대비 ≥3 (라이트 #e84764 on white = 3.9 / 다크는 기존 --rose) */
+.d-pv-foot .btn-primary,.d-tripv-foot .btn-primary{background:#e84764}
+.d-pv-foot .btn-primary:hover,.d-tripv-foot .btn-primary:hover{background:#d43a57}
+html[data-theme="dark"] .d-pv-foot .btn-primary,html[data-theme="dark"] .d-tripv-foot .btn-primary{background:var(--rose)}
+html[data-theme="dark"] .d-pv-foot .btn-primary:hover,html[data-theme="dark"] .d-tripv-foot .btn-primary:hover{background:#bf3f58}
