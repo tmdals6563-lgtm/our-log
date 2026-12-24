@@ -3106,3 +3106,22 @@ html[data-theme="dark"] .d-tl-row:hover{background:#1a222c}
 html[data-theme="dark"] .d-tl-row-rail{color:#8fc0ff}
 html[data-theme="dark"] .d-tl-row-tag{background:#3b2028;color:#ff9aae}
 html[data-theme="dark"] .d-tl-row-arr{color:#7d8b9a}
+
+/* ═══════════════════════════════════════════
+   v65 — 🌙 다크 모드 기념일·여행 배너·칩 글자 대비 보정 (색상만 · 레이아웃 무변경)
+   · 다크 배너 위 반투명 흰 행(.d-up-row/.d-ly-item · rgba(255,255,255,.68/.72))이 밝은 회색으로 남아
+     밝은 글자(var(--text)/var(--sub))가 묻히던 문제(대비 1.0~1.7) + 어두운 배경 위 어두운 태그색(#b0334d·#1a6fa8)
+   · 로즈 배지(흰 글자 대비 4.28)는 다크에서 한 톤 진한 로즈(#bf3a54 · 5.32), 오늘 배지는 골드(#8a5e0c · 5.70)
+   ═══════════════════════════════════════════ */
+html[data-theme="dark"] .d-banner-tag{color:var(--rose-d)}
+html[data-theme="dark"] .d-banner-sub{color:#a9b6c4}
+html[data-theme="dark"] .d-up-row,
+html[data-theme="dark"] .d-ly-item{background:rgba(255,255,255,.07)}
+html[data-theme="dark"] .d-ly-item .arr{color:var(--rose-d)}
+html[data-theme="dark"] .d-up-badge{background:#bf3a54;color:#fff}
+html[data-theme="dark"] .d-up-badge.today{background:#8a5e0c;color:#fff}
+html[data-theme="dark"] .d-trip-banner-tag{color:#7cc4f8}
+html[data-theme="dark"] .d-trip-banner-badge{background:#bf3a54;color:#fff}
+html[data-theme="dark"] .d-trip-banner-badge.today{background:#8a5e0c;color:#fff}
+html[data-theme="dark"] .d-trip-dday.today{background:#bf3a54;color:#fff}
+html[data-theme="dark"] .d-tripv-dday:not(.today):not(.past){background:#bf3a54;color:#fff}
