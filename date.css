@@ -2453,3 +2453,147 @@ html[data-theme="dark"] .d-sort-title{color:var(--text)}
 html[data-theme="dark"] .d-quick-banner{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
 html[data-theme="dark"] .d-quick-switch{background:var(--surface);border-color:#5c303a;color:var(--rose-d)}
 html[data-theme="dark"] .d-place-addr-hint{color:#8fc0ff}
+
+/* ═══ v53 — 🧳 일반 기록→여행 변환 · 여행에 넣기(연결/세부 기록) · ☑️ 목록 다중 선택 ═══ */
+/* 선택 토글 버튼 (타임라인·맛집 탭 제목 오른쪽) */
+.d-sel-toggle{flex:none;height:32px;padding:0 11px;border-radius:999px;border:1.5px solid var(--gray2);background:var(--surface);color:var(--sub);font-family:inherit;font-size:12px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-sel-toggle:hover{background:var(--gray)}
+.d-sel-toggle.on{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+.d-sel-toggle:active{transform:scale(.97)}
+
+/* 선택 모드 카드 체크박스 */
+.d-selbox{flex:none;width:24px;height:24px;border-radius:8px;border:1.5px solid #c8d0da;background:var(--surface);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#fff;line-height:1;align-self:center}
+.d-selbox.on{background:var(--rose);border-color:var(--rose)}
+.d-card.sel-on,.d-place-card.sel-on{border-color:var(--rose);box-shadow:0 0 0 2px var(--rose-weak)}
+.sel-mode .d-card-social,.sel-mode .d-place-acts{pointer-events:none;opacity:.55}
+
+/* 하단 슬림 스티키 액션 바 */
+.d-selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(62px + env(safe-area-inset-bottom));width:calc(100% - 20px);max-width:920px;z-index:60;display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid #ffc9d4;border-radius:16px;box-shadow:0 10px 30px rgba(25,31,40,.18);padding:8px 10px;min-width:0}
+.d-selbar-cnt{flex:none;font-size:12.5px;font-weight:800;color:var(--text);white-space:nowrap;padding-left:2px}
+.d-selbar-cnt b{color:var(--rose-d);font-variant-numeric:tabular-nums}
+.d-selbar-all{flex:none;height:34px;padding:0 9px;border-radius:10px;border:1px solid var(--gray2);background:var(--surface);color:var(--sub);font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer}
+.d-selbar-all:hover{background:var(--gray)}
+.d-selbar-sp{flex:1 1 auto;min-width:0}
+.d-selbar-cancel{flex:none;height:34px;padding:0 10px;border-radius:10px;border:0;background:transparent;color:var(--sub);font-family:inherit;font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer}
+.d-selbar-cancel:hover{background:var(--gray)}
+.d-selbar-go{flex:none;height:38px;padding:0 13px;border-radius:11px;border:0;background:var(--rose);color:#fff;font-family:inherit;font-size:12.5px;font-weight:800;white-space:nowrap;cursor:pointer;box-shadow:0 4px 12px rgba(255,92,122,.32)}
+.d-selbar-go:hover{background:var(--rose-d)}
+.d-selbar-go:active{transform:scale(.98)}
+.d-selbar-go:disabled{opacity:.45;box-shadow:none;cursor:default}
+.d-sel-spacer{height:76px}
+
+/* 일괄 여행 넣기 완료 안내 배너 */
+.d-seldone{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#eefbf3;border:1px solid #b9e6cc;border-radius:12px;padding:8px 10px;margin-bottom:10px;font-size:12px;font-weight:800;color:#186a3b;line-height:1.4}
+.d-seldone-txt{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.d-seldone-go{flex:none;height:30px;padding:0 10px;border-radius:9px;border:1px solid #b9e6cc;background:var(--surface);color:#186a3b;font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer}
+.d-seldone-go:hover{background:#dff5e8}
+.d-seldone-x{flex:none;width:30px;height:30px;border:0;border-radius:9px;background:transparent;color:#186a3b;font-size:13px;font-weight:800;cursor:pointer}
+.d-seldone-x:hover{background:#dff5e8}
+
+/* 상세 모달의 🧳 여행에 넣기 · 여행으로 변환 */
+.d-pv-status-toggle.d-pv-tripadd{border-color:#ffc9d4;background:var(--rose-bg);color:var(--rose-d)}
+.d-pv-status-toggle.d-pv-tripadd:hover{background:var(--rose-weak)}
+#mem-view-dup-wrap{gap:6px;flex-wrap:wrap}
+.d-dup-openbtn.d-conv-openbtn{border-color:#ffc9d4;background:var(--rose-bg);color:var(--rose-d)}
+.d-dup-openbtn.d-conv-openbtn:hover{background:var(--rose-weak)}
+
+/* 🧳 여행으로 변환 확인 모달 */
+.d-conv-modal{max-width:480px}
+.d-conv-src{background:var(--gray);border-radius:14px;padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.d-conv-srclbl{font-size:10.5px;font-weight:800;color:var(--rose-d)}
+.d-conv-src b{font-size:14.5px;font-weight:800;color:var(--text);overflow-wrap:anywhere}
+.d-conv-src small{font-size:11.5px;color:var(--sub);font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.d-conv-dates{display:flex;gap:8px;min-width:0}
+.d-conv-dates .field{flex:1 1 0;min-width:0}
+.d-conv-preview{margin:2px 0 4px;border:1px solid #ffc9d4;border-radius:14px;padding:10px 11px;background:var(--rose-bg);min-width:0}
+.d-conv-pvhead{font-size:12.5px;font-weight:800;color:var(--rose-d);margin-bottom:6px;display:flex;flex-direction:column;gap:2px;line-height:1.4}
+.d-conv-pvhead small{font-size:11px;font-weight:700;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.d-conv-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;min-width:0}
+.d-conv-list li{font-size:12px;font-weight:700;color:var(--text);line-height:1.45;overflow-wrap:anywhere;min-width:0}
+.d-conv-list li b{font-weight:800}
+.d-conv-list li small{color:var(--sub);font-weight:600;font-size:11px}
+
+/* 🧳 여행에 넣기 피커 모달 (단건·다건 공용) */
+.d-trip-pick-modal{max-width:500px}
+.d-tp-src{display:flex;align-items:flex-start;gap:9px;background:var(--gray);border-radius:14px;padding:10px 12px;margin-bottom:10px;min-width:0}
+.d-tp-srcico{flex:none;width:34px;height:34px;border-radius:11px;background:var(--surface);display:inline-flex;align-items:center;justify-content:center;font-size:17px;line-height:1}
+.d-tp-srcbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.d-tp-srcbody b{font-size:14px;font-weight:800;color:var(--text);overflow-wrap:anywhere}
+.d-tp-srcbody small{font-size:11.5px;color:var(--sub);font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.d-tp-srcmemo{color:var(--text)!important}
+.d-tp-names{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;min-width:0}
+.d-tp-name{display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:11px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-tp-name.more{color:var(--sub)}
+.d-tp-new{margin-bottom:10px;min-width:0}
+.d-tp-newbtn{width:100%;min-height:42px;padding:8px 12px;border-radius:12px;border:1.5px dashed #ffc9d4;background:var(--rose-bg);color:var(--rose-d);font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;line-height:1.3}
+.d-tp-newbtn:hover{background:var(--rose-weak)}
+.d-tp-newbtn:active{transform:scale(.99)}
+.d-tp-sec{min-width:0}
+.d-tp-sechead{font-size:12.5px;font-weight:800;color:var(--sub);margin:0 0 6px}
+.d-tp-trips{display:flex;flex-direction:column;gap:6px;min-width:0}
+.d-tp-trip{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 9px;background:var(--surface);font-family:inherit;text-align:left;cursor:pointer;min-width:0}
+.d-tp-trip:hover{background:var(--gray)}
+.d-tp-trip.on{border-color:var(--rose);background:var(--rose-bg)}
+.d-tp-radio{flex:none;width:20px;height:20px;border-radius:50%;border:1.5px solid #c8d0da;background:var(--surface);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;line-height:1}
+.d-tp-radio.on{background:var(--rose);border-color:var(--rose)}
+.d-tp-tripbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-tp-tripbody b{font-size:13px;font-weight:800;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-tp-tripbody small{font-size:11px;font-weight:600;color:var(--sub);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-tp-empty{font-size:12px;font-weight:700;color:var(--sub);background:var(--gray);border-radius:11px;padding:10px;line-height:1.45}
+.d-tp-modes{display:flex;flex-direction:column;gap:6px;margin-top:9px;min-width:0}
+.d-tp-mode{display:flex;flex-direction:column;gap:1px;text-align:left;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--surface);font-family:inherit;cursor:pointer;min-width:0}
+.d-tp-mode b{font-size:12.5px;font-weight:800;color:var(--text);line-height:1.4}
+.d-tp-mode small{font-size:11px;font-weight:600;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.d-tp-mode.on{border-color:var(--rose);background:var(--rose-bg)}
+.d-tp-mode.on b{color:var(--rose-d)}
+.d-tp-subopts{margin-top:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.d-tp-keep{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--surface);cursor:pointer;min-width:0}
+.d-tp-keep input{accent-color:var(--rose);width:17px;height:17px;margin:1px 0 0;flex:none}
+.d-tp-keep span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.d-tp-keep b{font-size:12px;font-weight:800;color:var(--text);line-height:1.4}
+.d-tp-keep small{font-size:11px;font-weight:600;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.d-tp-warn{font-size:11.5px;font-weight:700;color:#8a5a00;background:#fff6dc;border:1px solid #ffe1a1;border-radius:11px;padding:7px 9px;line-height:1.45;overflow-wrap:anywhere}
+.d-tp-linknote{margin-top:8px;font-size:11.5px;font-weight:700;color:var(--sub);background:var(--gray);border-radius:11px;padding:8px 10px;line-height:1.45;overflow-wrap:anywhere}
+@media (max-width:760px){
+  body.d-selmode #toast-root{bottom:calc(130px + env(safe-area-inset-bottom))}
+}
+@media (min-width:761px){
+  .d-selbar{bottom:18px}
+  body.d-selmode #toast-root{bottom:86px}
+}
+@media (max-width:420px){
+  .d-selbar{padding:7px 8px;gap:5px}
+  .d-selbar-cnt{font-size:12px}
+  .d-selbar-all{padding:0 7px;font-size:11px}
+  .d-selbar-cancel{padding:0 8px;font-size:11.5px}
+  .d-selbar-go{padding:0 10px;font-size:12px}
+  .d-sel-toggle{height:30px;font-size:11.5px;padding:0 9px}
+  .d-conv-dates{flex-direction:column;gap:0}
+}
+html[data-theme="dark"] .d-sel-toggle{background:var(--surface);border-color:var(--line);color:var(--sub)}
+html[data-theme="dark"] .d-sel-toggle.on{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="dark"] .d-selbox{border-color:#4a5563;background:var(--surface)}
+html[data-theme="dark"] .d-selbox.on{background:var(--rose);border-color:var(--rose)}
+html[data-theme="dark"] .d-selbar{background:var(--surface);border-color:#5c303a;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+html[data-theme="dark"] .d-selbar-all{background:var(--surface);border-color:var(--line);color:var(--sub)}
+html[data-theme="dark"] .d-selbar-cancel{color:var(--sub)}
+html[data-theme="dark"] .d-seldone{background:#12291d;border-color:#245a3c;color:#8fe0b0}
+html[data-theme="dark"] .d-seldone-go{background:var(--surface);border-color:#245a3c;color:#8fe0b0}
+html[data-theme="dark"] .d-seldone-x{color:#8fe0b0}
+html[data-theme="dark"] .d-pv-status-toggle.d-pv-tripadd{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="dark"] .d-conv-src,html[data-theme="dark"] .d-tp-src{background:var(--gray)}
+html[data-theme="dark"] .d-conv-preview{background:var(--rose-bg);border-color:#5c303a}
+html[data-theme="dark"] .d-conv-pvhead{color:var(--rose-d)}
+html[data-theme="dark"] .d-conv-list li b{color:var(--text)}
+html[data-theme="dark"] .d-dup-openbtn.d-conv-openbtn{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="dark"] .d-tp-newbtn{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="dark"] .d-tp-trip{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .d-tp-trip.on{background:var(--rose-bg);border-color:var(--rose)}
+html[data-theme="dark"] .d-tp-radio{background:var(--surface);border-color:#4a5563}
+html[data-theme="dark"] .d-tp-radio.on{background:var(--rose);border-color:var(--rose)}
+html[data-theme="dark"] .d-tp-mode{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .d-tp-mode.on{background:var(--rose-bg);border-color:var(--rose)}
+html[data-theme="dark"] .d-tp-keep{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .d-tp-warn{background:#3a2f16;border-color:#6b5520;color:#f0d78a}
+html[data-theme="dark"] .d-tp-linknote,html[data-theme="dark"] .d-tp-empty{background:var(--gray)}
+html[data-theme="dark"] .d-tp-name{background:var(--surface);border-color:var(--line);color:var(--text)}
