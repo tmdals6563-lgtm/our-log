@@ -273,22 +273,30 @@
     for (const o of pinsOverlays) { try { o.setMap(null); } catch (e) { } }
     pinsOverlays = []; pinsMapInst = null; pinsState.positions = {};
   }
-  function select(id, pan) {
-    const e = (pinsState.entries || []).find(x => x.id === id);
-    if (!e) return;
-    HOST.setSelected(id);
+  /* 핀·목록 줄 강조(.on)를 한 곳에서 칠한다 — 실 카카오맵은 화면 밖 CustomOverlay 노드를 잠시 걷어 두었다가
+     다시 그리므로, 노드가 생긴 뒤에도 다시 칠할 수 있게 따로 둔다 */
+  function markPinOn(id) {
     document.querySelectorAll('#pins-map-canvas .d-pins-pin').forEach(b => {
       const on = b.dataset.pinId === id;
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    const wrap = document.getElementById('pins-mini-wrap');
-    if (wrap) { wrap.innerHTML = miniCardHTML(e); HOST.hydratePhotos(wrap); }
-    /* v71 — 가까운 순 목록에서 고른 항목도 같은 핀 강조를 따른다 */
     document.querySelectorAll('#pins-near-list .d-pins-nearitem').forEach(b => {
       const on = b.dataset.pinId === id;
       b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'true' : 'false');
     });
-    if (pan !== false && pinsMapInst && pinsState.positions && pinsState.positions[id]) { try { pinsMapInst.panTo(pinsState.positions[id]); } catch (err) { } }
+  }
+  function select(id, pan) {
+    const e = (pinsState.entries || []).find(x => x.id === id);
+    if (!e) return;
+    HOST.setSelected(id);
+    markPinOn(id);
+    const wrap = document.getElementById('pins-mini-wrap');
+    if (wrap) { wrap.innerHTML = miniCardHTML(e); HOST.hydratePhotos(wrap); }
+    if (pan !== false && pinsMapInst && pinsState.positions && pinsState.positions[id]) {
+      try { pinsMapInst.panTo(pinsState.positions[id]); } catch (err) { }
+      /* v71 — 이동이 끝난 뒤 그 핀이 화면에 들어와 그려지면 강조를 한 번 더 입힌다 */
+      [280, 750].forEach(ms => setTimeout(() => { if (HOST.getSelected() === id) markPinOn(id); }, ms));
+    }
   }
   function mount() {
     const el = document.getElementById('pins-map-canvas');
@@ -337,11 +345,13 @@
         pinsMapInst = map;
         const positions = [];
         pinsState.positions = {};
+        const selNow = HOST.getSelected();
         pts.forEach((e, i) => {
           const pos = new km.LatLng(e.coords.lat, e.coords.lng);
           positions.push(pos); pinsState.positions[e.id] = pos;
           const t = typeInfo(e.type);
-          const html = `<button type="button" class="d-pins-pin d-pins-pin-${e.type}" data-act="pins-tap" data-pin-id="${esc(e.id)}" data-type="${e.type}" style="--pin-c:${t.color}" id="pins-pin-${i}" aria-label="${esc(e.title)} · ${esc(t.label)} 핀" aria-pressed="false"><span class="d-pins-pin-ico" aria-hidden="true">${esc(t.icon)}</span></button>`;
+          const isOn = selNow === e.id;
+          const html = `<button type="button" class="d-pins-pin d-pins-pin-${e.type}${isOn ? ' on' : ''}" data-act="pins-tap" data-pin-id="${esc(e.id)}" data-type="${e.type}" style="--pin-c:${t.color}" id="pins-pin-${i}" aria-label="${esc(e.title)} · ${esc(t.label)} 핀" aria-pressed="${isOn ? 'true' : 'false'}"><span class="d-pins-pin-ico" aria-hidden="true">${esc(t.icon)}</span></button>`;
           const ov = new km.CustomOverlay({ position: pos, content: html, xAnchor: 0.5, yAnchor: 1, zIndex: 3, clickable: true });
           ov.setMap(map); pinsOverlays.push(ov);
         });
