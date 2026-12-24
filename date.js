@@ -161,7 +161,7 @@
   /* ── 🧳 여행(__trip__) 메타 파싱 헬퍼 — memo JSON 을 유연하게 읽는다 ── */
   const TRIP_YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
   function tripParse(m) {
-    const out = { start: '', end: '', region: '', note: '', plan: [], checklist: [], pin: false, ord: {}, endedAt: '', endTime: '', coverId: '' };
+    const out = { start: '', end: '', region: '', note: '', plan: [], checklist: [], pin: false, ord: {}, endedAt: '', endTime: '', coverId: '', photoLinks: {} };
     const s0 = String((m && m.start_date) || '');
     const e0 = String((m && m.end_date) || '');
     out.start = TRIP_YMD_RE.test(s0) ? s0 : '';
@@ -183,6 +183,13 @@
       // v63 — 선택 키: 연결 맛집·기록(__place__/__mem__)의 DAY 안 수동 순서 { 'place:<id>': n, 'mem:<id>': n } — 드래그로 바꾸면 저장
       if (js.ord && typeof js.ord === 'object' && !Array.isArray(js.ord)) {
         Object.keys(js.ord).forEach(k => { const v = js.ord[k]; const n = Number(v); if (v != null && v !== '' && isFinite(n)) out.ord[String(k)] = Math.round(n * 1000) / 1000; });
+      }
+      // v72 — 선택 키: 여행 사진을 연결 맛집·기록에 참조 연결한 지도 { '<recordId>': ['<photoId>', ...] }
+      if (js.photo_links && typeof js.photo_links === 'object' && !Array.isArray(js.photo_links)) {
+        Object.keys(js.photo_links).forEach(k => {
+          const a = Array.isArray(js.photo_links[k]) ? js.photo_links[k].filter(x => typeof x === 'string' && x).slice(0, 60) : [];
+          if (k && a.length) out.photoLinks[String(k)] = a;
+        });
       }
     }
     if (!out.region) out.region = String((m && m.location) || '').trim();
@@ -210,6 +217,12 @@
       const oo = {};
       Object.keys(tr.ord).forEach(k => { const v = tr.ord[k]; const n = Number(v); if (v != null && v !== '' && isFinite(n)) oo[String(k)] = Math.round(n * 1000) / 1000; });
       if (Object.keys(oo).length) obj.ord = oo;
+    }
+    // v72 — 선택 키(있을 때만): 연결 맛집·기록에 참조 연결한 여행 사진 id
+    if (tr.photoLinks && typeof tr.photoLinks === 'object' && !Array.isArray(tr.photoLinks)) {
+      const pl = {};
+      Object.keys(tr.photoLinks).forEach(k => { const a = Array.isArray(tr.photoLinks[k]) ? tr.photoLinks[k].filter(x => typeof x === 'string' && x).slice(0, 60) : []; if (k && a.length) pl[String(k)] = a; });
+      if (Object.keys(pl).length) obj.photo_links = pl;
     }
     return JSON.stringify(obj);
   }
@@ -791,7 +804,7 @@
   }
   function gsearchModalHTML() {
     const q = S.gsQuery || '';
-    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-gs-modal" id="gsearch-modal" role="dialog" aria-modal="true" aria-labelledby="gsearch-title">
+    return `<div class="modal-backdrop d-gs-backdrop" data-act="modal-backdrop"><div class="modal d-gs-modal" id="gsearch-modal" role="dialog" aria-modal="true" aria-labelledby="gsearch-title">
       <div class="modal-head">
         <h3 class="modal-title" id="gsearch-title">🔍 전체 검색</h3>
         <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="gsearch-close-x">✕</button>
@@ -802,7 +815,7 @@
           <button type="button" class="d-search-clear" data-act="gs-clear" id="gsearch-clear" aria-label="검색어 지우기"${q ? '' : ' hidden'}>✕</button>
         </div>
         <div class="chips d-gs-pills" id="gs-pills" role="group" aria-label="검색 종류 필터">${gsPillsHTML()}</div>
-        <div class="d-gs-count" id="gs-count">결과 <b>${gsCounts().all}</b>개</div>
+        <div class="d-gs-count" id="gs-count"><span>결과 <b>${gsCounts().all}</b>개</span><button type="button" class="d-gs-places" data-act="places-open" id="gs-places-btn">📍 장소별로 보기</button></div>
         <div class="d-gs-list" id="gs-list">${gsResultsHTML()}</div>
       </div>
     </div></div>`;
@@ -1354,6 +1367,8 @@
     // v52 — 선택 키(있을 때만): 카카오·현재 위치·EXIF 로 고른 장소의 주소(addr)와 2026 행정구역(sido·sigungu)
     if (o && o.addr) obj.addr = String(o.addr).slice(0, 150);
     if (o && o.sido && SIDO_SET.has(o.sido)) { obj.sido = o.sido; if (o.sigungu) obj.sigungu = String(o.sigungu).slice(0, 40); }
+    // v72 — 선택 키(있을 때만): 여행 사진을 세부 일정에 참조 연결한 photo id 목록(중복 업로드 없이 공유)
+    if (o && Array.isArray(o.photoIds)) { const ids = o.photoIds.filter(x => typeof x === 'string' && x).slice(0, 60); if (ids.length) obj.photo_ids = ids; }
     return JSON.stringify(obj);
   }
   function subParse(m) {
@@ -1363,6 +1378,7 @@
       amount: null, // v69 — 금액(원 · 옵셔널)
       bucket: '', done: false, doneAt: '', stayType: '', checkIn: '', checkOut: '', bookingNo: '', url: '',
       addr: '', sido: '', sigungu: '', // v52 — 장소 선택 주소 · 2026 행정구역(옵셔널 키)
+      photo_ids: [], // v72 — 참조 연결된 여행 사진 id (옵셔널 키)
       title: String((m && m.title) || ''), date: rs, author: String((m && m.author_label) || '').trim(),
       photos: (m && m.photos) || [], created_at: String((m && m.created_at) || ''), updated_at: String((m && m.updated_at) || ''),
     };
@@ -1399,12 +1415,99 @@
           out.addr = String(o.addr || '');
           out.sido = (o.sido && SIDO_SET.has(o.sido)) ? o.sido : '';
           out.sigungu = (out.sido && o.sigungu) ? String(o.sigungu) : '';
+          // v72 — 옵셔널 키: 여행 사진 참조 연결(photo_ids)
+          out.photo_ids = Array.isArray(o.photo_ids) ? o.photo_ids.filter(x => typeof x === 'string' && x).slice(0, 60) : [];
         }
       } catch (e) { }
     }
     if (!out.parentId) out.parentId = String((m && m.location) || ''); // 예전/평문 호환
     return out;
   }
+  /* ═══════════════ 📷 v72 — 사진 참조 연결 헬퍼 (DB 스키마·RPC 무변경 · 봉투 옵셔널 키 photo_ids / photo_links) ═══════════════
+     · 세부 일정(__sub__): 봉투 photo_ids — 여행 사진을 다시 업로드하지 않고 참조만 걸어 둔다(원본 삭제 안전).
+     · 연결 맛집·기록: 여행(__trip__) 봉투 photo_links[recordId] — 같은 방식의 참조 목록.
+     · 화면 표시는 소유 사진(m.photos) + 참조 사진을 중복 없이 합쳐 보여 준다. */
+  function subPhotosOf(m, s) {
+    const out = []; const seen = new Set();
+    for (const ph of ((m && m.photos) || [])) { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push({ id: ph.id, own: true }); } }
+    for (const id of ((s && s.photo_ids) || [])) { if (id && !seen.has(id)) { seen.add(id); out.push({ id, own: false, ref: true }); } }
+    return out;
+  }
+  function linkedPhotoIdsFor(recordId) {
+    if (!recordId) return [];
+    const out = [];
+    for (const tr of (S.data.trips || [])) {
+      const pl = tripParse(tr).photoLinks || {};
+      for (const id of (pl[recordId] || [])) if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+  function recordPhotoList(m) {
+    const out = []; const seen = new Set();
+    for (const ph of ((m && m.photos) || [])) { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push({ id: ph.id, own: true }); } }
+    for (const id of linkedPhotoIdsFor(m && m.id)) { if (id && !seen.has(id)) { seen.add(id); out.push({ id, own: false, ref: true }); } }
+    return out;
+  }
+  function tripGalleryOf(m, t) {
+    const tt = t || tripParse(m);
+    const out = []; const seen = new Set();
+    const push = (id, src, label) => { if (!id || seen.has(id)) return; seen.add(id); out.push({ id, src, label: label || '' }); };
+    const dayLbl = ds => {
+      const s0 = tt.start || '';
+      if (TRIP_YMD_RE.test(String(ds || '')) && TRIP_YMD_RE.test(s0)) return subDayLabel(s0, ds);
+      return '';
+    };
+    const own = (m && m.photos) || [];
+    const coverId = tripCoverPhotoId(m, tt);
+    own.map((ph, idx) => ({ ph, idx })).sort((a, b) => (a.ph.id === coverId ? -1 : 0) - (b.ph.id === coverId ? -1 : 0) || a.idx - b.idx)
+      .forEach(({ ph }) => push(ph.id, 'trip', ''));
+    for (const x of subsFor(m.id)) {
+      const lbl = [dayLbl(x.s.date), x.s.title || (isStaySub(x.s) ? '숙소' : '일정')].filter(Boolean).join(' · ');
+      for (const ph of subPhotosOf(x.m, x.s)) push(ph.id, 'sub', lbl);
+    }
+    for (const it of tripLinkedItems(tt, m.id)) {
+      const rec = it.kind === 'place' ? (S.data.places || []).find(x => x.id === it.id) : (S.data.memories || []).find(x => x.id === it.id);
+      if (!rec) continue;
+      const lbl = [dayLbl(it.date), it.title].filter(Boolean).join(' · ');
+      for (const ph of (rec.photos || [])) push(ph.id, 'link', lbl);
+    }
+    for (const rid of Object.keys(tt.photoLinks || {})) {
+      const rec = (S.data.memories || []).find(x => x.id === rid) || (S.data.places || []).find(x => x.id === rid);
+      const nm = rec ? (rec.title || '기록') : '';
+      for (const pid of (tt.photoLinks[rid] || [])) push(pid, 'link', nm ? ('연결 · ' + nm) : '연결');
+    }
+    return out;
+  }
+  /* v72 — 라이트박스·스와이프·저장 버튼이 함께 보는 '지금 모달의 사진 목록' */
+  function modalPhotoList() {
+    if (!S.modal) return [];
+    const m = modalPhotoRecord();
+    if (!m) return [];
+    if (S.modal.type === 'trip-view') return tripGalleryOf(m, tripParse(m));
+    if (S.modal.type === 'place-view' || S.modal.type === 'mem-view') return recordPhotoList(m);
+    return (m.photos || []).map(ph => ({ id: ph.id, own: true }));
+  }
+  /* v72 — 💾 개별 사진 저장: 원본(1200px JPEG/PNG)을 기기에 바로 내려받는다 */
+  async function downloadPhotoById(photoId, fileBase) {
+    if (!photoId) return false;
+    try {
+      const url = await photoUrl(photoId, false);
+      const blob = await (await fetch(url)).blob();
+      const ext = /png/i.test(blob.type || '') ? 'png' : 'jpg';
+      const safeBase = String(fileBase || '우리-기록-사진').replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 80) || '우리-기록-사진';
+      const a = document.createElement('a');
+      const objUrl = URL.createObjectURL(blob);
+      a.href = objUrl; a.download = `${safeBase}.${ext}`; a.style.display = 'none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(objUrl); } catch (e) { } }, 1500);
+      return true;
+    } catch (e) { return false; }
+  }
+  function photoSaveName(m, idx) {
+    const ds = (m && (TRIP_YMD_RE.test(String(m.start_date || '')) ? m.start_date : '')) || todayKST();
+    return `우리-기록-${ds}-${(idx || 0) + 1}`;
+  }
+
   /* v48 — 세부 기록 좌표(봉투 우선 · 예전__place__처럼 lat/lng 컬럼이 있으면 함께) */
   function subCoords(s, m) {
     if (s && s.lat != null && s.lng != null) return { lat: s.lat, lng: s.lng };
@@ -1946,7 +2049,7 @@
   /* v59 — 슬림 세부 기록 행: 완료 동그라미 + 행 탭(수정) + 작은 길찾기 아이콘만. ↑↓·보관·삭제는 수정 모달 안으로 정돈 */
   function subCardHTML(m, s, c, isNext, opts) {
     const o = opts || {};
-    const phs = (m.photos || []);
+    const phs = subPhotosOf(m, s); // v72 — 소유 사진 + 참조 연결된 여행 사진
     const ttl = s.title || '세부 기록';
     const done = !!s.done;
     /* v63 — 여행 상세(trip-view) 타임라인 카드: 왼쪽 ⠿ 드래그 핸들 + 시간 배지(누르면 시간·체류시간·DAY 빠른 변경 시트) */
@@ -3291,6 +3394,7 @@
     quickTime: null,              // v63 — ⏱️ 시간·날짜 빠른 변경 시트 { id, parentId, time, stayMin, date, busy }
     tlTripOpen: {},               // v64 — 🧳 타임라인 여행 묶음 카드 DAY·기간 외 칩 펼침 상태 (키: tripId|d:YYYY-MM-DD · tripId|out → true · 기본 접힘)
     tlType: 'all',                // v67 — 타임라인 유형별 모아보기 칩 ('all'|'일상'|'맛집'|'카페'|'여행'|커스텀 유형)
+    tlPlaceGroup: null,           // v72 — 📍 장소별 모아보기에서 고른 장소 그룹 키 (타임라인에 그 장소 기록만 표시)
     tripAddSheet: false,          // v67 — 🧳 트리플 여행 상세 「＋ 이 날에 추가」 시트 열림 여부
     /* v53 — 🧳 일반 기록→여행 변환 · 여행에 넣기(연결/세부 기록) · 목록 다중 선택 */
     tripConvert: null,            // 일정표로 전환 확인 모달 초안 { id, title, start, end, region, backModal, busy }
@@ -3360,6 +3464,7 @@
     if (exitConfirmOpen) { stayAndRestoreGuard(); return; }
     // ② 사진 라이트박스 (v45: 맛집 상세 place-view · v59: 여행 상세 trip-view 여행 사진 갤러리도 같은 라이트박스를 쓴다)
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view') && S.modal.zoom) {
+      if (S.modal.photoPick) { S.modal.photoPick = false; renderModal(); return; }
       S.modal.zoom = false; renderModal(); return;
     }
     // ②-a v63 — ⏱️ 빠른 변경 시트가 열려 있으면 먼저 시트만 닫기
@@ -3747,6 +3852,7 @@
   /* ═══════════════ boot ═══════════════ */
   async function boot() {
     applyTheme();
+    try { render(); } catch (e) { } // v72 — 첫 화면부터 「불러오는 중…」 스피너 표시(분홍 빈 화면 방지)
     try {
       if (window.matchMedia) {
         const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -3775,7 +3881,7 @@
   /* ═══════════════ render root ═══════════════ */
   function render() {
     const app = $('#app');
-    if (!S.ready) { app.innerHTML = `<div class="loading"><div class="spinner"></div>불러오는 중…</div>`; return; }
+    if (!S.ready) { app.innerHTML = `<div class="d-boot-load" id="boot-loading" role="status" aria-label="불러오는 중"><div class="spinner" aria-hidden="true"></div><span>불러오는 중…</span></div>`; return; }
     if (!S.token) { app.innerHTML = loginHTML(); renderModal(); return; }
     app.innerHTML = shellHTML();
     const view = $('#view');
@@ -3820,11 +3926,12 @@
     return `<div class="auth-wrap"><div class="auth-card">
       <div class="auth-logo">💑</div>
       <h1>우리, 기록</h1>
-      <p class="auth-sub">${locked ? '아직 공유 비밀번호가 설정되지 않았어요.' : '공유 비밀번호를 입력해 주세요'}</p>
+      <p class="auth-sub">${locked ? '아직 공유 비밀번호가 설정되지 않았어요.' : '함께 쓰는 비밀번호를 넣으면 바로 열려요'}</p>
       ${locked ? '' : `<form id="date-login-form" novalidate>
-        <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="••••" aria-label="공유 비밀번호" ${S.loginBusy ? 'disabled' : ''}>
+        <label class="auth-label" for="date-pin" id="date-pin-label">공유 비밀번호</label>
+        <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="비밀번호 입력" aria-label="공유 비밀번호" ${S.loginBusy ? 'disabled' : ''}>
         <div class="auth-err">${esc(S.loginErr || '')}</div>
-        <button class="btn btn-primary btn-block" type="submit" ${S.loginBusy ? 'disabled' : ''}>${S.loginBusy ? '확인 중…' : '열기'}</button>
+        <button class="btn btn-primary btn-block" type="submit" ${S.loginBusy ? 'disabled' : ''}>${S.loginBusy ? '확인 중…' : '기록 열기'}</button>
       </form>`}
       <div class="auth-links">${S.status && S.status.ok ? '우리, 기록 — 둘만의 순간과 여행·맛집을 함께 남겨요' : '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'}</div>
     </div></div>`;
@@ -4044,7 +4151,7 @@
     return fullDateLabel(s || e);
   }
 
-  function filterActive() { return !!(String(S.memQuery || '').trim() || S.memYear !== 'all' || S.memMonth !== 'all' || S.memAuthor !== 'all' || S.memTag !== 'all' || (S.tlType && S.tlType !== 'all')); }
+  function filterActive() { return !!(String(S.memQuery || '').trim() || S.memYear !== 'all' || S.memMonth !== 'all' || S.memAuthor !== 'all' || S.memTag !== 'all' || (S.tlType && S.tlType !== 'all') || S.tlPlaceGroup); }
 
   function filteredMemories() {
     let list = S.data.memories.slice();
@@ -4057,6 +4164,7 @@
       list = list.filter(m => [m.title, memMemoText(m), m.location, m.sido, m.sigungu, m.tag, m.author_label]
         .filter(Boolean).join(' ').toLowerCase().includes(q));
     }
+    if (S.tlPlaceGroup) list = list.filter(m => placeGroupKey(m) === S.tlPlaceGroup);
     list.sort(byDateDesc);
     return list;
   }
@@ -4089,6 +4197,7 @@
           .filter(Boolean).join(' ').toLowerCase().includes(q);
       });
     }
+    if (S.tlPlaceGroup) list = list.filter(m => placeGroupKey(m) === S.tlPlaceGroup);
     return list;
   }
   /* ═══════════════ 🧳 v64 — 타임라인 접이식 여행 묶음 카드 (__trip__)
@@ -4134,6 +4243,11 @@
     return list;
   }
   function timelineDisplayItems() { // v64 — 타임라인 카드 순서(일반·맛집 + 여행 묶음 카드) · selVisibleItems 는 timelineItems() 그대로 · v67 유형 필터
+    if (S.tlPlaceGroup) { // v72 — 📍 장소별: 그 장소의 기록만(여행 묶음 카드 제외)
+      const list = filteredMemories().concat(filteredPlacesForTimeline());
+      list.sort(byDateDesc);
+      return list;
+    }
     const t = S.tlType || 'all';
     if (t === 'all') {
       const list = timelineItems().concat(filteredTripsForTimeline());
@@ -4335,13 +4449,16 @@
     const cust = customCatsLoad().map(c => c.name).filter(n => !base.some(b => b.v === n));
     const chips = base.map(c => `<button type="button" class="d-typechip${cur === c.v ? ' on' : ''}" data-act="tl-type" data-val="${esc(c.v)}" id="tl-type-${esc(c.key)}" aria-pressed="${cur === c.v}">${c.icon ? `<span class="ico" aria-hidden="true">${c.icon}</span>` : ''}${esc(c.label)}</button>`);
     cust.forEach(n => chips.push(`<button type="button" class="d-typechip d-typechip-custom${cur === n ? ' on' : ''}" data-act="tl-type" data-val="${esc(n)}" aria-pressed="${cur === n}"><span class="ico" aria-hidden="true">🏷️</span>${esc(n)}</button>`));
-    return `<div class="d-typechips" id="tl-type-chips" role="group" aria-label="유형별 모아보기">${chips.join('')}</div>`;
+    const placeBtn = `<button type="button" class="d-typechip d-typechip-places" data-act="places-open" id="tl-places-btn" aria-label="장소별로 모아보기"><span class="ico" aria-hidden="true">📍</span>장소별</button>`;
+    return `<div class="d-typechips" id="tl-type-chips" role="group" aria-label="유형별 모아보기">${placeBtn}${chips.join('')}</div>`;
   }
 
   function filterStatusHTML(list) {
     if (!filterActive()) return '';
     const typeChip = (S.tlType && S.tlType !== 'all') ? `<span class="d-filter-mchip" id="mem-filter-type">🏷️ ${esc(S.tlType)}</span>` : '';
-    return `<div class="d-filter-status" id="mem-filter-status"><span>조건에 맞는 기록 <b>${list.length}</b>개${typeChip}${S.memMonth !== 'all' ? ` <span class="d-filter-mchip" id="mem-filter-month">📅 ${esc(monthLabel(S.memMonth))}</span>` : ''}</span><button type="button" class="d-filter-reset" data-act="filter-reset" id="mem-filter-reset">필터 초기화</button></div>`;
+    const grp = S.tlPlaceGroup ? placeGroupsAll().find(g => g.key === S.tlPlaceGroup) : null;
+    const placeChip = S.tlPlaceGroup ? `<span class="d-filter-mchip" id="mem-filter-place">📍 ${esc(grp ? grp.name : '장소')}</span>` : '';
+    return `<div class="d-filter-status" id="mem-filter-status"><span>조건에 맞는 기록 <b>${list.length}</b>개${placeChip}${typeChip}${S.memMonth !== 'all' ? ` <span class="d-filter-mchip" id="mem-filter-month">📅 ${esc(monthLabel(S.memMonth))}</span>` : ''}</span><button type="button" class="d-filter-reset" data-act="filter-reset" id="mem-filter-reset">필터 초기화</button></div>`;
   }
 
   /* v35 — 타임라인 필터 기본 숨김(접힘): 연도·작성자·태그(·월) 드롭다운은 ‘필터 열기’를 눌러야 보인다.
@@ -4866,7 +4983,9 @@
 
   function scrollToMap() {
     const el = $('#d-mapview');
-    if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'start' }); } catch (e) { el.scrollIntoView(); } }
+    if (!el) return;
+    // v72 — 고정 헤더 높이를 빼고 제목이 가려지지 않게 스크롤
+    try { scrollElTop(el, 10); } catch (e) { try { el.scrollIntoView({ block: 'start' }); } catch (e2) { } }
   }
 
   /* ── 지도 2단계 흐름 부드러운 자동 스크롤 ─────────────────────────
@@ -5442,18 +5561,18 @@
         <div class="d-caldow" aria-hidden="true"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
         <div class="d-calgrid" id="cal-grid" role="grid" aria-label="${esc(monthLabel(ym))} 달력">${cells}</div>
       </section>
-      ${calDayPanelHTML(sel, byDay.get(sel) || [])}
+      ${calDayPanelHTML(sel, byDay.get(sel) || [], true)}
     </div>`;
   }
 
-  function calDayPanelHTML(ds, items) {
+  function calDayPanelHTML(ds, items, opened) {
     const today = todayKST();
     const title = ds.slice(0, 4) === today.slice(0, 4) ? shortDate(ds) : fullDateLabel(ds);
     const list = items.length ? items.map(it => calPanelItemHTML(it, ds, today)).join('')
       : `<div class="d-cal-empty" id="cal-day-empty"><span class="big">🗓️</span>이 날짜에는 아직 일정이나 기록이 없어요<div>약속·근무·기념일·기록이 여기에 모여요</div></div>`;
-    return `<section class="d-calpanel" id="cal-day-panel" aria-label="선택한 날짜">
+    return `<section class="d-calpanel${opened ? ' is-open' : ''}" id="cal-day-panel" aria-label="선택한 날짜 전체 일정" aria-live="polite">
       <div class="d-calpanel-head">
-        <h3 id="cal-day-title">${esc(title)}</h3>
+        <h3 id="cal-day-title">${esc(title)}<span class="d-calpanel-count" id="cal-day-count">일정 ${items.length}개</span></h3>
         <button type="button" class="btn btn-primary btn-sm d-caladd-day" data-act="sched-add-day" id="cal-add-day-btn">+ 이 날짜에 일정 추가</button>
       </div>
       <div class="d-cal-list" id="cal-day-list">${list}</div>
@@ -5575,7 +5694,7 @@
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="sched-edit-modal" role="dialog" aria-label="${isNew ? '일정 추가' : '일정 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '📅 일정 추가' : '📅 일정 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
-        <div class="field"><label for="sc-title">제목</label><input class="input" id="sc-title" data-sc="title" maxlength="80" placeholder="예: 강화도 1박 2일 · 저녁 약속" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
+        <div class="field"><label for="sc-title">제목 <span class="d-opt">(선택 · 비우면 장소명)</span></label><input class="input" id="sc-title" data-sc="title" maxlength="80" placeholder="비워 두면 아래 장소·메모가 제목이 돼요" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
         <div class="field-row">
           <div class="field"><label for="sc-start">시작일</label><input class="input" id="sc-start" type="date" data-sc="start_date" value="${esc(d.start_date || '')}" ${d.busy ? 'disabled' : ''}></div>
           <div class="field"><label for="sc-end">종료일 <span style="font-weight:600;color:var(--muted)">(선택)</span></label><input class="input" id="sc-end" type="date" data-sc="end_date" value="${esc(d.end_date || '')}" ${d.busy ? 'disabled' : ''}></div>
@@ -5607,8 +5726,12 @@
   }
   async function saveSchedDraft() {
     const d = S.schedDraft; if (!d || d.busy) return;
-    const title = String(d.title || '').trim();
-    if (!title) { toast('제목을 입력해 주세요', true); const el = $('#sc-title'); if (el) el.focus(); return; }
+    /* v72 — 제목은 선택사항: 비어 있으면 장소·메모 값을 제목으로 자동 저장 */
+    const titleIn = String(d.title || '').trim();
+    const placeTxt = String(d.memo || '').trim();
+    const title = titleIn || placeTxt.slice(0, 80);
+    if (!title) { toast('제목이나 장소를 입력해 주세요', true); const el = $('#sc-title'); if (el) { try { el.focus(); } catch (e) { } } return; }
+    if (title.length > 80) { toast('제목은 80자 이하로 입력해 주세요', true); return; }
     if (!d.start_date) { toast('시작일을 선택해 주세요', true); return; }
     if (d.end_date && d.end_date < d.start_date) { toast('종료일이 시작일보다 빨라요', true); return; }
     const type = SCHED_TYPE_SET.has(d.type) ? d.type : '약속';
@@ -6123,6 +6246,149 @@
     toast(`백업 파일을 내려받았어요 (${backup.count}건)`);
   }
 
+  /* ═══════════════ 📦 v72 — 사진 포함 전체 백업 (ZIP · 무압축 STORE 순수 JS · 외부 CDN 0) ═══════════════
+     · ZIP 구성: records.json (기존 JSON 백업과 동일 + 사진 경로표) · photos/{record_id}_{idx}.{jpg|png} · index.html (오프라인 갤러리)
+     · 사진은 기존 ledger_date_photo_get RPC 로 순차 다운로드(진행률 표시) · 실패한 사진은 건너뛰고 누락 수 안내
+     · JPEG/PNG 는 이미 압축돼 있어 무압축(STORE)이 초고속·안정적이며 ZIP 규격(CRC32 포함)을 그대로 따른다. */
+  let zipBackupBusy = false;
+  let ZIP_CRC_TABLE = null;
+  function zipCrc32(u8) {
+    if (!ZIP_CRC_TABLE) {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; }
+      ZIP_CRC_TABLE = t;
+    }
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = ZIP_CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function zipStore(files) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    const parts = []; const central = []; let offset = 0;
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name);
+      const data = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data);
+      const crc = zipCrc32(data); const size = data.length;
+      if (offset + 30 + nameBytes.length + size > 0xFFFFFFFE) throw new Error('백업 파일이 너무 커요 (4GB 초과)');
+      const lh = new Uint8Array(30 + nameBytes.length); const dv = new DataView(lh.buffer);
+      dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0x0800, true); dv.setUint16(8, 0, true);
+      dv.setUint16(10, dosTime, true); dv.setUint16(12, dosDate, true);
+      dv.setUint32(14, crc, true); dv.setUint32(18, size, true); dv.setUint32(22, size, true);
+      dv.setUint16(26, nameBytes.length, true); dv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      parts.push(lh, data);
+      central.push({ nameBytes, crc, size, offset });
+      offset += lh.length + size;
+    }
+    const cdParts = []; let cdSize = 0;
+    for (const c of central) {
+      const ch = new Uint8Array(46 + c.nameBytes.length); const dv = new DataView(ch.buffer);
+      dv.setUint32(0, 0x02014b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 20, true); dv.setUint16(8, 0x0800, true); dv.setUint16(10, 0, true);
+      dv.setUint16(12, dosTime, true); dv.setUint16(14, dosDate, true);
+      dv.setUint32(16, c.crc, true); dv.setUint32(20, c.size, true); dv.setUint32(24, c.size, true);
+      dv.setUint16(28, c.nameBytes.length, true); dv.setUint16(30, 0, true); dv.setUint16(32, 0, true);
+      dv.setUint16(34, 0, true); dv.setUint16(36, 0, true); dv.setUint32(38, 0, true); dv.setUint32(42, c.offset, true);
+      ch.set(c.nameBytes, 46);
+      cdParts.push(ch); cdSize += ch.length;
+    }
+    const eocd = new Uint8Array(22); const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true); ev.setUint16(4, 0, true); ev.setUint16(6, 0, true);
+    ev.setUint16(8, central.length, true); ev.setUint16(10, central.length, true);
+    ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true); ev.setUint16(20, 0, true);
+    return new Blob(parts.concat(cdParts, [eocd]), { type: 'application/zip' });
+  }
+  function backupUtf8(str) { return new TextEncoder().encode(str); }
+  function collectBackupPhotos() {
+    const out = []; const seen = new Set();
+    const add = (ownerId, photos) => (photos || []).forEach((ph, i) => { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push({ id: ph.id, ownerId, idx: i + 1 }); } });
+    for (const m of (S.data.memories || [])) add(m.id, m.photos);
+    for (const m of (S.data.places || [])) add(m.id, m.photos);
+    for (const m of (S.data.trips || [])) add(m.id, m.photos);
+    for (const m of (S.data.subs || [])) add(m.id, m.photos);
+    for (const m of (S.data.subs || [])) { const sx = subParse(m); for (const pid of (sx.photo_ids || [])) if (!seen.has(pid)) { seen.add(pid); out.push({ id: pid, ownerId: m.id, idx: 1, ref: true }); } }
+    for (const tr of (S.data.trips || [])) { const t = tripParse(tr); for (const rid of Object.keys(t.photoLinks || {})) for (const pid of (t.photoLinks[rid] || [])) if (!seen.has(pid)) { seen.add(pid); out.push({ id: pid, ownerId: rid, idx: 1, ref: true }); } }
+    return out;
+  }
+  function buildZipIndexHTML(backup, photoPaths) {
+    const e = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const d = backup.data || {};
+    const gal = ids => (ids || []).map(id => photoPaths[id]).filter(Boolean).map(p => `<a class="ph" href="${e(p)}" target="_blank"><img src="${e(p)}" alt="사진" loading="lazy" decoding="async"></a>`).join('');
+    const card = (title, sub, body, photos) => `<article class="rec"><div class="rec-top"><b>${e(title || '기록')}</b><small>${e(sub)}</small></div>${body ? `<p>${e(body)}</p>` : ''}${photos ? `<div class="ph-grid">${photos}</div>` : ''}</article>`;
+    const memCards = (d.memories || []).concat(d.places || []).map(m => card(m.title, [m.start_date, m.author_label].filter(Boolean).join(' · '), mu(m.memo), gal((m.photos || []).map(x => x.id)))).join('') || '<p class="empty">기록이 없어요</p>';
+    const tripCards = (d.trips || []).map(m => { const t = tripParse(m); return card('🧳 ' + (m.title || '여행'), [t.start, t.end].filter(Boolean).join(' ~ ') + (t.region ? ' · ' + t.region : ''), t.note, gal((m.photos || []).map(x => x.id))); }).join('');
+    const subCards = (d.subs || []).map(m => { const sx = subParse(m); return card('🧩 ' + (m.title || '세부 기록'), [sx.date, sx.time, sx.place].filter(Boolean).join(' · '), sx.memo, gal(subPhotosOf(m, sx).map(x => x.id))); }).join('');
+    const count = backup.count || 0;
+    return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>우리, 기록 — 사진 포함 전체 백업</title>
+<style>body{margin:0;background:#f7f4f4;color:#1d2733;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.5}
+.wrap{max-width:860px;margin:0 auto;padding:22px 14px 60px}h1{font-size:20px;margin:0 0 4px}.sub{color:#5b6776;font-size:12.5px;margin-bottom:18px}
+h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8ec;border-radius:14px;padding:12px;margin-bottom:10px}
+.rec-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.rec-top b{font-size:14.5px}.rec-top small{color:#5b6776;font-size:11.5px}
+.rec p{margin:6px 0 0;font-size:13px;white-space:pre-wrap;word-break:break-word;color:#333d49}
+.ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-top:8px}.ph{display:block;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#eceff3}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}.empty{color:#5b6776;font-size:13px}
+@media (prefers-color-scheme:dark){body{background:#0f1419;color:#e6edf3}.rec{background:#161d26;border-color:#243040}.sub,.rec-top small,.empty{color:#a9b6c4}.rec p{color:#c8d2dc}.ph{background:#1a222c}}
+</style></head><body><div class="wrap"><h1>💑 우리, 기록 — 사진 포함 전체 백업</h1><div class="sub">내보낸 시각 ${e(backup.exportedAt)} · 기록 ${count}건 · 사진 ${Object.keys(photoPaths || {}).length}장 · 이 파일은 오프라인에서 바로 열 수 있어요</div>
+<h2>📸 기록 · 맛집</h2>${memCards}<h2>🧳 여행</h2>${tripCards || '<p class="empty">여행이 없어요</p>'}<h2>🧩 세부 기록</h2>${subCards || '<p class="empty">세부 기록이 없어요</p>'}</div></body></html>`;
+    function mu(raw) { const t = String(raw || ''); if (/^\{\"_(plc|mem|sub|trp|ddy|sch|shf|chk|wsh|hrt|cmt|pr|trs)/.test(t)) { try { const o = JSON.parse(t); return String(o.memo || o.note || ''); } catch (x) { return ''; } } return t; }
+  }
+  async function exportZipBackup() {
+    if (zipBackupBusy) return;
+    zipBackupBusy = true;
+    const btn = $('#set-backup-zip-btn');
+    const setProg = (txt, pct) => {
+      const el = $('#set-backup-zip-progress'); if (!el) return;
+      el.innerHTML = `<div>${esc(txt)}</div>` + (pct == null ? '' : `<div class="d-check-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.max(0, Math.min(100, Math.round(pct)))}" aria-label="백업 진행률"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`);
+    };
+    if (btn) { btn.disabled = true; btn.textContent = '📦 ZIP 만드는 중…'; }
+    try {
+      const photos = collectBackupPhotos();
+      const files = []; const photoPaths = {}; const usedPaths = new Set();
+      let missing = 0, got = 0;
+      for (let i = 0; i < photos.length; i++) {
+        const ph = photos[i];
+        setProg(`사진 ${i + 1}/${photos.length} 받는 중…`, photos.length ? (i / photos.length) * 90 : 90);
+        try {
+          const r = await rpc('ledger_date_photo_get', { p_token: S.token, p_id: ph.id, p_thumb: false });
+          if (!r || !r.ok || !r.data) throw new Error('photo');
+          const bytes = b64ToBytes(r.data);
+          const ext = /png/i.test(String(r.mime || '')) ? 'png' : 'jpg';
+          let path = `photos/${ph.ownerId}_${ph.idx}.${ext}`;
+          if (usedPaths.has(path)) path = `photos/${ph.ownerId}_${ph.idx}_${String(ph.id).slice(0, 6)}.${ext}`;
+          usedPaths.add(path);
+          files.push({ name: path, data: bytes });
+          photoPaths[ph.id] = path; got++;
+        } catch (e) {
+          if (e instanceof AuthError) throw e;
+          missing++;
+        }
+      }
+      setProg('기록 파일 정리하는 중…', 92);
+      const backup = buildDataBackup();
+      backup.zip = { schema: 1, exportedAt: new Date().toISOString(), photosIncluded: got, photosMissing: missing, photoPaths };
+      files.unshift({ name: 'records.json', data: backupUtf8(JSON.stringify(backup, null, 2)) });
+      files.push({ name: 'index.html', data: backupUtf8(buildZipIndexHTML(backup, photoPaths)) });
+      setProg('ZIP 파일 만드는 중…', 96);
+      const blob = zipStore(files);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `our-log-full-backup-${todayKST()}.zip`; a.style.display = 'none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { } }, 2500);
+      setProg(`완료 · records.json · index.html · 사진 ${got}장${missing ? ` (${missing}장은 받지 못해 건너뜀)` : ''} · ${(blob.size / 1048576).toFixed(1)}MB`, 100);
+      toast(`사진 포함 전체 백업을 내려받았어요 (사진 ${got}장${missing ? ` · ${missing}장 누락` : ''})`);
+    } catch (e) {
+      if (e instanceof AuthError) { authLost(); return; }
+      setProg(e && e.message ? e.message : 'ZIP 백업을 만들지 못했어요');
+      toast(e && e.message ? e.message : 'ZIP 백업을 만들지 못했어요', true);
+    } finally {
+      zipBackupBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = '📦 사진 포함 전체 백업 (ZIP)'; }
+    }
+  }
+
   /* ═══════════════ ⚙️ 설정 ═══════════════ */
   function settingsHTML() {
     const me = currentAuthor();
@@ -6166,7 +6432,12 @@
       <section class="card d-set-card" id="set-backup-card">
         <div class="d-set-head"><h3>💾 데이터 백업</h3></div>
         <p class="d-set-desc">지금까지 남긴 기록·맛집·여행·일정·기념일·체크리스트·평가·공감·댓글·위시리스트·근무표를 JSON 파일 하나로 내려받아요. 이 기기 안에서 만들어지고 외부로 전송되지 않아요(사진 파일 원본은 포함되지 않아요).</p>
-        <button class="btn btn-primary btn-sm" type="button" data-act="backup-export" id="set-backup-export-btn">💾 전체 백업 내려받기 (.json)</button>
+        <div class="d-set-backup-btns">
+          <button class="btn btn-primary btn-sm" type="button" data-act="backup-export" id="set-backup-export-btn">💾 전체 백업 내려받기 (.json)</button>
+          <button class="btn btn-sm" type="button" data-act="backup-zip" id="set-backup-zip-btn">📦 사진 포함 전체 백업 (ZIP)</button>
+        </div>
+        <p class="d-set-desc d-set-desc-zip" id="set-backup-zip-desc">사진까지 함께 챙기려면 ZIP 백업을 눌러 주세요. records.json + photos 폴더 + 오프라인에서 바로 열리는 index.html 갤러리가 한 파일에 담겨요.</p>
+        <div class="d-zip-progress" id="set-backup-zip-progress" aria-live="polite"></div>
       </section>
       <section class="card d-set-card" id="set-nickname-card">
         <div class="d-set-head"><h3>🏷️ 닉네임 설정</h3></div>
@@ -6529,46 +6800,132 @@
      · 장소·세부 기록과 무관하게 여행 자체에 찍은 사진을 모아 본다.
      · 기존 일반 기록·맛집과 같은 사진 파이프라인(MAX_W 1200 압축 · ledger_date_photo_add/delete · hydratePhotos · 라이트박스 스와이프)을 그대로 재사용.
      · DB 스키마 무변경: __trip__ 레코드의 기존 photos 연결을 그대로 쓴다. */
+  /* ═══════════════ 📅 v72 — 여행 사진을 세부 일정·연결 항목에 참조 연결 (중복 업로드 0 · 봉투 옵셔널 키) ═══════════════ */
+  function tripPhotoTargets(tripRec) {
+    const t = tripParse(tripRec);
+    const subs = subsFor(tripRec.id).filter(x => !isCandSub(x.s)).map(x => {
+      const lbl = [subDayLabel(t.start, x.s.date), x.s.title || (isStaySub(x.s) ? '숙소' : '일정')].filter(Boolean).join(' · ');
+      return { kind: 'sub', id: x.m.id, icon: subKindIcon2(x.s), title: x.s.title || (isStaySub(x.s) ? '숙소' : '세부 기록'), sub: lbl };
+    });
+    const links = tripLinkedItems(t, tripRec.id).map(it => ({ kind: 'link', id: it.id, icon: it.icon || '📌', title: it.title || '기록', sub: [tlMdShort(it.date), it.kind === 'place' ? '맛집' : '기록', it.linkState === 'explicit' ? '연결됨' : '기간 자동'].filter(Boolean).join(' · ') }));
+    return { subs, links };
+  }
   function tripPhotosSectionHTML(m, t) {
     const tp = t || tripParse(m);
-    const photos = m.photos || [];
+    const gal = tripGalleryOf(m, tp); // v72 — 여행 자체 사진 + 세부 일정·연결 항목 사진을 중복 없이 모아 본다
     const coverId = tripCoverPhotoId(m, tp);
     const input = `<input type="file" id="trip-photo-input" class="d-exif-input" accept="image/*" multiple data-change="trip-photos" tabindex="-1" aria-hidden="true">`;
-    if (!photos.length) {
+    if (!gal.length) {
       return `<section class="d-trip-photos-sec d-trip-photos-empty" id="trip-view-photos-sec" aria-label="여행 사진">
           <button type="button" class="d-trip-photos-cta" data-act="trip-photo-add" data-id="${esc(m.id)}" id="trip-photo-add-btn" aria-label="${esc(m.title || '여행')} 여행 사진 추가"><span class="d-trip-photos-ctatxt">📷 여행 사진</span><small>＋ 추가</small></button>
           ${input}
         </section>`;
     }
-    /* v69 — ⭐ 대표 사진을 맨 앞에 배치하고 각 썸네일에 「⭐ 대표」 버튼 */
-    const ordered = photos.map((ph, idx) => ({ ph, idx })).sort((a, b) => (a.ph.id === coverId ? -1 : 0) - (b.ph.id === coverId ? -1 : 0) || a.idx - b.idx);
+    /* v69 — ⭐ 대표 사진을 맨 앞에 배치(갤러리 순서 그대로) · 각 썸네일에 출처 뱃지 · 여행 자체 사진에만 「⭐ 대표」 버튼 */
+    const subCount = gal.filter(g => g.src !== 'trip').length;
     return `<section class="d-trip-photos-sec" id="trip-view-photos-sec" aria-label="여행 사진">
         <div class="d-trip-photos-head">
-          <span class="d-trip-photos-title">📷 여행 사진 <span class="cnt" id="trip-photo-count">${photos.length}장</span></span>
+          <span class="d-trip-photos-title">📷 여행 사진 <span class="cnt" id="trip-photo-count">${gal.length}장</span></span>
           <button type="button" class="d-trip-photos-add" data-act="trip-photo-add" data-id="${esc(m.id)}" id="trip-photo-add-btn">＋ 사진</button>
         </div>
         <div class="d-trip-photos-strip" id="trip-photo-strip">
-          ${ordered.map(({ ph, idx }) => { const isCover = ph.id === coverId; return `<div class="d-trip-photo-cell${isCover ? ' is-cover' : ''}" id="trip-photo-cell-${esc(ph.id)}" data-photo-cell="${esc(ph.id)}">
-            <button type="button" class="d-trip-photo" data-act="photo-zoom" data-idx="${idx}" id="trip-photo-${esc(ph.id)}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기"><img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(m.title || '여행')} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>
-            <button type="button" class="d-trip-cover-btn${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(ph.id)}" id="trip-cover-btn-${esc(ph.id)}" aria-pressed="${isCover}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${isCover ? '대표 사진' : '대표 사진으로 지정'}" title="${isCover ? '대표 사진' : '대표 사진으로 지정'}">${isCover ? '⭐ 대표' : '⭐'}</button>
+          ${gal.map((g, idx) => {
+            const own = g.src === 'trip';
+            const isCover = own && g.id === coverId;
+            return `<div class="d-trip-photo-cell${isCover ? ' is-cover' : ''}${own ? '' : ' is-' + g.src}" id="trip-photo-cell-${esc(g.id)}" data-photo-cell="${esc(g.id)}" data-src="${esc(g.src)}">
+            <button type="button" class="d-trip-photo" data-act="photo-zoom" data-idx="${idx}" id="trip-photo-${esc(g.id)}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기"><img data-photo="${esc(g.id)}" data-thumb="1" alt="${esc(m.title || '여행')} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>
+            ${g.label ? `<span class="d-trip-photo-src" title="출처: ${esc(g.label)}">${esc(g.label)}</span>` : ''}
+            ${own ? `<button type="button" class="d-trip-cover-btn${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(g.id)}" id="trip-cover-btn-${esc(g.id)}" aria-pressed="${isCover}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${isCover ? '대표 사진' : '대표 사진으로 지정'}" title="${isCover ? '대표 사진' : '대표 사진으로 지정'}">${isCover ? '⭐ 대표' : '⭐'}</button>` : ''}
           </div>`; }).join('')}
         </div>
+        ${subCount ? `<div class="d-trip-photos-note" id="trip-photo-note">🧩 세부 일정·연결 항목 사진 ${subCount}장이 함께 모여 있어요</div>` : ''}
         ${input}
       </section>`;
   }
+  function tripPhotoPickHTML(m) {
+    if (!(S.modal && S.modal.zoom && S.modal.photoPick)) return '';
+    const tg = tripPhotoTargets(m);
+    const gal = tripGalleryOf(m, tripParse(m));
+    const ph = gal[Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, gal.length - 1))];
+    if (!ph) return '';
+    const item = (x) => `<button type="button" class="lb-pick-item" data-act="trip-photo-assign" data-target-kind="${esc(x.kind)}" data-target-id="${esc(x.id)}" data-photo-id="${esc(ph.id)}" id="lb-pick-${esc(x.kind)}-${esc(x.id)}"><span class="ico" aria-hidden="true">${esc(x.icon)}</span><span>${esc(x.title)}<small>${esc(x.sub || '')}</small></span><span class="arr" aria-hidden="true">›</span></button>`;
+    return `<div class="lb-pick" id="lb-photo-pick" role="dialog" aria-label="일정에 넣기 대상 선택" data-act="noop">
+        <div class="lb-pick-head"><b>📅 어느 일정에 넣을까요?</b><button type="button" class="icon-btn" data-act="trip-photo-pick-close" id="lb-pick-close" aria-label="닫기">✕</button></div>
+        <div class="lb-pick-sub">사진을 다시 올리지 않고 고른 일정·항목의 사진으로 연결해요</div>
+        ${tg.subs.length ? `<div class="lb-pick-grp">🧩 이 여행의 세부 일정</div><div class="lb-pick-list">${tg.subs.map(item).join('')}</div>` : ''}
+        ${tg.links.length ? `<div class="lb-pick-grp">🔗 연결된 맛집·기록</div><div class="lb-pick-list">${tg.links.map(item).join('')}</div>` : ''}
+        ${(!tg.subs.length && !tg.links.length) ? `<div class="lb-pick-empty">연결할 세부 일정이나 맛집·기록이 없어요. 먼저 이 여행에 일정을 추가해 주세요.</div>` : ''}
+      </div>`;
+  }
   function tripLightboxHTML(m) {
-    const photos = (m && m.photos) || [];
-    if (!(S.modal && S.modal.zoom) || !photos.length) return '';
-    const idx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
-    const ph = photos[idx]; if (!ph) return '';
-    const isCover = tripCoverPhotoId(m, tripParse(m)) === ph.id;
+    const gal = tripGalleryOf(m, tripParse(m)); // v72 — 모은 갤러리 기준으로 좌우 넘기기·카운터
+    if (!(S.modal && S.modal.zoom) || !gal.length) return '';
+    const idx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, gal.length - 1));
+    const ph = gal[idx]; if (!ph) return '';
+    const own = ph.src === 'trip';
+    const isCover = own && tripCoverPhotoId(m, tripParse(m)) === ph.id;
+    const canPick = tripPhotoTargets(m).subs.length + tripPhotoTargets(m).links.length > 0;
     return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(ph.id)}" alt="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
-        ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${idx + 1} / ${photos.length}</span>` : ''}
-        <button type="button" class="lb-cover${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(ph.id)}" id="trip-cover-lightbox-btn" aria-pressed="${isCover}">${isCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>
-        <button type="button" class="lb-del" data-act="trip-photo-delete" data-id="${esc(ph.id)}" id="trip-photo-del-btn" aria-label="이 여행 사진 삭제">이 사진 삭제</button>
+        ${gal.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${idx + 1} / ${gal.length}</span>` : ''}
+        ${ph.label ? `<span class="lb-src-tag" id="lightbox-src-tag">${esc(ph.label)}</span>` : ''}
+        <div class="lb-tools" data-act="noop">
+          <button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(ph.id)}" data-idx="${idx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>
+          ${canPick ? `<button type="button" class="lb-tool${S.modal.photoPick ? ' on' : ''}" data-act="trip-photo-pick" data-photo-id="${esc(ph.id)}" id="trip-photo-pick-btn" aria-pressed="${!!S.modal.photoPick}">📅 일정에 넣기</button>` : ''}
+        </div>
+        ${tripPhotoPickHTML(m)}
+        ${own ? `<button type="button" class="lb-cover${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(ph.id)}" id="trip-cover-lightbox-btn" aria-pressed="${isCover}">${isCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>
+        <button type="button" class="lb-del" data-act="trip-photo-delete" data-id="${esc(ph.id)}" id="trip-photo-del-btn" aria-label="이 여행 사진 삭제">이 사진 삭제</button>` : ''}
       </div>`;
+  }
+  /* v72 — 고른 사진을 세부 일정(__sub__) photo_ids 또는 연결 맛집·기록(여행 photo_links)에 참조 연결 */
+  let tripPhotoAssignBusy = false;
+  async function assignTripPhoto(targetKind, targetId, photoId) {
+    if (tripPhotoAssignBusy || !targetId || !photoId || !S.modal || S.modal.type !== 'trip-view') return;
+    const trip = (S.data.trips || []).find(x => x.id === S.modal.id); if (!trip) return;
+    const t = tripParse(trip);
+    tripPhotoAssignBusy = true;
+    try {
+      if (targetKind === 'sub') {
+        const rec = (S.data.subs || []).find(x => x.id === targetId); if (!rec) throw new Error('세부 일정을 찾을 수 없어요');
+        const sx = subParse(rec);
+        const ids = (sx.photo_ids || []).slice();
+        if (ids.includes(photoId)) { toast('이미 이 일정에 연결된 사진이에요'); tripPhotoAssignBusy = false; return; }
+        ids.push(photoId);
+        const memo = subMemoEncode({ parentId: sx.parentId, time: sx.time, place: sx.place, memo: sx.memo, lat: sx.lat, lng: sx.lng, kind: sx.kind, order: sx.order, stayMin: sx.stayMin, stayType: sx.stayType, checkIn: sx.checkIn, checkOut: sx.checkOut, bookingNo: sx.bookingNo, url: sx.url, amount: sx.amount, addr: sx.addr, sido: sx.sido, sigungu: sx.sigungu, done: sx.done, doneAt: sx.doneAt, photoIds: ids });
+        if (memo.length > 5000) throw new Error('저장할 내용이 너무 길어요');
+        const r = await saveDateMemory({ id: rec.id, title: rec.title || sx.title || '세부 기록', start_date: rec.start_date || sx.date, end_date: null, sido: null, sigungu: null, location: null, tag: SUB_TAG, author_label: rec.author_label || currentAuthor(), memo });
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '저장할 내용이 너무 길어요' : '일정에 연결하지 못했어요');
+        if (S.modal) S.modal.photoPick = false;
+        await loadData();
+        renderModalKeepScroll();
+        toast(`「${sx.title || '세부 기록'}」 일정 사진으로 연결했어요`);
+      } else {
+        const rec = (S.data.memories || []).find(x => x.id === targetId) || (S.data.places || []).find(x => x.id === targetId);
+        if (!rec) throw new Error('연결할 기록을 찾을 수 없어요');
+        const cur = (t.photoLinks && t.photoLinks[targetId]) || [];
+        if (cur.includes(photoId)) { toast('이미 이 기록에 연결된 사진이에요'); tripPhotoAssignBusy = false; return; }
+        const nextLinks = Object.assign({}, t.photoLinks || {}); nextLinks[targetId] = cur.concat([photoId]);
+        const next = Object.assign({}, t, { pin: !!t.pin, photoLinks: nextLinks });
+        const memo = tripMemoEncode(next);
+        if (memo.length > 5000) throw new Error('저장할 내용이 너무 길어요');
+        const payload = { id: trip.id, title: trip.title || '', start_date: t.start || trip.start_date, end_date: t.end || null, location: t.region ? t.region.slice(0, 200) : null, memo, tag: TRIP_TAG, author_label: trip.author_label || currentAuthor(), sido: null, sigungu: null };
+        const r = await saveDateMemory(payload);
+        if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '저장할 내용이 너무 길어요' : '일정에 연결하지 못했어요');
+        if (S.modal) S.modal.photoPick = false;
+        await loadData();
+        renderModalKeepScroll();
+        toast(`「${rec.title || '기록'}」 사진으로 연결했어요`);
+      }
+      tripPhotoAssignBusy = false;
+    } catch (e) {
+      tripPhotoAssignBusy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      try { await loadData(); } catch (e2) { }
+      renderModalKeepScroll();
+      toast(e && e.message ? e.message : '사진을 연결하지 못했어요', true);
+    }
   }
   let tripCoverBusy = false;
   /* v69 — ⭐ 대표 사진(cover_id) 지정 — __trip__ 봉투의 cover_id 만 바꿔 저장(다른 필드·ord·photos 보존) */
@@ -6647,9 +7004,10 @@
       const rr = await rpc('ledger_date_photo_delete', { p_token: S.token, p_id: photoId });
       if (!rr || (!rr.ok && rr.error !== 'not_found')) throw new Error('사진을 삭제하지 못했어요');
       dropPhotoCache([photoId]);
-      const n = (m.photos || []).length;
-      if (S.modal) { S.modal.zoom = false; S.modal.photoIdx = Math.max(0, Math.min((S.modal.photoIdx || 0), Math.max(0, n - 2))); }
       await loadData();
+      const g2 = (S.data.trips || []).find(x => x.id === m.id);
+      const n = g2 ? tripGalleryOf(g2, tripParse(g2)).length : 0;
+      if (S.modal) { S.modal.photoPick = false; S.modal.photoIdx = Math.max(0, Math.min((S.modal.photoIdx || 0), Math.max(0, n - 1))); if (!(g2 && (g2.photos || []).length + (n - (g2.photos || []).length))) S.modal.zoom = false; if (S.modal.photoIdx > Math.max(0, n - 1)) S.modal.zoom = false; }
       renderModalKeepScroll();
       toast('여행 사진을 삭제했어요');
     } catch (e) {
@@ -6898,11 +7256,12 @@
     // v67 — 종료 시각(HH:MM 선택) · 수동 종료 시각(ended_at) 보존
     const endTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.endTime || '').trim()) ? String(d.endTime).trim() : '';
     const endedAt = rec ? (tripParse(rec).endedAt || '') : '';
+    const prevPhotoLinks = rec ? (tripParse(rec).photoLinks || {}) : {}; // v72 — 사진 연결 보존
     // v69 — 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존
     const removedSet = d.removedPhotoIds || new Set();
     const visiblePhotoIds = (d.existingPhotos || []).filter(p => !removedSet.has(p.id)).map(p => p.id);
     const coverId = (d.coverId && visiblePhotoIds.includes(d.coverId)) ? d.coverId : '';
-    const memo = tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin, ord: prevOrd, endTime, endedAt, coverId });
+    const memo = tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin, ord: prevOrd, endTime, endedAt, coverId, photoLinks: prevPhotoLinks });
     if (memo.length > 5000) { toast('일정·체크리스트가 너무 많아요. 항목을 줄여 주세요', true); return; }
     const payload = {
       title, start_date: start, end_date: end, location: region ? region.slice(0, 200) : null, memo,
@@ -7100,11 +7459,110 @@
     </div>`;
   }
 
+  /* ═══════════════ 📍 v72 — 장소별 모아보기 ═══════════════
+     · 같은 장소명(맛집=가게명, 기록=위치/제목) 기준으로 기록을 묶는다.
+     · 목록: 대표 썸네일 · 이름 · 방문/기록 횟수(N건) · 최근 날짜 · 주소.
+     · 장소를 누르면 타임라인으로 돌아가 그 장소의 기록만 보여 준다(tlPlaceGroup). */
+  function placeGroupNorm(s) { return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' '); }
+  function placeGroupKey(m) {
+    if (!m) return '';
+    if (isPlace(m)) return 'p:' + placeGroupNorm(m.title);
+    const loc = String(m.location || '').trim();
+    const clean = /^(plc:|dday:|chk:|sched:|shift:)/i.test(loc) ? '' : loc;
+    return 'm:' + placeGroupNorm(clean || m.title);
+  }
+  function placeGroupName(m) {
+    if (isPlace(m)) return String(m.title || '맛집').trim() || '맛집';
+    const loc = String(m.location || '').trim();
+    if (loc && !/^(plc:|dday:|chk:|sched:|shift:)/i.test(loc)) return loc;
+    return String(m.title || '기록').trim() || '기록';
+  }
+  function placeGroupAddr(m) {
+    if (isPlace(m)) { const p = placeParse(m); return String(p.address || placeRegionText(p) || regionLine(m) || '').trim(); }
+    return String(regionLine(m) || [m.sido, m.sigungu].filter(Boolean).join(' ') || '').trim();
+  }
+  function placeGroupIcon(m) {
+    if (isPlace(m)) return placeCatIcon(placeParse(m).cat);
+    const x = memExtra(m || {}); const xi = recCatInfo(x.cat || (isTravelMemory(m) ? '여행' : '일상'));
+    return xi.icon || '📸';
+  }
+  function placeGroupsAll() {
+    const map = new Map();
+    const add = m => {
+      if (!m || isTrip(m) || isDday(m) || isSchedule(m) || isShift(m) || isCheck(m) || isComment(m) || isHeart(m) || isWish(m) || isRate(m) || isTrash(m) || isSub(m)) return;
+      const key = placeGroupKey(m); if (!key) return;
+      let g = map.get(key);
+      if (!g) { g = { key, name: placeGroupName(m), addr: '', icon: placeGroupIcon(m), items: [] }; map.set(key, g); }
+      g.items.push(m);
+    };
+    for (const m of (S.data.memories || [])) add(m);
+    for (const m of (S.data.places || [])) add(m);
+    const out = [];
+    for (const g of map.values()) {
+      g.items.sort(byDateDesc);
+      g.count = g.items.length;
+      g.recent = memoryDate(g.items[0]) || '';
+      const top = g.items[0];
+      const p0 = (top.photos || [])[0] || [].concat(...g.items.map(x => x.photos || [])).find(Boolean);
+      g.thumb = p0 && p0.id ? p0.id : null;
+      g.addr = placeGroupAddr(top) || '';
+      for (const it of g.items) { if (it && it.title && isPlace(it)) { g.name = String(it.title).trim(); } }
+      out.push(g);
+    }
+    out.sort((a, b) => (b.count - a.count) || String(b.recent).localeCompare(String(a.recent)) || a.name.localeCompare(b.name));
+    return out;
+  }
+  function placesViewHTML() {
+    const groups = placeGroupsAll();
+    const totalRecs = groups.reduce((n, g) => n + g.count, 0);
+    if (!groups.length) {
+      return `<div class="d-placesview" id="d-placesview">
+          <div class="d-sec-head"><h2>📍 장소별 모아보기</h2></div>
+          <div class="d-places-empty" id="places-empty"><span class="big" aria-hidden="true">📍</span>아직 장소가 있는 기록이 없어요<div>기록·맛집에 장소를 더하면 여기에 모여요</div></div>
+        </div>`;
+    }
+    return `<div class="d-placesview" id="d-placesview">
+        <div class="d-places-head">
+          <div><h2 id="places-title">📍 장소별 모아보기</h2><small id="places-sub">장소 ${groups.length}곳 · 기록 ${totalRecs}건</small></div>
+          <button type="button" class="d-places-back" data-act="places-back" id="places-back-btn" aria-label="타임라인으로 돌아가기">← 타임라인</button>
+        </div>
+        <div class="d-places-list" id="places-list" role="list" data-count="${groups.length}">
+          ${groups.map(g => `<button type="button" class="d-placegroup" role="listitem" data-act="places-goto" data-key="${esc(g.key)}" id="place-group-${esc(g.key.replace(/[^a-z0-9가-힣_-]/gi, '_'))}" aria-label="${esc(g.name)} 기록 ${g.count}건 타임라인으로 보기">
+            <span class="d-placegroup-thumb" aria-hidden="true">${g.thumb ? `<img data-photo="${esc(g.thumb)}" data-thumb="1" alt="${esc(g.name)} 대표 사진" loading="lazy" decoding="async">` : esc(g.icon)}</span>
+            <span class="d-placegroup-body">
+              <span class="d-placegroup-name">${esc(g.name)}</span>
+              <span class="d-placegroup-meta">${g.addr ? `<span>📍 ${esc(g.addr)}</span>` : ''}<span>📅 최근 ${esc(g.recent ? (g.recent.slice(0, 4) === todayKST().slice(0, 4) ? shortDate(g.recent) : fullDateLabel(g.recent)) : '날짜 없음')}</span></span>
+            </span>
+            <span class="d-placegroup-count">${g.count}건</span>
+            <span class="d-placegroup-arr" aria-hidden="true">›</span>
+          </button>`).join('')}
+        </div>
+      </div>`;
+  }
+  function openPlacesView() {
+    if (S.selMode) selExit();
+    S.selDone = null;
+    S.memView = 'places';
+    pushHist('view:places');
+    render(); window.scrollTo(0, 0);
+  }
+  function gotoPlaceGroup(key) {
+    const g = placeGroupsAll().find(x => x.key === key);
+    if (!g) { toast('장소를 찾을 수 없어요', true); return; }
+    S.tlPlaceGroup = key;
+    S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all';
+    S.memView = 'timeline';
+    pushHist('view:timeline');
+    render(); window.scrollTo(0, 0);
+    toast(`📍 ${g.name} · ${g.count}건만 보고 있어요`);
+  }
+
   function memoriesHTML() {
     const memories = S.data.memories;
     const list = timelineDisplayItems();
     const timelineTotal = memories.length + (S.data.places || []).length + (S.data.trips || []).length; // v64 — 여행 묶음 카드 포함
     if (S.memView === 'settings') return settingsHTML();
+    if (S.memView === 'places') return placesViewHTML(); // v72 — 📍 장소별 모아보기
     if (S.memView === 'dday') return `${heroHTML()}${ddayViewHTML()}`;
     if (S.memView === 'calendar') return calendarViewHTML();
     if (S.memView === 'place') return placeTabHTML();
@@ -8754,12 +9212,17 @@
       const m = (S.data.places || []).find(x => x.id === k.id); if (!m) return null;
       const p = placeParse(m);
       const addr = String(p.address || '').trim();
+      const reg = placeRegionText(p);
       const saved = placeRecordCoords(m);
       if (!saved && !addr) return null;
+      const title = String(m.title || '').trim();
+      const kw = [title + (reg ? ' ' + reg : ''), title, addr].filter((q, i, arr) => q && arr.indexOf(q) === i);
       return {
         kind: 'place-view', id: k.id, elId: 'place-view-map', wrapId: 'place-view-map-wrap', fbId: 'place-view-kakao-fb',
         menuId: 'place-view-more-menu',
         actionsSel: '#place-view-modal .d-pv-actions', queries: addr ? [addr] : [], saved,
+        addrText: addr || reg || regionLine(m) || '',
+        geo: { key: 'place:' + k.id, addr, pid: placeKakaoIdOfUrl(p.url), kwQueries: kw },
         kakaoHref: placeKakaoOpenUrl(m, p), kakaoLabel: `${String(m.title || '')} 카카오맵으로 열기(새 탭)`,
       };
     }
@@ -8769,17 +9232,25 @@
       const saved = placeRecordCoords(m);
       const full = memMapQuery(m);
       const loc = String(m.location || '').trim();
-      const queries = [full].concat((loc && loc !== full) ? [loc] : []).filter(Boolean);
+      const locClean = /^(plc:|dday:|chk:|sched:|shift:)/i.test(loc) ? '' : loc;
+      const title = String(m.title || '').trim();
+      const queries = [full].concat((locClean && locClean !== full) ? [locClean] : []).filter(Boolean);
       if (!saved && !queries.length) return null;
+      const kw = [full, locClean, title].filter((q, i, arr) => q && arr.indexOf(q) === i);
       return {
         kind: 'mem-view', id: k.id, elId: 'mem-view-map', wrapId: 'mem-view-map-wrap', fbId: 'mem-view-kakao-fb',
         menuId: 'mem-view-more-menu',
         actionsSel: '#mem-view-modal .d-pv-actions', queries, saved,
+        addrText: locClean || regionLine(m) || [m.sido, m.sigungu].filter(Boolean).join(' ') || '',
+        geo: { key: 'mem:' + k.id, addr: locClean, pid: '', kwQueries: kw },
         kakaoHref: memKakaoOpenUrl(m), kakaoLabel: `${String(m.title || '')} 카카오맵으로 열기(새 탭)`,
       };
     }
     return null;
   }
+  /* v72 — 상세 미니 지도: 실패해도 「위치를 불러오는 중…」에 멈추지 않는다.
+     · 저장 좌표 → dayMapResolveCoord(주소 지오코딩 → 카카오 장소 id 우선 키워드 → 일반 키워드 · pins.js 와 같은 캐시 공유) 순으로 해석
+     · SDK 로드 실패·좌표 해석 실패·9초 안전 타임아웃이면 지도 상자 안에 주소 텍스트 + 「카카오맵으로 열기」 글자 버튼 폴백 */
   function mountPlaceDetailMap() {
     const spec = detailMapSpec();
     if (!spec) return;
@@ -8787,39 +9258,18 @@
     if (!el) return;
     const seq = placeDetailMapSeq;
     const alive = () => seq === placeDetailMapSeq && S.modal && S.modal.type === spec.kind && S.modal.id === spec.id && document.body.contains(el);
-    const fail = () => { // v44: 지도를 못 그리면 지도 상자만 조용히 지우고, v56: 우상단 ⋯ 더보기 메뉴 안에 「카카오맵으로 열기」 링크로 폴백
+    let finished = false;
+    let hardTimer = null;
+    const done = () => { finished = true; if (hardTimer) { clearTimeout(hardTimer); hardTimer = null; } };
+    const fail = () => {
+      if (finished) return; done();
       if (!alive()) return;
-      const wrap = $('#' + spec.wrapId);
-      if (wrap) wrap.remove(); else el.remove();
-      const menu = spec.menuId ? document.getElementById(spec.menuId) : null;
-      if (menu && !menu.querySelector('#' + spec.fbId)) {
-        const a = document.createElement('a');
-        a.className = 'd-dv-mi';
-        a.setAttribute('role', 'menuitem');
-        a.id = spec.fbId;
-        a.href = spec.kakaoHref;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.setAttribute('aria-label', spec.kakaoLabel);
-        a.innerHTML = '<span class="ico" aria-hidden="true">🗺️</span><span class="d-dv-mi-txt">카카오맵으로 열기</span>';
-        menu.appendChild(a);
-        return;
-      }
-      const actions = document.querySelector(spec.actionsSel);
-      if (actions && !actions.querySelector('#' + spec.fbId)) {
-        const a = document.createElement('a');
-        a.className = 'd-pv-kakao-fb';
-        a.id = spec.fbId;
-        a.href = spec.kakaoHref;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.setAttribute('aria-label', spec.kakaoLabel);
-        a.textContent = '🗺️ 카카오맵으로 열기';
-        actions.appendChild(a);
-      }
+      el.classList.remove('loading', 'ready'); el.classList.add('fallback');
+      el.setAttribute('data-state', 'fallback');
+      el.innerHTML = `<div class="d-pv-map-fb" id="${esc(spec.fbId)}-box">${spec.addrText ? `<span class="d-pv-map-fb-addr" id="${esc(spec.kind)}-map-addr">📍 ${esc(spec.addrText)}</span>` : ''}<a class="d-pv-kakao-fb" id="${esc(spec.fbId)}" href="${esc(spec.kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(spec.kakaoLabel)}">🗺️ 카카오맵으로 열기</a></div>`;
     };
     const show = co => {
-      if (!alive() || !co) return;
+      if (finished || !alive() || !co) return;
       const km = window.kakao && window.kakao.maps;
       if (!(km && typeof km.Map === 'function' && typeof km.Marker === 'function' && typeof km.LatLng === 'function')) { fail(); return; }
       try {
@@ -8841,69 +9291,36 @@
           }
         } catch (e) { }
         placeDetailMap = map; placeDetailMarker = marker;
-        el.classList.remove('loading');
+        el.classList.remove('loading', 'fallback');
         el.classList.add('ready');
+        el.setAttribute('data-state', 'ready');
         el.setAttribute('data-level', '3');
         el.setAttribute('data-lat', String(co.lat));
         el.setAttribute('data-lng', String(co.lng));
+        done();
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { try { map.relayout(); } catch (e) { } });
         setTimeout(() => { try { map.relayout(); } catch (e) { } }, 120);
         setTimeout(() => { try { map.relayout(); } catch (e) { } }, 380);
       } catch (e) { fail(); }
     };
+    hardTimer = setTimeout(() => { hardTimer = null; if (!finished) fail(); }, 9000); // 안전 타임아웃 — 영원히 「불러오는 중…」 금지
     const kmNow = () => (window.kakao && window.kakao.maps);
-    if (spec.saved) {
-      const km = kmNow();
-      if (km && typeof km.Map === 'function') { show(spec.saved); return; }
-      loadKakaoMaps().then(ok => { if (ok) show(spec.saved); else fail(); }, fail);
-      return;
-    }
-    const toCoord = o => {
-      const lat = Number(o && o.y), lng = Number(o && o.x);
-      if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
-      return { lat, lng };
-    };
-    const tryQuery = qi => { // queries[qi] 를 Geocoder 로 → 실패하면 keywordSearch → 다음 후보 문자열
-      if (!alive()) return;
-      const q = spec.queries[qi];
-      if (!q) { fail(); return; }
-      if (placeDetailGeoCache[q]) { show(placeDetailGeoCache[q]); return; }
-      const svc = window.kakao && window.kakao.maps && window.kakao.maps.services;
-      if (!svc) { fail(); return; }
-      const ST = svc.Status || {};
-      const OK = ST.OK || 'OK';
-      const keywordFallback = () => {
-        if (!alive()) return;
-        try {
-          if (!svc.Places) { fail(); return; }
-          const places = new svc.Places();
-          places.keywordSearch(q, (data, status) => {
-            if (!alive()) return;
-            const hit = (status === OK && Array.isArray(data)) ? data.map(toCoord).find(Boolean) : null;
-            if (hit) { placeDetailGeoCache[q] = hit; show(hit); } else tryQuery(qi + 1);
-          }, { size: 5 });
-        } catch (e) { fail(); }
-      };
-      try {
-        if (typeof svc.Geocoder === 'function') {
-          const geo = new svc.Geocoder();
-          geo.addressSearch(q, (data, status) => {
-            if (!alive()) return;
-            const hit = (status === OK && Array.isArray(data)) ? toCoord(data[0]) : null;
-            if (hit) { placeDetailGeoCache[q] = hit; show(hit); } else keywordFallback();
-          });
-        } else keywordFallback();
-      } catch (e) { fail(); }
+    const resolveCoord = () => {
+      if (finished || !alive()) return;
+      Promise.resolve(dayMapResolveCoord(spec.geo)).then(co => { if (finished || !alive()) return; if (co) show(co); else fail(); }, () => fail());
     };
     const withSdk = ok => {
-      if (!alive()) return;
+      if (finished || !alive()) return;
       if (!ok) { fail(); return; }
-      try { tryQuery(0); } catch (e) { fail(); }
+      if (spec.saved) { show(spec.saved); return; }
+      resolveCoord();
     };
-    const km = kmNow();
-    if (km && typeof km.Map === 'function') { withSdk(true); return; }
+    if (spec.saved) {
+      const km = kmNow();
+      if (km && typeof km.Map === 'function') { withSdk(true); return; }
+    }
     el.classList.add('loading');
-    loadKakaoMaps().then(withSdk, fail);
+    Promise.resolve(loadKakaoMaps()).then(withSdk, () => fail());
   }
   /* v52 — 상세 미리보기 모달이 보고 있는 검색 결과(맛집 폼은 PLACE_KS · 다른 폼은 ppState(form).results) */
   function kdetailResultOf(k) {
@@ -9782,7 +10199,7 @@
      v34: 우리의 평가(__place_rate__) 섹션 추가 — 승민/교영 각자 별점·재방문 의사를 여기서 바로 남긴다. */
   function placeDetailModalHTML(m) {
     const p = placeParse(m);
-    const photos = m.photos || [];
+    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진
     const zoomIdx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
     const zoomPhoto = photos[zoomIdx] || null;
     const region = placeRegionText(m);
@@ -9808,6 +10225,7 @@
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
+          <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
         </div>`
       : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal" id="place-view-modal" role="dialog" aria-modal="true" aria-labelledby="place-view-title">
@@ -9897,7 +10315,7 @@
      같은 .d-pv-* 구조·순서: hero(배지+제목 왼쪽 · 📍위치 · ✍️작성자 · 🗓️날짜 · 🧳여행 배지) → 사진 그리드 → 미니 지도(+↗) → 액션(지도에서 보기·카카오맵 폴백)
      → 본문(.d-view-memo) → 🧩 세부 기록 섹션 → 💌 코멘트 → 푸터(♥ 슬림 하트 배지 왼쪽 · 닫기/수정 오른쪽 · 삭제 버튼 없음) */
   function memViewModalHTML(m) {
-    const photos = m.photos || [];
+    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진
     const zoomIdx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
     const zoomPhoto = photos[zoomIdx] || null;
     const tag = String(m.tag || '').trim();
@@ -9940,6 +10358,7 @@
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
+          <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
         </div>`
       : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal d-mem-view-modal" id="mem-view-modal" role="dialog" aria-modal="true" aria-labelledby="mem-view-title">
@@ -10208,6 +10627,7 @@
       search: { status: 'idle', results: [], error: '' },
       author_label: sub ? (parsed.author || currentAuthor()) : currentAuthor(),
       existingPhotos: sub ? (sub.photos || []).slice() : [],
+      photoIds: sub ? (parsed.photo_ids || []).slice() : [], // v72 — 참조 연결된 여행 사진 id
       removedPhotoIds: new Set(),
       newPhotos: [],
       busy: false, compressing: false, progress: '',
@@ -10300,8 +10720,9 @@
     const isNew = !d.id;
     const mode = d.mode === 'stay' ? 'stay' : 'plan';
     const visibleExisting = (d.existingPhotos || []).filter(p => !d.removedPhotoIds.has(p.id));
+    const linkedPhotos = (d.photoIds || []); // v72 — 여행 사진 참조 연결
     const newPhotos = d.newPhotos || [];
-    const photoCount = visibleExisting.length + newPhotos.length;
+    const photoCount = visibleExisting.length + linkedPhotos.length + newPhotos.length;
     const dis = d.busy ? 'disabled' : '';
     const parentIco = d.parentKind === 'trip' ? '🧳' : tagEmoji(((S.data.memories || []).find(x => x.id === d.parentId) || {}).tag);
     const titleTxt = isNew ? (mode === 'stay' ? '🏨 숙소 추가' : '🧩 세부 기록 추가') : (mode === 'stay' ? '🏨 숙소 수정' : '🧩 세부 기록 수정');
@@ -10320,7 +10741,7 @@
           <div class="field"><label for="sub-checkin">체크인 일시 <span class="d-opt">(선택)</span></label><input class="input" id="sub-checkin" type="datetime-local" data-sd="checkIn" value="${esc(d.checkIn || '')}" ${dis}></div>
           <div class="field"><label for="sub-checkout">체크아웃 일시 <span class="d-opt">(선택)</span></label><input class="input" id="sub-checkout" type="datetime-local" data-sd="checkOut" value="${esc(d.checkOut || '')}" ${dis}></div>
         </div>
-        <div class="field"><label for="sub-title">숙소명 <span class="d-req">*</span></label>
+        <div class="field"><label for="sub-title">숙소명 <span class="d-opt">(선택 · 비우면 주소·위치)</span></label>
           <div class="d-course-placerow">
             <input class="input" id="sub-title" type="text" data-sd="title" maxlength="80" placeholder="예: 강화 877 스테이 201호" value="${esc(d.title)}" autocomplete="off" ${dis}>
             <button type="button" class="d-course-kbtn" data-act="stay-ksearch" id="sub-ksearch-btn" aria-label="이름으로 카카오 장소 검색" ${dis}>🔍 검색</button>
@@ -10344,7 +10765,7 @@
           <div class="field"><label for="sub-date">날짜 <span class="d-req">*</span></label><input class="input" id="sub-date" type="date" data-sd="date" value="${esc(d.date || '')}" ${dis}></div>
           <div class="field"><label for="sub-time">시간 <span class="d-opt">(선택 · 안 적어도 저장돼요)</span></label><input class="input" id="sub-time" type="time" data-sd="time" value="${esc(d.time || '')}" ${dis}></div>
         </div>
-        <div class="field"><label for="sub-title">제목 <span class="d-req">*</span></label><input class="input" id="sub-title" type="text" data-sd="title" maxlength="80" placeholder="예: 흑임자 콩국수 · 877 체크인" value="${esc(d.title)}" autocomplete="off" ${dis}></div>
+        <div class="field"><label for="sub-title">제목 <span class="d-opt">(선택 · 비우면 장소명)</span></label><input class="input" id="sub-title" type="text" data-sd="title" maxlength="80" placeholder="비워 두면 아래 장소가 제목이 돼요 (예: 흑임자 콩국수 · 877 체크인)" value="${esc(d.title)}" autocomplete="off" ${dis}></div>
         <div class="field"><label for="sub-place">장소 <span class="d-opt">(선택)</span></label><input class="input" id="sub-place" type="text" data-sd="place" maxlength="80" placeholder="예: 강화 877 스테이" value="${esc(d.place)}" autocomplete="off" ${dis}>
           ${(d.addr || d.sido || (d.lat != null && d.lng != null)) ? `<div class="d-hint d-place-addr-hint" id="sub-place-addr">${[d.sido, d.sigungu].filter(Boolean).join(' ') ? `🗺️ ${esc([d.sido, d.sigungu].filter(Boolean).join(' '))}` : ''}${d.addr ? `${[d.sido, d.sigungu].filter(Boolean).join(' ') ? ' · ' : ''}📍 ${esc(d.addr)}` : ''}${(d.lat != null && d.lng != null) ? ` · 좌표 ${Number(d.lat).toFixed(4)}, ${Number(d.lng).toFixed(4)}` : ''}</div>` : ''}
           ${ppBlockHTML('sub')}
@@ -10363,6 +10784,7 @@
           <label>사진 <span style="font-weight:600;color:var(--muted)">(${photoCount}장 · 최대 너비 1200px JPEG 자동 압축)</span></label>
           <div class="d-photo-grid" id="sub-photo-grid">
             ${visibleExisting.map(p => `<div class="d-photo-item" data-photo-item="${p.id}"><img data-photo="${p.id}" data-thumb="1" alt="기존 사진" loading="lazy" decoding="async"><button type="button" data-act="sub-photo-remove-existing" data-id="${p.id}" aria-label="사진 삭제" ${dis}>✕</button></div>`).join('')}
+            ${linkedPhotos.map(id => `<div class="d-photo-item d-photo-linked" data-photo-link="${esc(id)}" title="여행 사진에서 연결됨"><img data-photo="${esc(id)}" data-thumb="1" alt="연결된 여행 사진" loading="lazy" decoding="async"><span class="d-photo-linked-tag">🔗 연결</span><button type="button" data-act="sub-photo-remove-link" data-id="${esc(id)}" aria-label="연결된 사진 연결 해제" ${dis}>✕</button></div>`).join('')}
             ${newPhotos.map((p, i) => `<div class="d-photo-item" data-new-photo="${i}"><img src="${p.thumbUrl}" alt="새 사진 ${i + 1}" loading="lazy" decoding="async"><button type="button" data-act="sub-photo-remove-new" data-idx="${i}" aria-label="사진 삭제" ${dis}>✕</button></div>`).join('')}
             <label class="d-add-photo"><input type="file" id="sub-photo-input" accept="image/*" multiple data-change="sub-photos" ${dis}><span>＋ 사진 추가</span></label>
           </div>
@@ -10382,8 +10804,11 @@
   async function saveSubDraft() {
     const d = S.subDraft; if (!d || d.busy) return;
     const mode = d.mode === 'stay' ? 'stay' : 'plan';
-    const title = String(d.title || '').trim();
-    if (!title) { toast(mode === 'stay' ? '숙소명을 입력해 주세요' : '제목을 입력해 주세요', true); const el = $('#sub-title'); if (el) { try { el.focus(); } catch (e) { } } return; }
+    /* v72 — 제목은 선택사항: 비어 있으면 장소(주소·위치) 값을 제목으로 자동 저장, 둘 다 비면 안내 */
+    const titleIn = String(d.title || '').trim();
+    const placeTxt = String(d.place || '').trim();
+    const title = titleIn || placeTxt.slice(0, 80);
+    if (!title) { toast('제목이나 장소를 입력해 주세요', true); const el = $('#sub-title'); if (el) { try { el.focus(); } catch (e) { } } return; }
     if (title.length > 80) { toast(mode === 'stay' ? '숙소명은 80자 이하로 입력해 주세요' : '제목은 80자 이하로 입력해 주세요', true); return; }
     let env = '', startDate = '';
     if (mode === 'stay') {
@@ -10403,7 +10828,7 @@
       if (checkIn && !inDate) { toast('체크인 일시를 다시 확인해 주세요', true); return; }
       if (TRIP_YMD_RE.test(String(d.date || '')) && !checkIn) startDate = String(d.date);
       startDate = inDate || startDate || todayKST();
-      env = subMemoEncode({ parentId: d.parentId, time: stayTimeOf(checkIn) || String(d.time || '').trim(), place, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayMin: d.stayMin, stayType, checkIn, checkOut, bookingNo, url, sido: d.sido || '', sigungu: d.sigungu || '', amount: parseWon(d.amount) });
+      env = subMemoEncode({ parentId: d.parentId, time: stayTimeOf(checkIn) || String(d.time || '').trim(), place, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayMin: d.stayMin, stayType, checkIn, checkOut, bookingNo, url, sido: d.sido || '', sigungu: d.sigungu || '', amount: parseWon(d.amount), photoIds: d.photoIds || [] });
       if (env.length > 5000) { toast('메모가 너무 길어요', true); return; }
     } else {
       if (!TRIP_YMD_RE.test(String(d.date || ''))) { toast('날짜를 선택해 주세요', true); return; }
@@ -10414,7 +10839,7 @@
       const memoText = String(d.memo || '').trim();
       if (memoText.length > 2000) { toast('메모는 2000자 이하로 입력해 주세요', true); return; }
       startDate = d.date;
-      env = subMemoEncode({ parentId: d.parentId, time, place, memo: memoText, lat: d.lat, lng: d.lng, kind: d.kind, order: d.order, stayMin: d.stayMin, addr: d.addr || '', sido: d.sido || '', sigungu: d.sigungu || '', amount: parseWon(d.amount) });
+      env = subMemoEncode({ parentId: d.parentId, time, place, memo: memoText, lat: d.lat, lng: d.lng, kind: d.kind, order: d.order, stayMin: d.stayMin, addr: d.addr || '', sido: d.sido || '', sigungu: d.sigungu || '', amount: parseWon(d.amount), photoIds: d.photoIds || [] });
       if (env.length > 5000) { toast('메모가 너무 길어요', true); return; }
     }
     d.busy = true; d.progress = ''; renderModalKeepScroll();
@@ -12875,9 +13300,10 @@
     if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view' && S.modal.type !== 'trip-view')) return;
     const m = modalPhotoRecord();
     if (!m) return;
-    const n = (m.photos || []).length;
+    const n = modalPhotoList().length; // v72 — 참조 연결 사진까지 합친 목록 기준
     if (n < 2) return;
     S.modal.photoIdx = ((S.modal.photoIdx || 0) + delta + n) % n;
+    if (S.modal.photoPick) S.modal.photoPick = false;
     renderModal();
   }
 
@@ -13725,7 +14151,7 @@
         pinsNearbyReset(); // v71
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
         S.tlTripOpen = {}; // v64
-        S.tlType = 'all'; S.tripAddSheet = false; // v67
+        S.tlType = 'all'; S.tripAddSheet = false; S.tlPlaceGroup = null; // v67 · v72
         selHistDepth = 0; selHistPrevKey = ''; selHistSkipPops = 0; // v54
         S.userKey = null; S.userName = null; S.users = null;
         S.data = { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] };
@@ -14135,21 +14561,31 @@
       case 'comment-add': await addComment(el.dataset.id); break;
       case 'comment-delete': await deleteComment(el.dataset.id); break;
       case 'search-clear': { S.memQuery = ''; render(); const inp = $('#mem-search'); if (inp) { try { inp.focus(); } catch (e) { } } break; }
-      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all'; render(); break; }
+      case 'filter-reset': { S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all'; S.tlPlaceGroup = null; render(); break; }
       /* v67 — 타임라인 유형별 모아보기 칩 (전체 · 일상 · 맛집 · 카페 · 여행 · 커스텀) */
       case 'tl-type': {
         const v = String(el.dataset.val || 'all');
         S.tlType = (v === 'all') ? 'all' : v;
+        S.tlPlaceGroup = null; // v72 — 유형 칩을 누르면 장소별 필터는 풀린다
         if (S.selMode) selExit();
         keepScrollRender();
         break;
       }
+      /* ── v72 — 📍 장소별 모아보기 ── */
+      case 'places-open': {
+        if (S.modal && S.modal.type === 'gsearch') { S.modal = null; histLastKey = ''; }
+        openPlacesView();
+        break;
+      }
+      case 'places-back': { S.memView = 'timeline'; pushHist('view:timeline'); render(); window.scrollTo(0, 0); break; }
+      case 'places-goto': { gotoPlaceGroup(el.dataset.key || ''); break; }
       case 'stats-open': { openStatsModal(); break; }
       /* ── v70 — 🎄 '우리의 2026' 연말 결산 카드 (recap.js 모듈) ── */
       case 'recap-open': { openRecapModal(el.dataset.year || ''); break; }
       case 'recap-save-png': { recapSavePng(); break; }
       case 'recap-share': { await recapShare(); break; }
       case 'backup-export': { exportDataBackup(); break; }
+      case 'backup-zip': { await exportZipBackup(); break; }
       case 'trash-open': { S.modal = { type: 'trash' }; pushHist('modal:trash'); renderModal(); break; }
       case 'undo-delete': {
         // v61 — 삭제 직후 5초 되돌리기 토스트 → 기존 휴지통 복원 로직 그대로 호출
@@ -14279,6 +14715,7 @@
         if (S.selMode) selExit(); // v53 — 탭을 옮기면 선택 모드 해제
         S.selDone = null;
         S.memView = navV;
+        S.tlPlaceGroup = null; // v72 — 탭 이동 시 장소별 필터 해제
         if (navV === 'trip') { S.tripSub = 'trip'; S.mapMode = 'color'; S.pinsSelected = null; pinsNearbyReset(); }
         if (navV === 'calendar') { const today = todayKST(); if (!S.calYm) S.calYm = today.slice(0, 7); if (!S.calSel) S.calSel = today; }
         const viewKey = 'view:' + navV + (navV === 'trip' ? ':' + S.tripSub : '');
@@ -14316,6 +14753,8 @@
         const ds = el.dataset.date;
         if (!ds || !/^\d{4}-\d{2}-\d{2}$/.test(ds)) break;
         S.calSel = ds; S.calYm = ds.slice(0, 7); keepScrollRender();
+        // v72 — 날짜를 탭하면 잘린 일정명 대신 그 날의 전체 일정 목록 패널이 화면에 다 보이도록 부드럽게 올려 준다
+        setTimeout(() => { const pnl = $('#cal-day-panel'); if (pnl) { try { revealElIfClipped(pnl, { gapTop: 10, gapBottom: 12 }); } catch (e) { try { pnl.scrollIntoView({ block: 'nearest' }); } catch (e2) { } } } }, 40);
         break;
       }
       case 'cal-ics': { exportCalendarIcs(); break; }
@@ -14650,6 +15089,14 @@
         renderModalKeepScroll();
         break;
       }
+      case 'sub-photo-remove-link': { // v72 — 세부 일정에 참조 연결된 여행 사진 연결 해제(원본 여행 사진은 그대로)
+        if (!S.subDraft) break;
+        const rid = el.dataset.id || '';
+        S.subDraft.photoIds = (S.subDraft.photoIds || []).filter(x => x !== rid);
+        renderModalKeepScroll();
+        toast('연결된 사진을 뺐어요 (여행 원본 사진은 그대로예요)');
+        break;
+      }
       case 'sub-photo-remove-new': {
         if (!S.subDraft) break;
         const i = Number(el.dataset.idx);
@@ -14779,9 +15226,28 @@
       case 'photo-zoom': {
         if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view' && S.modal.type !== 'trip-view') || S.modal.zoom) break;
         if (el.dataset && el.dataset.idx != null && el.dataset.idx !== '') S.modal.photoIdx = Math.max(0, Number(el.dataset.idx) || 0);
-        S.modal.zoom = true; pushHist('zoom'); renderModal();
+        S.modal.zoom = true; S.modal.photoPick = false; pushHist('zoom'); renderModal();
         break;
       }
+      case 'photo-save': { // v72 — 💾 보고 있는 원본 사진을 기기에 바로 저장
+        const pid = el.dataset.photoId || '';
+        const rec = modalPhotoRecord();
+        const idx = Number(el.dataset.idx || (S.modal && S.modal.photoIdx) || 0) || 0;
+        const okDl = await downloadPhotoById(pid, photoSaveName(rec || {}, idx));
+        toast(okDl ? '사진을 기기에 저장했어요' : '사진을 저장하지 못했어요', !okDl);
+        break;
+      }
+      case 'trip-photo-pick': { // v72 — 📅 일정에 넣기 피커 열기/닫기
+        if (!S.modal || S.modal.type !== 'trip-view' || !S.modal.zoom) break;
+        S.modal.photoPick = !S.modal.photoPick;
+        renderModal();
+        break;
+      }
+      case 'trip-photo-pick-close': {
+        if (S.modal && S.modal.photoPick) { S.modal.photoPick = false; renderModal(); }
+        break;
+      }
+      case 'trip-photo-assign': { await assignTripPhoto(el.dataset.targetKind || '', el.dataset.targetId || '', el.dataset.photoId || ''); break; }
       case 'photo-zoom-close': if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view') && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); } break;
       case 'exit-stay': stayAndRestoreGuard(); break;
       case 'exit-go': exitApp(); break;
@@ -15368,10 +15834,10 @@
   let swipeState = null;
   function swipeStageOf(target) {
     if (!target || !target.closest) return null;
-    if (target.closest('.lb-close, .lb-nav, .lb-counter')) return null;
+    if (target.closest('.lb-close, .lb-nav, .lb-counter, .lb-tools, .lb-pick, .lb-cover, .lb-del')) return null;
     const lb = target.closest('#photo-lightbox .lb-stage');
     if (lb && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view') && S.modal.zoom) {
-      const m = modalPhotoRecord(); const n = m ? (m.photos || []).length : 0;
+      const n = modalPhotoList().length;
       return n >= 2 ? { kind: 'lightbox', el: lb, img: lb.querySelector('#lightbox-img'), n } : null;
     }
     const sl = target.closest('#summary-slide-stage');
@@ -15744,6 +16210,11 @@
       pinsEntriesAll: () => (window.OurLogPins ? window.OurLogPins.entries() : []), pinsCounts: all => (window.OurLogPins ? window.OurLogPins.counts(all || window.OurLogPins.entries()) : {}),
       pinsMiniCardHTML: e => (window.OurLogPins ? window.OurLogPins.miniCardHTML(e) : ''), mapModeTabsHTML: m => (window.OurLogPins ? window.OurLogPins.mapModeTabsHTML(m) : ''),
       recapCtx, recapModalHTML, openRecapModal, recapValidYear,
+    };
+    /* v72 — 게이트·장소별·사진 연결·ZIP 백업 단위 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV72 = {
+      placeGroupsAll, tripGalleryOf, recordPhotoList, subPhotosOf, tripPhotoTargets, buildZipIndexHTML, zipStore, crc32: zipCrc32, placeGroupKey,
+      backfill: () => undefined,
     };
     /* v71 — 🧭 가까운 내 기록 단위 검증용 읽기 전용 훅(거리 계산·정렬만 노출 · 위치 저장·전송 없음) */
     window.__ourlogV71 = {
