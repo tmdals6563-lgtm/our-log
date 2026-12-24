@@ -2662,6 +2662,7 @@
     data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] },
     memYear: 'all', memAuthor: 'all', memTag: 'all', memQuery: '',
     filterOpen: false,            // v35 타임라인 필터(연도·작성자·태그) 펼침 여부 — 기본 숨김
+    extraBannersOpen: false,      // v66 — 홈 배너「다른 알림 N개 더 보기」 펼침 여부(세션 메모리 유지 · 기본은 1개만)
     fabOpen: false,               // v35 우측 하단 플로팅 + 메뉴 펼침 여부
     memView: 'timeline',          // 보기 방식: 'timeline' | 'calendar' | 'trip' | 'place' | 'map'(여행 탭 색칠 지도) | 'dday' | 'settings'
     tripSub: 'trip',              // 🧳 여행 탭 내부 보기: 'trip'(일정·목록) | 'map'(색칠 지도)
@@ -3258,6 +3259,19 @@
        · 기념일   : ＋ 기념일 추가 — 바로 기념일 추가 모달
        · 설정     : FAB 숨김
        직접 실행 탭(여행·맛집·기념일)은 ＋ 옆에 이름을 붙인 알약(pill) 버튼으로 바뀌어 무슨 버튼인지 한눈에 보인다(title·aria-label 도 같은 이름). */
+  /* v66 — 타임라인(홈) FAB 메뉴 간소화: 핵심 3개(📝 기록 · 🍽️ 맛집 · 🧳 여행)만 크게 노출.
+     보조 입력(⚡ 지금 여기 · 📸 바로 찍어 · 📷 사진으로)은 지우지 않고 메뉴 아래 작은 한 줄 보조 버튼으로 그대로 접근한다(기능 100% 보존). */
+  const FAB_TIMELINE_MAIN = [
+    { act: 'mem-add', id: 'fab-act-add', ico: '📝', text: '기록', aria: '기록 추가' },
+    { act: 'place-add', id: 'fab-act-place', ico: '🍽️', text: '맛집', aria: '맛집 추가' },
+    { act: 'trip-add', id: 'fab-act-trip', ico: '🧳', text: '여행', aria: '여행 만들기' },
+  ];
+  const FAB_TIMELINE_AUX = [
+    { act: 'mem-here-add', id: 'fab-act-here', ico: '⚡', text: '지금 여기', aria: '지금 여기 기록' },
+    { act: 'mem-camera-add', id: 'fab-act-camera', ico: '📸', text: '바로 찍어', aria: '바로 찍어 기록하기' },
+    { act: 'mem-photo-add', id: 'fab-act-photo', ico: '📷', text: '사진으로', aria: '사진으로 등록하기' },
+  ];
+  /* v66 이전 타임라인 FAB 4개 메뉴(참고 — 보조 입력으로 이동) */
   const FAB_TIMELINE_ITEMS = [
     { act: 'mem-add', id: 'fab-act-add', ico: '✏️', text: '기록 추가' },
     { act: 'mem-here-add', id: 'fab-act-here', ico: '⚡', text: '지금 여기 기록' },
@@ -3281,7 +3295,7 @@
     if (v === 'trip') return { v, kind: 'menu', label: '여행 메뉴', items: FAB_TRIP_ITEMS };
     if (v === 'place') return { v, kind: 'direct', act: 'place-add', label: '맛집 추가' };
     if (v === 'dday') return { v, kind: 'direct', act: 'dday-add', label: '기념일 추가' };
-    return { v: 'timeline', kind: 'menu', label: '기록 작성 메뉴', items: FAB_TIMELINE_ITEMS };
+    return { v: 'timeline', kind: 'main', label: '빠른 추가 메뉴', items: FAB_TIMELINE_MAIN, aux: FAB_TIMELINE_AUX };
   }
   function fabHTML() {
     if (S.selMode) return ''; // v53 — 선택 모드에서는 하단 스티키 바와 겹치지 않게 FAB 를 숨긴다
@@ -3295,6 +3309,19 @@
       </div>`;
     }
     const lbl = open ? cfg.label + ' 닫기' : cfg.label + ' 열기';
+    if (cfg.kind === 'main') {
+      // v66 — 타임라인 메인 FAB: 핵심 3개 큰 버튼 + 보조 입력 한 줄
+      return `<div class="d-fab-backdrop" id="fab-backdrop" data-act="fab-close"${open ? '' : ' hidden'}></div>
+      <div class="d-fab-wrap d-fab-wrap-main${open ? ' open' : ''}" id="d-fab" data-fab-tab="${esc(cfg.v)}">
+        <div class="d-fab-menu d-fab-menu-main" id="fab-menu" role="menu" aria-label="${esc(cfg.label)}"${open ? '' : ' hidden'}>
+          ${cfg.items.map(it => `<button type="button" class="d-fab-item d-fab-item-main" role="menuitem" data-act="${esc(it.act)}" id="${esc(it.id)}" aria-label="${esc(it.aria)}"><span class="ico" aria-hidden="true">${it.ico}</span><span class="d-fab-item-lab">${esc(it.text)}</span></button>`).join('\n          ')}
+          <div class="d-fab-aux" id="fab-aux" role="group" aria-label="보조 입력">
+            ${cfg.aux.map(it => `<button type="button" class="d-fab-aux-btn" data-act="${esc(it.act)}" id="${esc(it.id)}" aria-label="${esc(it.aria)}"><span class="ico" aria-hidden="true">${it.ico}</span>${esc(it.text)}</button>`).join('\n            ')}
+          </div>
+        </div>
+        <button type="button" class="d-fab-btn" data-act="fab-toggle" id="fab-main" aria-expanded="${open}" aria-controls="fab-menu" aria-label="${esc(lbl)}" title="${esc(cfg.label)}"><span class="d-fab-plus" aria-hidden="true">＋</span></button>
+      </div>`;
+    }
     return `<div class="d-fab-backdrop" id="fab-backdrop" data-act="fab-close"${open ? '' : ' hidden'}></div>
       <div class="d-fab-wrap${open ? ' open' : ''}" id="d-fab" data-fab-tab="${esc(cfg.v)}">
         <div class="d-fab-menu" id="fab-menu" role="menu" aria-label="${esc(cfg.label)}"${open ? '' : ' hidden'}>
@@ -3718,7 +3745,7 @@
     const badge = cnt ? `<b class="d-filter-badge" id="mem-filter-badge">${cnt}</b>` : '';
     return `<section class="card d-slimbar" id="mem-filter">
         <div class="d-slimrow">
-          <h2 class="d-slim-title">타임라인</h2>
+          <h2 class="d-slim-title d-slim-title-tl">타임라인</h2>
           <div class="d-search">
             <input id="mem-search" type="search" data-input="mem-search" placeholder="기록 검색" value="${esc(q)}" autocomplete="off" aria-label="기록 검색">
             <button type="button" class="d-search-clear" data-act="search-clear" id="mem-search-clear" aria-label="검색어 지우기"${q ? '' : ' hidden'}>✕</button>
@@ -4480,15 +4507,15 @@
       return d.length >= 10 && d.slice(5) === mmdd && Number(d.slice(0, 4)) < y0;
     }).sort(byDateDesc);
   }
-  function homeBannersHTML() {
-    const today = todayKST();
+  /* v66 — 홈 배너 우선순위 정리(라이트 정리)
+     · 우선순위 ① 진행 중·다가오는 여행(가장 가까운 1개, #trip-banner) → ② 다가오는 기념일(D-30 이내, #banner-upcoming) → ③ 작년 오늘(#banner-last-year)
+     · 첫 화면에는 가장 우선순위 높은 1개만 노출하고, 나머지 배너는「다른 알림 N개 더 보기 ▾」얇은 토글 줄로 접어 둔다(S.extraBannersOpen · 세션 메모리 유지).
+     · 배너가 1개 이하이면 토글 줄은 그리지 않는다. */
+  function lastYearBannerHTML(today) {
     const ly = lastYearTodayMemories(today);
-    const up = upcomingDdayItems(today).filter(x => x.diff >= 0 && x.diff <= 30).slice(0, 3);
-    if (!ly.length && !up.length) return '';
+    if (!ly.length) return '';
     const y0 = Number(String(today).slice(0, 4));
-    let html = '<section class="d-homebanners" id="home-banners" aria-label="홈 배너">';
-    if (ly.length) {
-      html += `<div class="d-banner d-banner-ly" id="banner-last-year">
+    let html = `<div class="d-banner d-banner-ly" id="banner-last-year" data-banner="last-year">
         <div class="d-banner-head"><span class="d-banner-tag">🎂 작년 오늘</span><span class="d-banner-sub">${Number(String(today).slice(5, 7))}월 ${Number(String(today).slice(8, 10))}일의 기록</span></div>
         <div class="d-ly-list">
           ${ly.slice(0, 3).map(m => {
@@ -4503,17 +4530,38 @@
           }).join('')}
         </div>
       </div>`;
-    }
-    if (up.length) {
-      html += `<div class="d-banner d-banner-up" role="button" tabindex="0" data-act="mem-view" data-val="dday" id="banner-upcoming" aria-label="다가오는 기념일 전체 보기">
+    return html;
+  }
+  function upcomingDdayBannerHTML(today) {
+    const up = upcomingDdayItems(today).filter(x => x.diff >= 0 && x.diff <= 30).slice(0, 3);
+    if (!up.length) return '';
+    return `<div class="d-banner d-banner-up" role="button" tabindex="0" data-act="mem-view" data-val="dday" id="banner-upcoming" data-banner="upcoming" aria-label="다가오는 기념일 전체 보기">
         <div class="d-banner-head"><span class="d-banner-tag">🎉 다가오는 기념일</span><span class="d-banner-more">전체 보기 ›</span></div>
         <div class="d-up-list">
           ${up.map(x => `<span class="d-up-row"><span class="d-up-name">${x.icon} ${esc(x.label)}${x.auto ? '<span class="d-auto-badge">자동</span>' : ''}</span><span class="d-up-date">${esc(shortDate(x.date))}</span><span class="d-up-badge${x.diff === 0 ? ' today' : ''}">${x.diff === 0 ? '오늘!' : 'D-' + x.diff}</span></span>`).join('')}
         </div>
       </div>`;
-    }
-    html += '</section>';
-    return html;
+  }
+  function homeBannersHTML() {
+    const today = todayKST();
+    const list = [];
+    const trip = upcomingTripBannerHTML();
+    if (trip) list.push({ key: 'trip', html: trip });
+    const up = upcomingDdayBannerHTML(today);
+    if (up) list.push({ key: 'upcoming', html: up });
+    const ly = lastYearBannerHTML(today);
+    if (ly) list.push({ key: 'last-year', html: ly });
+    if (!list.length) return '';
+    const open = !!S.extraBannersOpen;
+    const hiddenN = list.length - 1;
+    const shown = open ? list : list.slice(0, 1);
+    const toggle = hiddenN > 0
+      ? `<button type="button" class="d-banner-toggle" data-act="banners-toggle" id="banners-toggle" aria-expanded="${open}" aria-controls="home-banners" aria-label="${open ? '추가 알림 접기' : `다른 알림 ${hiddenN}개 더 보기`}">${open ? '알림 접기 ▴' : `다른 알림 ${hiddenN}개 더 보기 ▾`}</button>`
+      : '';
+    return `<section class="d-homebanners" id="home-banners" aria-label="홈 배너" data-banner-count="${list.length}" data-banners-open="${open}">
+        ${shown.map(x => x.html).join('\n        ')}
+        ${toggle}
+      </section>`;
   }
 
   /* ═══════════════ 📅 월간 공유 캘린더 · 🗓️ 근무표 · 📆 .ics 내보내기 ═══════════════
@@ -5692,7 +5740,7 @@
     const nights = diffDaysDs(t.end || t.start, t.start);
     const dateTxt = t.end > t.start ? `${shortDate(t.start)} ~ ${shortDate(t.end)} · ${nights}박 ${nights + 1}일` : fullDateLabel(t.start);
     const prog = pg.total ? `짐 ${pg.done}/${pg.total}` : '';
-    return `<button type="button" class="d-trip-banner" data-act="trip-open" data-id="${esc(m.id)}" id="trip-banner" aria-label="다가오는 여행 ${esc(m.title || '여행')} 상세 보기">
+    return `<button type="button" class="d-trip-banner" data-banner="trip" data-act="trip-open" data-id="${esc(m.id)}" id="trip-banner" aria-label="다가오는 여행 ${esc(m.title || '여행')} 상세 보기">
         <span class="d-trip-banner-badge ${esc(dd.cls)}" id="trip-banner-dday">${esc(dd.text)}</span>
         <span class="d-trip-banner-body">
           <span class="d-trip-banner-top"><span class="d-trip-banner-tag">🧳 다가오는 여행</span>${pg.total ? `<span class="d-trip-banner-prog" id="trip-banner-prog">${esc(prog)}</span>` : ''}</span>
@@ -6327,7 +6375,8 @@
       ${S.selMode ? `<div class="d-sel-spacer" aria-hidden="true"></div>` : ''}`;
     }
     // v35: 숨은 사진·카메라 input 은 shellHTML() 로 이동(어느 탭에서도 FAB 메뉴가 동작)
-    return `${heroHTML()}${upcomingTripBannerHTML()}${shiftBanner}${banners}${body}`;
+    // v66 — 여행 배너도 homeBannersHTML() 안으로 들어가 우선순위 1개 + 접기 토글로 함께 묶인다
+    return `${heroHTML()}${shiftBanner}${banners}${body}`;
   }
 
   /* ═══════════════ 📊 우리의 한 해 통계 ═══════════════
@@ -12748,7 +12797,7 @@
       /* ── v35 우측 하단 플로팅 + 버튼(스피드 다이얼) ── v36 탭별 컨텍스트 FAB ── */
       case 'fab-toggle': {
         const cfg = fabConfig();
-        if (!cfg || cfg.kind !== 'menu') break; // 직접 실행 탭은 메뉴 없이 바로 동작한다
+        if (!cfg || (cfg.kind !== 'menu' && cfg.kind !== 'main')) break; // 직접 실행 탭은 메뉴 없이 바로 동작한다 (v66: 타임라인 kind='main' 도 메뉴)
         if (S.fabOpen) { setFabOpen(false); histLastKey = ''; }
         else { setFabOpen(true); pushHist('fab'); }
         break;
@@ -12756,6 +12805,8 @@
       case 'fab-close': { if (S.fabOpen) { setFabOpen(false); histLastKey = ''; } break; }
       /* ── v35 타임라인 필터 열기/닫기 ── */
       case 'filter-toggle': { S.filterOpen = !S.filterOpen; keepScrollRender(); break; }
+      /* v66 — 홈 배너「다른 알림 N개 더 보기 ▾」펼침/접힘 (S.extraBannersOpen 유지) */
+      case 'banners-toggle': { S.extraBannersOpen = !S.extraBannersOpen; keepScrollRender(); break; }
       case 'place-filter-toggle': { S.placeFilterOpen = !S.placeFilterOpen; placeRefreshUI(); break; }
       /* v56 — 상세 모달 공통 ⋯ 더보기 메뉴 열기/닫기 (하나만 열린다) */
       case 'dv-more-toggle': {
