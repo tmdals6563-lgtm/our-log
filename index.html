@@ -30,7 +30,7 @@
 })();
 </script>
 <link rel="stylesheet" href="styles.css?v=10">
-<link rel="stylesheet" href="date.css?v=62">
+<link rel="stylesheet" href="date.css?v=63">
 </head>
 <body class="date-body">
 <div id="app" aria-live="polite"></div>
@@ -38,12 +38,14 @@
 <div id="toast-root" aria-live="assertive"></div>
 <script src="config.js?v=9"></script>
 <script src="korea-map-data.js?v=2"></script>
-<script src="date.js?v=69"></script>
+<script src="recap.js?v=1"></script>
+<script src="pins.js?v=1"></script>
+<script src="date.js?v=70"></script>
 <script>
 /* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=1', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
+    navigator.serviceWorker.register('./sw.js?v=2', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
   });
 }
 </script>

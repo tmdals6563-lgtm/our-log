@@ -32,6 +32,8 @@ const PRECACHE_URLS = [
   './date.css',
   './config.js',
   './korea-map-data.js',
+  './recap.js',
+  './pins.js',
   './date.js',
 ];
 
