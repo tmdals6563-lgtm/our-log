@@ -4687,14 +4687,62 @@
     </div>`;
   }
 
+  /* v55 — `여행` 태그 일반 기록(isTravelMemory)도 여행 탭 일정 목록에 함께 보여 준다.
+     · S.data.memories / S.data.trips 는 그대로 두고 여행 탭 렌더링에서만 합친다
+       → 타임라인·캘린더·색칠 지도 집계·다가오는 여행 배너는 변함없다(중복 카운트 0).
+     · 카드를 탭하면 일반 기록 상세(mem-view)가 열리고, 상세에서 🧳 여행으로 변환할 수 있다. */
+  function travelMemEntries() {
+    return (S.data.memories || []).filter(isTravelMemory).map(m => {
+      const t = tripParse(m);
+      if (!TRIP_YMD_RE.test(t.start)) {
+        const d = memoryDate(m);
+        if (TRIP_YMD_RE.test(d)) { t.start = d; t.end = (TRIP_YMD_RE.test(t.end) && t.end >= d) ? t.end : d; }
+      }
+      if (!t.end) t.end = t.start;
+      return { m, t, mem: true };
+    });
+  }
+  function tripTabEntries(today) {
+    const all = tripEntries().concat(travelMemEntries());
+    const ups = all.filter(x => x.t.end && x.t.end >= today)
+      .sort((a, b) => String(a.t.start).localeCompare(String(b.t.start)) || String(a.m.created_at || '').localeCompare(String(b.m.created_at || '')));
+    const past = all.filter(x => !(x.t.end && x.t.end >= today))
+      .sort((a, b) => String(b.t.start).localeCompare(String(a.t.start)) || String(b.m.created_at || '').localeCompare(String(a.m.created_at || '')));
+    return { ups, past };
+  }
+  function tripMemCardHTML(m, t, today, cls) {
+    const dd = tripDDayInfo(t, today);
+    const rangeTxt = rangeLabel(m);
+    const regionTxt = regionLine(m) || String(m.location || '').trim();
+    const photoN = (m.photos || []).length;
+    const tagTxt = String(m.tag || '').trim();
+    return `<div class="d-trip-card d-trip-card-mem${cls ? ' ' + cls : ''}" role="button" tabindex="0" data-act="mem-open" data-id="${esc(m.id)}" id="trip-memcard-${esc(m.id)}" aria-label="${esc(m.title || '기록')} 기록 상세 보기">
+      ${dd.text ? `<span class="d-trip-dday ${esc(dd.cls)}" id="trip-memdday-${esc(m.id)}">${esc(dd.text)}</span>` : ''}
+      <span class="d-trip-body">
+        <span class="d-trip-title">${esc(m.title || '기록')}</span>
+        ${rangeTxt ? `<span class="d-trip-meta"><span aria-hidden="true">🗓️</span> ${esc(rangeTxt)}</span>` : ''}
+        ${regionTxt ? `<span class="d-trip-meta d-trip-region"><span aria-hidden="true">📍</span> ${esc(regionTxt)}</span>` : ''}
+        <span class="d-trip-pills">
+          <span class="d-trip-pill d-trip-mem-badge" id="trip-mem-badge-${esc(m.id)}">📝 기록</span>
+          ${tagTxt ? `<span class="d-trip-pill" id="trip-mem-tag-${esc(m.id)}">${esc(tagTxt)}</span>` : ''}
+          ${photoN ? `<span class="d-trip-pill">📷 ${photoN}</span>` : ''}
+          <span class="d-trip-mem-hint" id="trip-mem-conv-${esc(m.id)}">상세에서 🧳 여행으로 변환</span>
+        </span>
+      </span>
+      <span class="d-trip-arr" aria-hidden="true">›</span>
+    </div>`;
+  }
+
   function tripListHTML(today) {
-    const ups = upcomingTrips(today), past = pastTrips(today);
+    const te = tripTabEntries(today);
+    const ups = te.ups, past = te.past;
+    const hasAny = (ups.length + past.length) > 0;
     const upHtml = ups.length
-      ? ups.map(x => tripCardHTML(x.m, x.t, today, 'up')).join('')
-      : `<div class="d-trip-empty" id="trip-upcoming-empty"><span class="big">🧳</span>다가오는 여행이 없어요<div>+ 여행 만들기로 일정·짐 체크리스트를 함께 계획해 보세요</div></div>`;
+      ? ups.map(x => x.mem ? tripMemCardHTML(x.m, x.t, today, 'up') : tripCardHTML(x.m, x.t, today, 'up')).join('')
+      : (hasAny ? '' : `<div class="d-trip-empty" id="trip-upcoming-empty"><span class="big">🧳</span>다가오는 여행이 없어요<div>+ 여행 만들기로 일정·짐 체크리스트를 함께 계획해 보세요</div></div>`);
     const pastHtml = past.length
-      ? past.map(x => tripCardHTML(x.m, x.t, today, 'past')).join('')
-      : `<div class="d-trip-empty small" id="trip-past-empty"><span class="big">📭</span>아직 다녀온 여행이 없어요</div>`;
+      ? past.map(x => x.mem ? tripMemCardHTML(x.m, x.t, today, 'past') : tripCardHTML(x.m, x.t, today, 'past')).join('')
+      : (hasAny ? '' : `<div class="d-trip-empty small" id="trip-past-empty"><span class="big">📭</span>아직 다녀온 여행이 없어요</div>`);
     return `<section class="d-tripsec" id="trip-upcoming-sec">
         <div class="d-sec-head d-subhead"><h2>다가오는 여행</h2><span class="sub" id="trip-upcoming-count">${ups.length}개</span></div>
         <div id="trip-upcoming-list">${upHtml}</div>
@@ -7976,10 +8024,10 @@
           <button type="button" class="d-pv-status-toggle d-pv-tripadd" data-act="trip-pick-open" data-kind="mem" data-id="${esc(m.id)}" id="mem-view-trip-add-btn" aria-label="${esc(m.title)}을(를) 여행에 넣기">🧳 여행에 넣기</button>
           ${!canMap ? `<a class="d-pv-kakao-fb" id="mem-view-kakao-fb" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기(새 탭)">🗺️ 카카오맵으로 열기</a>` : ''}
         </div>
-        ${(memDupEligible(m) || !isTravelMemory(m)) ? `<div class="d-dup-row" id="mem-view-dup-wrap">
-          ${!isTravelMemory(m) ? `<button type="button" class="d-dup-openbtn d-conv-openbtn" data-act="mem-to-trip-open" data-id="${esc(m.id)}" id="mem-view-conv-btn">🧳 여행으로 변환</button>` : ''}
+        <div class="d-dup-row" id="mem-view-dup-wrap">
+          <button type="button" class="d-dup-openbtn d-conv-openbtn" data-act="mem-to-trip-open" data-id="${esc(m.id)}" id="mem-view-conv-btn">🧳 여행으로 변환</button>
           ${memDupEligible(m) ? `<button type="button" class="d-dup-openbtn" data-act="trip-dup-open" data-kind="mem" data-id="${esc(m.id)}" id="mem-view-dup-btn">📋 복제해서 새 여행</button>` : ''}
-        </div>` : ''}
+        </div>
         ${memoShow ? `<div class="d-view-memo" id="mem-view-memo">${esc(memoShow)}</div>` : ''}
         ${memViewSubSectionHTML(m)}
         ${memCommentsHTML(m, cmts)}
@@ -10859,7 +10907,7 @@
   function openTripConvert(id) {
     const m = (S.data.memories || []).find(x => x.id === id);
     if (!m) { toast('기록을 찾을 수 없어요', true); return; }
-    if (isTravelMemory(m)) { toast('이미 여행 기록이에요', true); return; }
+    // v55 — `여행` 태그·여러 날 기록(isTravelMemory)도 일반 기록이면 그대로 __trip__ 으로 변환한다
     const start0 = TRIP_YMD_RE.test(String(m.start_date || '')) ? m.start_date : todayKST();
     const end0 = (TRIP_YMD_RE.test(String(m.end_date || '')) && m.end_date >= start0) ? m.end_date : start0;
     S.tripConvert = {
