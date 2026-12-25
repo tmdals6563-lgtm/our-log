@@ -4028,3 +4028,24 @@ html[data-theme="dark"] .d-sub-daywarn{background:#3a2f16;border-color:#6b5520;c
 .d-tl-trip-remain.is-done{color:#1f7a4d}
 html[data-theme="dark"] .d-trip-remain,html[data-theme="dark"] .d-tl-trip-remain{color:#ffd9a8}
 html[data-theme="dark"] .d-trip-remain.is-done,html[data-theme="dark"] .d-tl-trip-remain.is-done{color:#7fe0ad}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v77 — 🃏 여행 상세 카드 3종(세부 일정 · 숙소 · 연결 맛집·기록) 양식 100% 통일
+   · 3종 모두 같은 DOM: 왼쪽 [⠿][다녀옴 ✓ 32px] → 가운데 1줄 제목([번호][아이콘][제목 글자][다녀옴]) · 2줄 메타([시간 배지(있을 때만)][유형/장소·지역·메모][금액]) · 3줄 사진(최대 3장+N) → 오른쪽 ⋯ 1개
+   · 「시간 미정」 회색 배지 0 — 시간이 있을 때만 [HH:MM] 배지(높이 21px 동일해 카드 높이 차 0)
+   · 완료 취소선은 아이콘(.d-tl-ico) 제외 · 제목 글자(.d-tl-ttl)에만
+   · 사진 썸네일 34×34 · 둥글기 8px · 간격 4px · 최대 3장(+N) · 0장이면 줄 생략
+   ═══════════════════════════════════════════════════════════════════════ */
+.d-tl-card .d-tl-mid{gap:2px}
+.d-tl-card .d-tl-sub{min-height:21px;height:21px;gap:4px}
+.d-tl-card .d-tl-sub .d-tl-metatxt{font-weight:700}
+.d-tl-card.done .d-tl-title{text-decoration:none}
+.d-tl-card.done .d-tl-title .d-tl-ttl{text-decoration:line-through;text-decoration-thickness:1.5px;text-decoration-color:rgba(120,130,145,.55)}
+.d-tl-card .d-tl-title .d-tl-ico{flex:none;text-decoration:none}
+.d-tl-timepill-static{cursor:default}
+.d-tl-timepill-static:hover{background:var(--surface-2);border-color:#dfe4ec;color:#3d4855}
+html[data-theme="dark"] .d-tl-timepill-static:hover{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+.d-tl-card .d-sub-photos{margin-top:2px;gap:4px;flex-wrap:nowrap;align-items:center}
+.d-tl-card .d-sub-photos img{width:34px;height:34px;border-radius:8px}
+.d-tl-card .d-sub-moreimgs{width:34px;height:34px;border-radius:8px;font-size:10px}
+/* 배경·테두리는 v69 규칙(.d-tl-card.d-sub-card-link → var(--surface), .d-tl-card.done → var(--gray))을 그대로 따른다 — 3종 모두 동일 */

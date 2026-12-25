@@ -1758,6 +1758,64 @@
     if (k >= 1 && k <= 20) return String.fromCharCode(0x2460 + k - 1);
     return String(k > 0 ? k : '');
   }
+  /* ═══════════════ v77 — 🃏 여행 상세 카드 3종(세부 일정 · 숙소 · 연결 맛집·기록) 양식 100% 통일
+     · 공통 DOM: 왼쪽 [⠿][다녀옴 ✓ 32px] → 가운데 1줄 [번호][아이콘][제목(취소선은 글자만)][다녀옴] · 2줄 [시간 배지(있을 때만)][유형/장소·지역·메모][금액] · 3줄 사진 썸네일 최대 3장(+N) → 오른쪽 ⋯ 1개
+     · 2줄 규칙: 시간 있으면 [HH:MM] 배지 · 없으면 배지 없음(「시간 미정」 회색 배지 0) / 장소가 제목과 다르면 「📍 장소 · 지역」, 같거나 없으면 「유형 · 지역」(맛집·카페·술집·기타 / 맛집·카페·술집·사진·장소) / 메모는 「· 메모」로 붙인다
+     · 3줄 규칙: 소유 사진 + 참조 연결 사진을 합쳐 최대 3장 + (+N) · 0장이면 줄 자체를 그리지 않는다 */
+  function shortRegionText(sido, sigungu) {
+    const sg = String(sigungu || '').trim(); if (sg) return sg;
+    return String(sido || '').trim();
+  }
+  function subKindLabel(k) {
+    return k === 'meal' ? '맛집' : k === 'cafe' ? '카페' : k === 'bar' ? '술집' : k === 'photo' ? '사진' : '장소';
+  }
+  function cardPlaceMeta(placeRaw, titleText, typeLabel, region) {
+    const p = String(placeRaw || '').trim(), r = String(region || '').trim(), t = String(titleText || '').trim();
+    if (p && p !== t) {
+      const addR = r && !p.includes(r) && p.length <= 20;
+      return `📍 ${p}${addR ? ' · ' + r : ''}`;
+    }
+    return [typeLabel, r].filter(Boolean).join(' · ');
+  }
+  function cardMetaJoin(meta, memo) {
+    const m = String(meta || '').trim(), mm = String(memo || '').trim();
+    return m && mm ? `${m} · ${mm}` : (m || mm);
+  }
+  function cardPhotosHTML(phs, label) {
+    if (!phs || !phs.length) return '';
+    const max = 3;
+    return `<span class="d-sub-photos">${phs.slice(0, max).map((ph, n) => `<img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(label || '사진')} 사진 ${n + 1}" loading="lazy" decoding="async">`).join('')}${phs.length > max ? `<em class="d-sub-moreimgs">+${phs.length - max}</em>` : ''}</span>`;
+  }
+  function cardTitleRowHTML(o) {
+    return `<span class="d-tl-titlerow">
+            ${o.num ? `<span class="d-tl-num" aria-hidden="true">${esc(circNum(o.num))}</span>` : ''}
+            <button type="button" class="d-tl-titlebtn" ${o.btnAttrs || ''} id="${esc(o.btnId)}" aria-label="${esc(o.btnAria || '')}"${o.btnTitle ? ` title="${esc(o.btnTitle)}"` : ''}><b class="d-tl-title"${o.titleId ? ` id="${esc(o.titleId)}"` : ''}><span class="d-tl-ico" aria-hidden="true">${o.icon || ''}</span> <span class="d-tl-ttl">${esc(o.title || '')}</span></b></button>
+            ${o.badges || ''}
+          </span>`;
+  }
+  function cardMetaRowHTML(o) {
+    return `<span class="d-tl-sub">
+            ${o.timePill || ''}<span class="d-tl-subtxt d-tl-metatxt"${o.metaId ? ` id="${esc(o.metaId)}"` : ''}${o.metaTitle ? ` title="${esc(o.metaTitle)}"` : ''}>${esc(o.meta || '')}</span>${o.amt || ''}
+          </span>`;
+  }
+  function cardTimePillHTML(time, id, label) {
+    const t = String(time || '').trim(); if (!t) return '';
+    return `<button type="button" class="d-sub-timebtn d-tl-timepill" data-act="sub-quick-time" data-id="${esc(id)}" id="sub-time-${esc(id)}" aria-label="${esc(label || '')} ${esc(t)} · 시간·날짜 빠르게 변경" title="시간·체류 시간·DAY 빠르게 변경"><b class="d-sub-tl-time">${esc(t)}</b></button>`;
+  }
+  function cardStaticTimePillHTML(time) {
+    const t = String(time || '').trim(); if (!t) return '';
+    return `<span class="d-tl-timepill d-tl-timepill-static"><b class="d-sub-tl-time">${esc(t)}</b></span>`;
+  }
+  function cardBadgesHTML(o) {
+    return `${o.isNext ? `<span class="d-sub-nextbadge" id="${esc(o.nextId)}">다음 일정</span>` : ''}${o.done ? `<span class="d-sub-donepeg" id="${esc(o.doneId)}">다녀옴</span>` : ''}`;
+  }
+  function cardAmtHTML(amount, id) {
+    return (amount != null && Number(amount) > 0) ? `<span class="d-tl-amt"${id ? ` id="${esc(id)}"` : ''}>💸 ${esc(fmtWon(amount))}</span>` : '';
+  }
+  function stayDayOnly(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '').trim());
+    return m ? `${Number(m[2])}/${Number(m[3])}` : String(v || '').trim();
+  }
   function stayRowHTML(x, num, opts) {
     const s = x.s, m = x.m, id = m.id;
     const o = opts || {};
@@ -1767,32 +1825,28 @@
     const co = subCoords(s, m);
     const url = placeSafeUrl(s.url);
     const isStay = (s.stayType || 'stay') === 'stay';
-    const inTxt = s.checkIn ? stayWhenText(s.checkIn) : '';
-    const outTxt = s.checkOut ? stayWhenText(s.checkOut) : '';
+    const time = stayTimeOf(s.checkIn) || s.time || '';
+    const inTxt = s.checkIn ? (time ? stayDayOnly(s.checkIn) : stayWhenText(s.checkIn)) : '';
+    const outTxt = s.checkOut ? (time ? stayDayOnly(s.checkOut) : stayWhenText(s.checkOut)) : '';
     const when = isStay
       ? [inTxt ? `체크인 ${inTxt}` : '', outTxt ? `체크아웃 ${outTxt}` : ''].filter(Boolean).join(' → ')
-      : [inTxt ? stayWhenText(s.checkIn) : '', outTxt ? `~ ${stayWhenText(s.checkOut)}` : ''].filter(Boolean).join(' ');
-    const time = stayTimeOf(s.checkIn) || s.time || '';
+      : [inTxt, outTxt ? `~ ${outTxt}` : ''].filter(Boolean).join(' ');
     const rowDate = stayRowDate(s) || s.date || '';
     const mapHref = (co || s.place || s.title) ? kakaoPlaceLinkUrl(s.title || '숙소', co) : '';
-    const amt = (s.amount != null && Number(s.amount) > 0) ? `<span class="d-tl-amt" id="sub-amt-${esc(id)}">💸 ${esc(fmtWon(s.amount))}</span>` : '';
     const stayLabel = s.title || '숙소·예약';
-    /* v69 — 맛집 기준 슬림 카드 레이아웃 통일: ⠿ · 번호 원 · 시간/날짜 1열 · 가운데 「🏨 숙소 · 이름」+한 줄 부제 · 오른쪽 금액/지도/›
-       v74 — 숙소 카드에도 다른 일정과 같은 「다녀옴」 체크 토글(완료 뱃지·다음 일정 포함) */
-    const subLine = when ? `<span class="d-tl-subtxt" id="stay-when-${esc(id)}" title="${esc(when)}">${esc(when)}</span>` : (s.memo ? `<span class="d-tl-subtxt d-tl-memo" title="${esc(s.memo)}">${esc(s.memo)}</span>` : '');
-    /* v76 — 카드 재배치: 왼쪽 [⠿ 핸들][다녀옴 ✓ 32px] · 가운데 제목(1~2줄)+부제 · 오른쪽 ⋯ 관리 1개만(카카오맵은 ⋯ 메뉴 맨 위로) */
+    const region = shortRegionText(s.sido, s.sigungu);
+    const phs = subPhotosOf(m, s);
+    /* v77 — 3종 공통 양식: 제목 줄(아이콘+제목+배지) · 메타 줄(시간 배지+유형/장소·지역+메모) · 사진 줄(최대 3장+N) */
+    const meta = cardMetaJoin(when || cardPlaceMeta(s.place, stayLabel, ti.label, region), s.memo || '');
     return `<div class="d-sub-card d-dnd-card d-tl-card d-tl-card-stay${done ? ' done' : ''}${isNext ? ' is-next' : ''}" id="sub-card-${esc(id)}" data-id="${esc(id)}" data-stay="1" data-dnd-card="1" data-dnd-kind="stay" data-dnd-id="${esc(id)}" data-dnd-date="${esc(rowDate)}">
         <span class="d-tl-left">
-          ${dndHandleHTML(s.title || '숙소')}
+          ${dndHandleHTML(stayLabel)}
           <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="sub-done" data-id="${esc(id)}" id="sub-done-${esc(id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(stayLabel)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
         </span>
         <div class="d-tl-mid d-tl-main" data-act="sub-edit" data-id="${esc(id)}">
-          <span class="d-tl-titlerow">
-            ${num ? `<span class="d-tl-num" aria-hidden="true">${esc(circNum(num))}</span>` : ''}
-            <button type="button" class="d-tl-titlebtn" data-act="sub-edit" data-id="${esc(id)}" id="sub-edit-${esc(id)}" aria-label="${esc(s.title || '숙소')} 수정" title="${esc(s.place || '')}"><b class="d-tl-title" id="stay-type-${esc(id)}">${ti.icon} ${esc(ti.label)} · ${esc(stayLabel)}</b></button>
-            ${isNext ? `<span class="d-sub-nextbadge" id="sub-next-badge-${esc(id)}">다음 일정</span>` : ''}${done ? `<span class="d-sub-donepeg" id="sub-donepeg-${esc(id)}">다녀옴</span>` : ''}${amt}
-          </span>
-          ${subLine ? `<span class="d-tl-sub">${subLine}</span>` : ''}
+          ${cardTitleRowHTML({ num, icon: ti.icon, title: `${ti.label} · ${stayLabel}`, titleId: 'stay-type-' + id, btnAttrs: `data-act="sub-edit" data-id="${esc(id)}"`, btnId: 'sub-edit-' + id, btnAria: `${stayLabel} 수정`, btnTitle: s.place || '', badges: cardBadgesHTML({ isNext, nextId: 'sub-next-badge-' + id, done, doneId: 'sub-donepeg-' + id }) })}
+          ${cardMetaRowHTML({ timePill: cardStaticTimePillHTML(time), meta, metaId: 'stay-when-' + id, metaTitle: meta, amt: cardAmtHTML(s.amount, 'sub-amt-' + id) })}
+          ${cardPhotosHTML(phs, stayLabel)}
         </div>
         ${o.manage ? `<button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="sub" data-trip-id="${esc(o.tripId || '')}" data-id="${esc(id)}" id="sub-manage-${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(stayLabel)} 관리 메뉴 (수정·삭제)" title="수정·삭제"><span aria-hidden="true">⋯</span></button>` : `<span class="d-sub-editarr" aria-hidden="true">›</span>`}
       </div>`;
@@ -1898,17 +1952,35 @@
       ? `data-act="place-view" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`
       : `data-act="mem-open" data-id="${esc(it.id)}" data-from="trip-view" data-trip-id="${esc(tripId)}"`;
     /* v74 — 연결 맛집·기록에도 일정·숙소와 같은 다녀옴 체크 토글 (여행 봉투 done_links 에 저장 · 스키마 변경 0) */
-    /* v76 — 카드 재배치: 왼쪽 [⠿ 핸들][다녀옴 ✓ 32px] · 가운데 제목(1~2줄)+부제(유형·지역·금액) · 오른쪽 ⋯ 1개만(카카오맵은 ⋯ 메뉴 맨 위로) */
+    /* v77 — 3종 공통 양식: 왼쪽 [⠿][✓] · 가운데 제목 줄 + 메타 줄(유형·지역 · 기록이면 저장된 시간 배지) + 사진 줄(소유+참조 최대 3장+N) · 오른쪽 ⋯ 1개 */
+    let meta = '', time = '', phs = [];
+    try {
+      if (rec) {
+        phs = recordPhotoList(rec);
+        if (isPlace) {
+          const pl = placeParse(rec);
+          meta = [placeCatLabel(pl.cat), shortRegionText(rec.sido, rec.sigungu)].filter(Boolean).join(' · ');
+        } else {
+          const mp = memMemoParts(rec.memo);
+          time = mp.time || '';
+          meta = [mp.cat || '기록', shortRegionText(rec.sido, rec.sigungu)].filter(Boolean).join(' · ');
+        }
+      }
+    } catch (e) { meta = ''; time = ''; phs = []; }
+    if (it.time && /^\d{2}:\d{2}$/.test(String(it.time))) time = String(it.time);
+    if (!meta) meta = String(it.sub || '').trim();
+    const linkTitle = it.title || (isPlace ? '맛집' : '기록');
     return `<div class="d-sub-card d-sub-card-link${isPlace ? ' is-place' : ' is-mem'} d-dnd-card d-tl-card d-tl-card-link${done ? ' done' : ''}${isNext ? ' is-next' : ''}" id="dnd-link-${it.kind}-${esc(it.id)}" data-dnd-card="1" data-dnd-kind="link" data-dnd-id="${esc(it.id)}" data-dnd-linkkind="${esc(it.kind)}" data-dnd-date="${esc(it.date || '')}">
         <span class="d-tl-left">
-          ${dndHandleHTML(it.title || '연결 항목')}
+          ${dndHandleHTML(linkTitle)}
           <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="link-done" data-trip-id="${esc(tripId)}" data-kind="${esc(it.kind)}" data-id="${esc(it.id)}" id="link-done-${it.kind}-${esc(it.id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(it.title)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
         </span>
-        <button type="button" class="d-tl-main d-link-main" ${attrs} id="${esc(prefix || 'sub-link-card')}-${it.kind}-${esc(it.id)}" aria-label="${esc(it.title)} ${isPlace ? '맛집' : '기록'} 상세 보기 · 이 여행에 연결됨">
-          <span class="d-tl-titlerow">${num ? `<span class="d-tl-num" aria-hidden="true">${esc(circNum(num))}</span>` : ''}<b class="d-tl-title">${it.icon} ${esc(it.title)}</b><span class="d-sub-linktag">${isPlace ? '🍽️' : '📸'} ${isPlace ? '맛집' : '기록'}</span>${isNext ? `<span class="d-sub-nextbadge" id="link-next-badge-${it.kind}-${esc(it.id)}">다음 일정</span>` : ''}${done ? `<span class="d-sub-donepeg" id="link-donepeg-${it.kind}-${esc(it.id)}">다녀옴</span>` : ''}</span>
-          ${(it.sub || amtN) ? `<span class="d-tl-sub">${it.sub ? `<span class="d-tl-subtxt" title="${esc(it.sub)}">${esc(it.sub)}</span>` : ''}${amtN ? `<span class="d-tl-amt">💸 ${esc(fmtWon(amtN))}</span>` : ''}</span>` : ''}
-        </button>
-        <button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="link" data-subkind="${esc(it.kind)}" data-trip-id="${esc(tripId)}" data-id="${esc(it.id)}" id="link-manage-${esc(it.kind)}-${esc(it.id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(it.title)} 이 여행에서만 빼기" title="이 여행에서만 빼기"><span aria-hidden="true">⋯</span></button>
+        <div class="d-tl-mid d-tl-main d-link-main" ${attrs} id="${esc(prefix || 'sub-link-card')}-${it.kind}-${esc(it.id)}">
+          ${cardTitleRowHTML({ num, icon: it.icon || (isPlace ? '🍽️' : '📸'), title: linkTitle, btnAttrs: attrs, btnId: 'link-open-' + it.kind + '-' + it.id, btnAria: `${it.title} ${isPlace ? '맛집' : '기록'} 상세 보기 · 이 여행에 연결됨`, badges: cardBadgesHTML({ isNext, nextId: 'link-next-badge-' + it.kind + '-' + it.id, done, doneId: 'link-donepeg-' + it.kind + '-' + it.id }) })}
+          ${cardMetaRowHTML({ timePill: cardStaticTimePillHTML(time), meta, amt: cardAmtHTML(amtN, 'link-amt-' + it.kind + '-' + it.id) })}
+          ${cardPhotosHTML(phs, linkTitle)}
+        </div>
+        <button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="link" data-subkind="${esc(it.kind)}" data-trip-id="${esc(tripId)}" data-id="${esc(it.id)}" id="link-manage-${it.kind}-${esc(it.id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(it.title)} 이 여행에서만 빼기" title="이 여행에서만 빼기"><span aria-hidden="true">⋯</span></button>
       </div>`;
   }
   /* 📌 기간 외 연결 — DAY 리스트 바로 아래 슬림 박스 (0개면 숨김 · 탭 → place-view / mem-view) */
@@ -2139,23 +2211,19 @@
     const done = !!s.done;
     /* v63 — 여행 상세(trip-view) 타임라인 카드: v76 — 왼쪽 [⠿ 핸들][다녀옴 ✓ 32px] · 가운데 제목(1~2줄)+부제(시간·장소·메모) · 오른쪽 ⋯ 1개만(카카오맵은 ⋯ 메뉴 맨 위로) */
     if (o.quick) {
-      const amt = (s.amount != null && Number(s.amount) > 0) ? `<span class="d-tl-amt" id="sub-amt-${esc(m.id)}">💸 ${esc(fmtWon(s.amount))}</span>` : '';
+      const time = String(s.time || '').trim();
+      const region = shortRegionText(s.sido, s.sigungu);
+      const meta = cardMetaJoin(cardPlaceMeta(s.place, ttl, subKindLabel(s.kind), region), s.memo || '');
+      /* v77 — 3종 공통 양식: 왼쪽 [⠿][✓] · 가운데 제목 줄 + 메타 줄(시간 배지 있을 때만 + 유형/장소·지역·메모) + 사진 줄(최대 3장+N) · 오른쪽 ⋯ 1개 */
       return `<div class="d-sub-card d-dnd-card d-tl-card d-tl-card-plan${done ? ' done' : ''}${isNext ? ' is-next' : ''}" id="sub-card-${esc(m.id)}" data-id="${esc(m.id)}" data-dnd-card="1" data-dnd-kind="plan" data-dnd-id="${esc(m.id)}" data-dnd-date="${esc(s.date || '')}">
           <span class="d-tl-left">
             ${dndHandleHTML(ttl)}
             <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="sub-done" data-id="${esc(m.id)}" id="sub-done-${esc(m.id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(ttl)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
           </span>
           <div class="d-tl-mid d-tl-main" data-act="sub-edit" data-id="${esc(m.id)}">
-            <span class="d-tl-titlerow">
-              ${o.num ? `<span class="d-tl-num" aria-hidden="true">${esc(circNum(o.num))}</span>` : ''}
-              <button type="button" class="d-tl-titlebtn" data-act="sub-edit" data-id="${esc(m.id)}" id="sub-edit-${esc(m.id)}" aria-label="${esc(ttl)} 수정"><b class="d-tl-title">${subKindIcon(s.kind)} ${esc(ttl)}</b></button>
-              ${isNext ? `<span class="d-sub-nextbadge" id="sub-next-badge-${esc(m.id)}">다음 일정</span>` : ''}${done ? `<span class="d-sub-donepeg" id="sub-donepeg-${esc(m.id)}">다녀옴</span>` : ''}${amt}
-            </span>
-            <span class="d-tl-sub">
-              <button type="button" class="d-sub-timebtn d-tl-timepill" data-act="sub-quick-time" data-id="${esc(m.id)}" id="sub-time-${esc(m.id)}" aria-label="${esc(ttl)} ${s.time ? esc(s.time) : '시간 미정'} · 시간·날짜 빠르게 변경" title="시간·체류 시간·DAY 빠르게 변경"><b class="d-sub-tl-time${s.time ? '' : ' d-sub-timeuntimed'}">${esc(s.time || '시간 미정')}</b></button>
-              ${s.place ? `<span class="d-tl-subtxt" title="${esc(s.place)}">📍 ${esc(s.place)}</span>` : ''}${s.memo ? `<span class="d-tl-subtxt d-tl-memo" title="${esc(s.memo)}">${esc(s.memo)}</span>` : ''}
-            </span>
-            ${phs.length ? `<span class="d-sub-photos">${phs.slice(0, 4).map((ph, n) => `<img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(ttl)} 사진 ${n + 1}" loading="lazy" decoding="async">`).join('')}${phs.length > 4 ? `<em class="d-sub-moreimgs">+${phs.length - 4}</em>` : ''}</span>` : ''}
+            ${cardTitleRowHTML({ num: o.num, icon: subKindIcon(s.kind), title: ttl, btnAttrs: `data-act="sub-edit" data-id="${esc(m.id)}"`, btnId: 'sub-edit-' + m.id, btnAria: `${ttl} 수정`, badges: cardBadgesHTML({ isNext, nextId: 'sub-next-badge-' + m.id, done, doneId: 'sub-donepeg-' + m.id }) })}
+            ${cardMetaRowHTML({ timePill: time ? cardTimePillHTML(time, m.id, ttl) : '', meta, metaTitle: meta, amt: cardAmtHTML(s.amount, 'sub-amt-' + m.id) })}
+            ${cardPhotosHTML(phs, ttl)}
           </div>
           <button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="sub" data-trip-id="${esc(o.tripId || '')}" data-id="${esc(m.id)}" id="sub-manage-${esc(m.id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(ttl)} 관리 메뉴 (수정·삭제)" title="수정·삭제"><span aria-hidden="true">⋯</span></button>
         </div>`;
@@ -11929,6 +11997,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       } catch (e) { mapHref = ''; }
       const items = [];
       if (mapHref) items.push({ href: mapHref, id: (stay ? 'stay-map-' : 'sub-nav-') + id, icon: '📍', label: '카카오맵에서 열기', aria: ttl + ' 카카오맵에서 열기' });
+      /* v77 — 시간 없는 일정 카드는 카드에서 「시간 미정」 회색 배지를 없앤 대신 ⋯ 메뉴에서 빠른 시간 변경 */
+      if (!stay && s && !String(s.time || '').trim()) items.push({ act: 'sub-quick-time', id: 'sub-manage-time-btn', icon: '⏱️', label: '시간 정하기', attrs: `data-id="${esc(id)}"` });
       items.push({ act: 'sub-edit', id: 'sub-manage-edit-btn', icon: '✏️', label: '수정', attrs: `data-id="${esc(id)}"` });
       items.push({ act: 'sub-quick-delete', id: 'sub-manage-del-btn', icon: '🗑️', label: '삭제', danger: true, sub: '휴지통으로 옮겨요 · 5초 되돌리기', attrs: `data-trip-id="${esc(tripId)}" data-id="${esc(id)}" data-label="${esc(ttl)}"` });
       tlMenuOpen(btn, items, `${ttl} 관리 메뉴`);
@@ -17746,6 +17816,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       undoStack: () => undoStack.map(x => ({ uid: x.uid, kind: x.kind, label: x.label, trashId: x.trashId, tripId: x.tripId, id: x.id, title: x.title })),
       tlManageItems: () => (tlMenuEl ? [...tlMenuEl.querySelectorAll('.d-tl-pop-item')].map(x => ({ id: x.id, txt: (x.innerText || '').replace(/\s+/g, ' ').trim(), href: x.getAttribute('href') || '', act: x.dataset.act || '' })) : []),
       TRIP_CHILD_ACTS: Array.from(TRIP_CHILD_ACTS),
+    };
+    /* v77 — 카드 3종 양식 통일 단위 검증용 훅 */
+    window.__ourlogV77 = {
+      shortRegionText, subKindLabel, cardPlaceMeta, cardMetaJoin, cardPhotosHTML,
+      subPhotosOf, recordPhotoList, stayDayOnly,
     };
     /* v74 — 6대 UX 개선 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV74 = {
