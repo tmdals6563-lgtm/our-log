@@ -376,6 +376,7 @@
           try { map.setCenter(positions[0]); map.setLevel(5); } catch (e) { }
         }
         setTimeout(() => { try { map.relayout(); } catch (e) { } }, 60);
+        setTimeout(() => { try { map.relayout(); } catch (e) { } }, 360); // v91 — 색칠 지도↔핀 전환 페이드(.2s)가 끝난 뒤 한 번 더 맞춘다
         const sel = HOST.getSelected();
         if (sel && pts.some(e => e.id === sel)) select(sel, false);
         paintNearList(resolved);
@@ -399,6 +400,16 @@
     };
     run().catch(() => { try { paint(list); } catch (e) { } });
   }
+
+  /* v91 — 카카오맵 리사이즈/relayout 누락 방지: 창 크기·방향이 바뀌면 핀 지도도 다시 맞춘다 */
+  let pinsResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!pinsMapInst) return;
+    clearTimeout(pinsResizeTimer);
+    pinsResizeTimer = setTimeout(() => {
+      try { if (pinsMapInst && HOST.isMapActive() && HOST.getMapMode() === 'pins') pinsMapInst.relayout(); } catch (e) { }
+    }, 120);
+  });
 
   window.OurLogPins = { init, TYPES: PIN_TYPES, typeInfo, filterOf, validCoord, entries: entriesAll, counts, mapModeTabsHTML, miniCardHTML, viewHTML, clear, select, mount, haversine, fmtDist, nearItems, nearbyToggle, nearbyReset, nearbyState };
 })();

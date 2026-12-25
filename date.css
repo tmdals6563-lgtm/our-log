@@ -3667,7 +3667,8 @@ html[data-theme="dark"] .d-sido-label,html[data-theme="dark"] .d-maplabel{backgr
 html[data-theme="dark"] .d-sido-label.has{background:#3b2028;color:#ffb3c1;border-color:#7a4050}
 html[data-theme="dark"] .d-sido-label.on,html[data-theme="dark"] .d-maplabel.on{background:#e84764;color:#fff;border-color:#e84764}
 html[data-theme="dark"] .d-maplabel .badge{color:#ffb3c1}
-html[data-theme="dark"] .d-maplabel.on .badge{color:#fff}
+html[data-theme="dark"] .d-maplabel .badge{background:#c22845;color:#fff}
+html[data-theme="dark"] .d-maplabel.on .badge{background:#fff;color:#b32847}
 html[data-theme="dark"] .d-sido-label.wish:not(.on){background:#33290f;color:#f0c36a;border-color:#5c4a1c}
 html[data-theme="dark"] .d-maplabel.wish:not(.on){background:#33290f;color:#f0c36a}
 html[data-theme="dark"] .d-maplegend{color:var(--sub)}
@@ -4388,3 +4389,172 @@ html[data-theme="dark"] .date-body .d-share-wait{background:#3b2028;border-color
 .d-exif-notice small.d-exif-diag{color:#6e675a}
 /* v88 — 다시 고르기 버튼(.d-exif-repick) 다크 대비 보강(어두운 배경에 #6b4600 2.02 → 10 이상) */
 html[data-theme="dark"] .d-exif-repick{background:#2c2514;border-color:#5c4a1c;color:#f0d78a}
+
+/* ═══════════════ v91 — 🗺️ 색칠 지도 완성도·흐름 개편 ═══════════════
+   · 1↔2단계 페이드·스케일(transform/opacity만 · prefers-reduced-motion 존중)
+   · 선택 폴리곤·라벨 강조 · sticky 「← 전국 지도로」 바 · 진행률 요약 카드 · 1·2단계 공용 범례
+   · 빈 지역 안내 · 지도 화면 텍스트/배지/범례 대비 ≥4.5 (라이트/다크) */
+.d-wrap{--d-top-h:57px}
+@media (max-width:760px){ .d-wrap{--d-top-h:55px} }
+
+/* 진행률 요약 카드 */
+#map-stats.d-mapstats{display:block;margin:0 0 12px}
+.d-mapprogress{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:12px 14px}
+.d-mapprogress-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.d-mapprogress-lab{font-size:12.5px;font-weight:800;color:#5a6674}
+.d-mapprogress-val{font-size:13px;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.d-mapprogress-val b{font-size:17px;font-weight:800;line-height:1.1}
+.d-mapprogress-val .d-mapprogress-pct{color:#b32847;font-size:14px}
+.d-mapprogress-bar{height:8px;border-radius:999px;background:var(--gray);overflow:hidden;margin-top:9px}
+.d-mapprogress-bar i{display:block;width:100%;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-bar-1),var(--accent-bar-2));transform-origin:left center;transition:transform .45s cubic-bezier(.2,.7,.2,1)}
+.d-mapstatrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.d-mapstatrow .d-mapstat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:7px 11px;font-size:12px;font-weight:700;color:#5a6674;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-mapstatrow .d-mapstat b{color:var(--text);font-weight:800;font-size:13.5px}
+.d-mapstatrow #map-stat-overseas b{color:#b32847}
+.d-mapstatrow #map-stat-wish b{color:#8a5a00}
+.d-mapstatrow .d-random-chip{background:#b32847;color:#fff;box-shadow:0 4px 12px rgba(179,40,71,.22)}
+.d-mapstatrow .d-random-chip:hover{background:#9c2240;filter:none}
+.d-mapstatrow .d-overseas-chip{border-color:#f3b8c3;background:#fff6f8;color:#b32847}
+.d-mapstatrow .d-overseas-chip.on{background:#b32847;border-color:#b32847;color:#fff}
+html[data-theme="dark"] .d-mapprogress{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .d-mapprogress-lab{color:var(--sub)}
+html[data-theme="dark"] .d-mapprogress-val .d-mapprogress-pct{color:#ff9aae}
+html[data-theme="dark"] .d-mapstatrow .d-mapstat{background:var(--surface);border-color:var(--line);color:var(--sub)}
+html[data-theme="dark"] .d-mapstatrow .d-mapstat b{color:var(--text)}
+html[data-theme="dark"] .d-mapstatrow #map-stat-overseas b{color:#ff9aae}
+html[data-theme="dark"] .d-mapstatrow #map-stat-wish b{color:#f0c36a}
+html[data-theme="dark"] .d-mapstatrow .d-random-chip{background:#b32847;color:#fff;box-shadow:none}
+html[data-theme="dark"] .d-mapstatrow .d-random-chip:hover{background:#9c2240}
+html[data-theme="dark"] .d-mapstatrow .d-overseas-chip{background:#26161b;border-color:#5a3340;color:#ffb3c1}
+
+/* 1·2단계 공용 범례 — 실제 색칠(fill)과 같은 색 스와치 */
+.d-maplegend{display:flex;align-items:center;justify-content:center;gap:6px 9px;flex-wrap:wrap;font-size:11px;color:#5a6674;font-weight:700;margin-top:10px;line-height:1.4;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.d-maplegend .d-lg{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.d-maplegend .d-sw{display:inline-block;width:12px;height:12px;border-radius:4px;border:1px solid rgba(25,31,40,.16);flex:none}
+.d-maplegend .d-sw.lv0{background:#e2e8f0}
+.d-maplegend .d-sw.lv1{background:#ffcfdb}
+.d-maplegend .d-sw.lv3{background:#ff7c94}
+.d-maplegend .d-sw.lv4{background:#f2556f}
+.d-maplegend .d-sw.wish{background:#fff2cf;border:1.5px dashed #e39a2d}
+html[data-theme="dark"] .d-maplegend{color:var(--sub);background:var(--surface-2);border-color:var(--line)}
+html[data-theme="dark"] .d-maplegend .d-sw{border-color:#324152}
+html[data-theme="dark"] .d-maplegend .d-sw.lv0{background:#1d2733}
+html[data-theme="dark"] .d-maplegend .d-sw.lv1{background:#4a2531}
+html[data-theme="dark"] .d-maplegend .d-sw.lv3{background:#a43450}
+html[data-theme="dark"] .d-maplegend .d-sw.lv4{background:#d24a64}
+html[data-theme="dark"] .d-maplegend .d-sw.wish{background:#33290f;border-color:#f0c36a}
+
+/* 폴리곤 hover·active·선택 강조 */
+.d-svg .d-region{transition:filter .14s ease,stroke .14s ease,stroke-width .14s ease}
+.d-svg .d-region:hover{filter:brightness(.94) drop-shadow(0 1px 2px rgba(16,24,40,.28))}
+.d-svg .d-region:active{filter:brightness(.9)}
+.d-svg .d-region.on{stroke:#b32847;stroke-width:2.4px;filter:drop-shadow(0 2px 4px rgba(179,40,71,.35))}
+html[data-theme="dark"] .d-svg .d-region:hover{filter:brightness(1.18)}
+html[data-theme="dark"] .d-svg .d-region:active{filter:brightness(1.26)}
+html[data-theme="dark"] .d-svg .d-region.on{stroke:#ffb3c1;stroke-width:2.4px;filter:drop-shadow(0 0 4px rgba(255,154,174,.5))}
+.d-inset .d-region{transition:filter .14s ease,stroke .14s ease,stroke-width .14s ease}
+.d-inset .d-region:hover{filter:brightness(.94)}
+
+/* 선택 라벨·배지 대비 ≥4.5 */
+.d-sido-label.on,.d-maplabel.on{background:#b32847;color:#fff;border-color:#b32847}
+.d-sido-label .badge{background:#c22845;color:#fff}
+.d-sido-label.on .badge{background:#fff;color:#b32847}
+.d-maplabel .badge{background:#c22845;color:#fff}
+.d-maplabel.on .badge{background:#fff;color:#b32847}
+.d-sido-label.on .wstar,.d-maplabel.on .wstar{color:#ffe08a}
+html[data-theme="dark"] .d-sido-label.on,html[data-theme="dark"] .d-maplabel.on{background:#b32847;color:#fff;border-color:#b32847}
+html[data-theme="dark"] .d-sido-label.on .badge{background:#fff;color:#b32847}
+html[data-theme="dark"] .d-maplabel .badge{background:#c22845;color:#fff}
+html[data-theme="dark"] .d-maplabel.on .badge{background:#fff;color:#b32847}
+
+/* 2단계 상단 고정 「← 전국 지도로」 바 */
+#map-step2-bar{position:sticky;top:var(--d-top-h,55px);z-index:26;box-shadow:0 6px 16px rgba(25,31,40,.08)}
+#map-back-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #f3b8c3;background:#fff5f7;color:#a3203f;font-size:13px;font-weight:800;line-height:1.2;white-space:nowrap;flex:none;width:auto;text-align:center;cursor:pointer}
+#map-back-btn:hover{background:#fde8ed}
+#map-back-btn:active{transform:scale(.97)}
+html[data-theme="dark"] #map-step2-bar{box-shadow:0 6px 16px rgba(0,0,0,.32)}
+html[data-theme="dark"] #map-back-btn{background:#26161b;border-color:#5a3340;color:#ffb3c1}
+html[data-theme="dark"] #map-back-btn:hover{background:#3b2028}
+.d-detail-head{margin-bottom:6px}
+
+/* 지도 화면 안내문·칩·버튼 대비 */
+#d-mapview .d-step-pill{color:#a3203f}
+#d-mapview .d-mapcard-title small,#d-mapview .d-step2title small,#d-mapview .d-regionpanel-title .sub,#d-mapview .d-wishlist .sub,#d-mapview .d-wishbar-sub{color:#5a6674}
+#d-mapview .d-wishbar-title{color:#8a5a00}
+#d-mapview .d-mapmode button{color:#4e5968}
+#d-mapview .d-mapmode button.on{color:#b32847}
+#map-next-btn{background:#b32847;box-shadow:0 6px 16px rgba(179,40,71,.22)}
+#map-next-btn:hover{background:#9c2240}
+#map-next-btn:disabled{background:var(--gray);color:#57606b;box-shadow:none}
+html[data-theme="dark"] #d-mapview .d-step-pill{color:#ffb3c1}
+html[data-theme="dark"] #d-mapview .d-mapmode button{color:var(--sub)}
+html[data-theme="dark"] #d-mapview .d-mapmode button.on{color:#ffb3c1}
+html[data-theme="dark"] #d-mapview .d-mapcard-title small,html[data-theme="dark"] #d-mapview .d-step2title small,html[data-theme="dark"] #d-mapview .d-regionpanel-title .sub,html[data-theme="dark"] #d-mapview .d-wishlist .sub{color:var(--sub)}
+html[data-theme="dark"] #d-mapview .d-wishbar-title{color:#f0c36a}
+html[data-theme="dark"] #d-mapview .d-wishbar-sub{color:#b6c2cf}
+html[data-theme="dark"] #map-next-btn:disabled{background:#1a222c;color:#a9b6c4}
+
+/* 지역 패널 기록 카드 대비 (지도 화면 한정) */
+.d-regionpanel .chip.tag{background:#fde8ed;color:#a3203f}
+.d-regionpanel .chip.author{background:#eef1f5;color:#3d4856}
+.d-regionpanel .d-card-loc{color:#5a6674}
+.d-regionpanel .d-card-stars,.d-regionpanel .d-card-stars b{color:#8a5a00}
+html[data-theme="dark"] .d-regionpanel .chip.tag{background:#3b2028;color:#ffb3c1}
+html[data-theme="dark"] .d-regionpanel .chip.author{background:#1a222c;color:#b6c2cf}
+html[data-theme="dark"] .d-regionpanel .d-card-loc{color:var(--sub)}
+html[data-theme="dark"] .d-regionpanel .d-card-stars,html[data-theme="dark"] .d-regionpanel .d-card-stars b{color:#f0c36a}
+
+/* 빈 지역 안내 (기록 0건 — 새 기록 모달 자동 오픈 없음) */
+.d-region-empty{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;background:var(--surface);border:1px dashed var(--line);border-radius:16px;padding:26px 14px}
+.d-region-empty-ico{font-size:28px;line-height:1.1}
+.d-region-empty b{font-size:14px;font-weight:800;color:var(--text);line-height:1.4}
+.d-region-empty-sub{font-size:12px;font-weight:600;color:#5a6674;line-height:1.45;overflow-wrap:anywhere}
+html[data-theme="dark"] .d-region-empty-sub{color:var(--sub)}
+
+/* 전환 애니메이션 — GPU transform/opacity만 */
+@keyframes dMapStepFwd{from{opacity:0;transform:translate3d(16px,0,0) scale(.985)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@keyframes dMapStepBack{from{opacity:0;transform:translate3d(-16px,0,0) scale(.985)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@keyframes dMapPaneIn{from{opacity:0}to{opacity:1}}
+.d-mapstep.d-mapstep-fwd{animation:dMapStepFwd .26s cubic-bezier(.2,.7,.2,1)}
+.d-mapstep.d-mapstep-back{animation:dMapStepBack .26s cubic-bezier(.2,.7,.2,1)}
+.d-mappane.d-mappane-anim{animation:dMapPaneIn .2s ease}
+
+@media (max-width:760px){
+  .d-mapstatrow{gap:6px}
+  .d-mapstatrow .d-mapstat{padding:6px 9px;font-size:11.5px}
+  .d-mapstatrow .d-mapstat b{font-size:13px}
+  .d-mapstatrow .d-random-chip,.d-mapstatrow .d-overseas-chip{padding:7px 11px;font-size:12px}
+  .d-mapprogress{padding:11px 12px;border-radius:16px}
+  .d-maplegend{gap:5px 8px;font-size:10.5px;padding:7px 8px}
+  #map-step2-bar{flex-wrap:nowrap;gap:8px;padding:8px 10px;border-radius:16px}
+  #map-back-btn{min-height:38px;padding:0 12px;font-size:12.5px}
+  #map-step2-bar .d-step2title{flex:1 1 auto;min-width:0}
+  #map-step2-bar .d-step2title h3{font-size:14px}
+  #map-step2-bar .d-step2title small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .d-detail-head .d-mapcard-title h3{font-size:14.5px}
+  .d-sido-label{padding:3px 7px;min-height:26px}
+  .d-maplabel{min-height:24px;padding:2px 6px}
+  /* 시·군·구를 고르면 지역 패널이 sticky 바 아래로 올라올 수 있게 아래 여유 */
+  .d-mapview[data-step="2"]{padding-bottom:32vh}
+}
+@media (prefers-reduced-motion: reduce){
+  .d-mapstep.d-mapstep-fwd,.d-mapstep.d-mapstep-back,.d-mappane.d-mappane-anim{animation:none!important}
+  .d-svg .d-region,.d-inset .d-region,.d-mapprogress-bar i{transition:none!important}
+  #map-back-btn:active{transform:none}
+}
+
+/* v91 — 가고 싶은 곳(위시리스트) 카드·★ 대비 보강 (지도 화면 한정) */
+#d-mapview .d-wishlist .wstar,#d-mapview .d-sido-label .wstar,#d-mapview .d-maplabel .wstar{color:#8a5a00}
+#d-mapview .d-sido-label.on .wstar,#d-mapview .d-maplabel.on .wstar{color:#ffe08a}
+#d-mapview .d-wish-card-region{color:#8a5a00}
+#d-mapview .d-wish-card-meta{color:#5a6674}
+#d-mapview .d-wish-conv{background:#b32847;color:#fff}
+#d-mapview .d-wish-conv:hover{background:#9c2240}
+#d-mapview .d-wish-del{background:#fdecee;color:#b3202c}
+html[data-theme="dark"] #d-mapview .d-wishlist .wstar,html[data-theme="dark"] #d-mapview .d-sido-label .wstar,html[data-theme="dark"] #d-mapview .d-maplabel .wstar{color:#f0c36a}
+html[data-theme="dark"] #d-mapview .d-sido-label.on .wstar,html[data-theme="dark"] #d-mapview .d-maplabel.on .wstar{color:#ffe08a}
+html[data-theme="dark"] #d-mapview .d-wish-card-region{color:#f0c36a}
+html[data-theme="dark"] #d-mapview .d-wish-card-meta{color:var(--sub)}
+html[data-theme="dark"] #d-mapview .d-wish-conv{background:#b32847;color:#fff}
+html[data-theme="dark"] #d-mapview .d-wish-del{background:#3a1f24;color:#ffb3b9}
+html[data-theme="dark"] #d-mapview .d-wish-rand-btn{color:#f0c36a}

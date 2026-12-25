@@ -4251,6 +4251,8 @@
     mapSidoPrev: null,            // 해외 패널을 닫거나 Step 2에서 돌아올 때 되돌아갈 국내 시·도
     mapSigungu: null,             // Step 2에서 선택한 시·군·구 이름
     mapFocusMem: null,            // 저장·상세에서 지도로 이동할 때 강조할 기록 id
+    mapAnim: '',                  // v91 — 1↔2단계 들어오는 전환: 'fwd' | 'back' | ''
+    mapModeAnim: false,           // v91 — 색칠 지도 ↔ 다녀온 핀 보기 전환 페이드
     loginErr: '', loginBusy: false,
     userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
@@ -4400,7 +4402,7 @@
     }
     // ④ 지도 2단계 → 1단계(전국 시·도 지도)
     if (mapActive() && S.mapStep === 2 && S.mapSido && S.mapSido !== OVERSEAS) {
-      S.mapStep = 1; S.mapSigungu = null; S.mapFocusMem = null;
+      S.mapStep = 1; S.mapSigungu = null; S.mapFocusMem = null; S.mapAnim = 'back';
       render(); scrollElTop($('#map-step-1'), 10);
       return;
     }
@@ -5941,7 +5943,7 @@
   /* 전국 지도 라벨 위치(지도 단위) — 작은 시·도는 지시선으로 연결해 겹치지 않게 배치 */
   const SIDO_LABEL_POS = { // 2026 시·도 코드(전남광주통합특별시 포함 16개)
     '11': [338, 148], '26': [640, 592], '27': [552, 452], '28': [190, 165], '12': [305, 640], '30': [330, 412], '31': [648, 512],
-    '36': [310, 342], '41': [400, 232], '51': [530, 120], '43': [455, 298], '44': [232, 326], '52': [350, 468],
+    '36': [333, 340], '41': [400, 232], '51': [530, 120], '43': [455, 298], '44': [232, 326], '52': [358, 490],
     '47': [605, 330], '48': [478, 585], '50': [274, 862],
   };
 
@@ -6106,12 +6108,25 @@
     }
     return { sido, sigungu, visitedSido: sido.size, visitedSigungu: sigungu.size, overseas, wishSido, wishSigungu, wishTotal };
   }
-  function regionLevel(n) { return n >= 5 ? 'lv4' : n >= 3 ? 'lv3' : n >= 2 ? 'lv2' : n >= 1 ? 'lv1' : 'lv0'; }
+  /* v91 — 색칠 단계: 안 가본 곳(0) / 1회(lv1) / 2~3회(lv3) / 4회+(lv4) — 범례(mapLegendHTML)와 같은 구간 */
+  function regionLevel(n) { return n >= 4 ? 'lv4' : n >= 2 ? 'lv3' : n >= 1 ? 'lv1' : 'lv0'; }
   function pct(v, total) { return (Math.max(0, Math.min(100, v / total * 100))).toFixed(2); }
   function stageStyle(vb) {
     const ar = (vb[2] / vb[3]).toFixed(4);
     return `--ar:${ar};--vbw:${vb[2]};--vbh:${vb[3]};aspect-ratio:${vb[2]} / ${vb[3]};max-width:calc(var(--map-maxh, 520px) * ${ar});`;
   }
+  /* v91 — 전체 시·군·구 수(254) · 진행률 문구 · 범례(1·2단계 공용) */
+  const MAP_TOTAL_SIGUNGU = SIDO_LIST.reduce((n, s) => { const d = KOREA.detail[s.code]; return n + (d && d.sigungu ? d.sigungu.length : 0); }, 0) || 254;
+  function mapPctText(v, total) {
+    const p = total ? (v / total * 100) : 0;
+    const r = Math.round(p * 10) / 10;
+    return (Math.abs(r - Math.round(r)) < 1e-9 ? String(Math.round(r)) : r.toFixed(1)) + '%';
+  }
+  function mapLegendHTML() {
+    return `<div class="d-maplegend" id="map-legend" role="list" aria-label="색칠 범례"><span class="d-lg" role="listitem"><i class="d-sw lv0" aria-hidden="true"></i>안 가본 곳</span><span class="d-lg" role="listitem"><i class="d-sw lv1" aria-hidden="true"></i>1회</span><span class="d-lg" role="listitem"><i class="d-sw lv3" aria-hidden="true"></i>2~3회</span><span class="d-lg" role="listitem"><i class="d-sw lv4" aria-hidden="true"></i>4회+</span><span class="d-lg" role="listitem"><i class="d-sw wish" aria-hidden="true"></i>★ 가고 싶은 곳</span></div>`;
+  }
+  /* v91 — 1단계 ↔ 2단계 전환 시 들어오는 단계에만 붙이는 페이드·스케일 클래스 */
+  let mapStepAnimCls = '';
 
   function ensureMapSelection() {
     if (S.mapSido === OVERSEAS) { S.mapSigungu = null; S.mapStep = 1; return; }
@@ -6171,22 +6186,25 @@
       }).join('');
       return `<div class="d-inset" style="width:${w}px"><div class="d-inset-title">${esc(ins.label)}</div><svg viewBox="0 0 ${ins.width} ${ins.height}" style="width:${Math.round(w * 0.86)}px;aspect-ratio:${ins.width} / ${ins.height}" role="img" aria-label="${esc(ins.label)}">${pieces}</svg></div>`;
     }).join('');
-    return `<div class="d-mapstep" id="map-step-2" data-step="2">
+    return `<div class="d-mapstep${mapStepAnimCls}" id="map-step-2" data-step="2">
       <div class="d-step2bar d-mapcard-wide" id="map-step2-bar">
-        <button type="button" class="d-backbtn" data-act="map-back" id="map-back-btn">← 전국 시·도로 돌아가기</button>
+        <button type="button" class="d-backbtn" data-act="map-back" id="map-back-btn" aria-label="전국 시·도 지도로 돌아가기">← 전국 지도로</button>
         <div class="d-step2title"><h3 id="map-step2-sido"><span class="d-step-pill">2단계</span> 📍 ${esc(sidoName)}</h3><small>${d.sigungu.length}개 시·군·구 · 다녀온 곳 ${visited}곳 · 기록 ${sidoMem}개${sidoWish ? ` · ★ 가고 싶은 곳 ${sidoWish}곳` : ''}</small></div>
-        <select class="select d-map-select" id="map-sigungu-sel" data-change="map-sigungu" aria-label="시·군·구 선택">
-          <option value="">시·군·구 선택</option>
-          ${d.sigungu.map(g => `<option value="${esc(g.name)}" ${S.mapSigungu === g.name ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
-        </select>
       </div>
       <section class="d-mapcard d-mapcard-wide" id="map-card-detail">
+        <div class="d-mapcard-head d-detail-head">
+          <div class="d-mapcard-title"><h3>시·군·구 지도</h3><small>지역을 누르면 아래에 기록이 모여요</small></div>
+          <select class="select d-map-select" id="map-sigungu-sel" data-change="map-sigungu" aria-label="시·군·구 선택">
+            <option value="">시·군·구 선택</option>
+            ${d.sigungu.map(g => `<option value="${esc(g.name)}" ${S.mapSigungu === g.name ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+          </select>
+        </div>
         <div class="d-mapstage d-mapstage-detail" id="detail-stage" data-vb="${vb.join(',')}" data-sido="${esc(sidoName)}" style="${stageStyle(vb)}">
           <svg class="d-svg" id="detail-map" viewBox="${vb.join(' ')}" role="img" aria-label="${esc(sidoName)} 시·군·구 지도">${paths}</svg>
           <div class="d-maplabels" id="detail-labels"></div>
           ${insets}
         </div>
-        <div class="d-maplegend">색이 진할수록 기록이 많아요 · 이름이 가려진 작은 지역은 탭해 보세요 · <span class="d-lg"><i class="d-sw wish"></i>★ 가고 싶은 곳</span></div>
+        ${mapLegendHTML()}
       </section>
       ${regionPanelHTML(c)}
     </div>`;
@@ -6216,7 +6234,7 @@
           <div class="d-regionpanel-title"><h2 id="map-region-title">📍 ${esc(full)}</h2><span class="sub" id="map-region-count">${list.length ? `기록 ${list.length}개` : '아직 기록 없음'}</span></div>
         </div>
         ${wishBarHTML(sidoName, sg)}
-        <div id="map-region-list">${list.length ? list.map(memoryCardHTML).join('') : `<div class="card"><div class="empty" style="padding:24px 14px"><span class="big">💝</span>${esc(full)}에 아직 남긴 기록이 없어요</div></div>`}</div>
+        <div id="map-region-list">${list.length ? list.map(memoryCardHTML).join('') : `<div class="d-region-empty" id="map-region-empty"><span class="d-region-empty-ico" aria-hidden="true">🗺️</span><b>아직 다녀온 기록이 없어요</b><span class="d-region-empty-sub">${esc(full)}에 남긴 기록이 생기면 여기에 모여요</span></div>`}</div>
       </section>`;
   }
 
@@ -6231,13 +6249,26 @@
 
   function mapStatsHTML(c) {
     const isOv = S.mapSido === OVERSEAS;
+    /* v91 — 진행률 요약 카드: 다녀온 시·군·구 N / 254곳 · X% + 진행률 바 (GPU transform:scaleX) */
+    const total = MAP_TOTAL_SIGUNGU;
+    const visitedSg = Math.max(0, Math.min(total, c.visitedSigungu));
+    const pctTxt = mapPctText(visitedSg, total);
+    const frac = total ? visitedSg / total : 0;
     return `<div class="d-mapstats" id="map-stats">
-        <div class="d-mapstat" id="map-stat-sido">다녀온 시·도 <b>${c.visitedSido}</b> / 16</div>
-        <div class="d-mapstat" id="map-stat-sigungu">다녀온 시·군·구 <b>${c.visitedSigungu}</b>곳</div>
-        ${c.wishTotal ? `<div class="d-mapstat" id="map-stat-wish">가고 싶은 곳 <b>${c.wishTotal}</b>곳</div>` : ''}
-        <div class="d-mapstat" id="map-stat-overseas">해외 <b>${c.overseas}</b>곳</div>
-        <button type="button" class="d-random-chip" data-act="random-open" id="map-random-btn" aria-label="주말 어디 갈까? 미방문 지역 랜덤 뽑기">🎲 어디 갈까?</button>
-        <button type="button" class="d-overseas-chip${isOv ? ' on' : ''}" data-act="map-overseas" id="map-overseas-chip" aria-pressed="${isOv}">✈️ 해외</button>
+        <div class="d-mapprogress" id="map-progress-card">
+          <div class="d-mapprogress-head">
+            <span class="d-mapprogress-lab">다녀온 시·군·구</span>
+            <span class="d-mapprogress-val" id="map-stat-sigungu"><b id="map-progress-visited">${visitedSg}</b> / ${total}곳 · <b class="d-mapprogress-pct" id="map-progress-pct">${pctTxt}</b></span>
+          </div>
+          <div class="d-mapprogress-bar" id="map-progress-bar" role="progressbar" aria-label="다녀온 시·군·구 진행률" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${visitedSg}" aria-valuetext="${visitedSg} / ${total}곳 · ${pctTxt}"><i id="map-progress-fill" style="transform:scaleX(${frac.toFixed(4)})"></i></div>
+        </div>
+        <div class="d-mapstatrow" id="map-stat-row">
+          <span class="d-mapstat" id="map-stat-sido">다녀온 시·도 <b>${c.visitedSido}</b> / 16</span>
+          ${c.wishTotal ? `<span class="d-mapstat" id="map-stat-wish">가고 싶은 곳 <b>${c.wishTotal}</b>곳</span>` : ''}
+          <span class="d-mapstat" id="map-stat-overseas">해외 <b>${c.overseas}</b>곳</span>
+          <button type="button" class="d-random-chip" data-act="random-open" id="map-random-btn" aria-label="주말 어디 갈까? 미방문 지역 랜덤 뽑기">🎲 어디 갈까?</button>
+          <button type="button" class="d-overseas-chip${isOv ? ' on' : ''}" data-act="map-overseas" id="map-overseas-chip" aria-pressed="${isOv}">✈️ 해외</button>
+        </div>
       </div>`;
   }
 
@@ -6251,7 +6282,7 @@
     const info = sel
       ? `<div class="d-stepinfo" id="map-step1-info"><b id="map-step1-sido">📍 ${esc(sel)}</b><span id="map-step1-sub">다녀온 시·군·구 ${visitedSg}곳 · 기록 ${memCount}개${wishCount ? ` · ★ 가고 싶은 곳 ${wishCount}곳` : ''}</span></div>`
       : `<div class="d-stepinfo is-empty" id="map-step1-info"><b id="map-step1-sido">시·도를 선택하세요</b><span id="map-step1-sub">지도에서 시·도를 누르거나 드롭다운에서 고르면 시·군·구 지도로 이어져요</span></div>`;
-    return `<div class="d-mapstep" id="map-step-1" data-step="1">
+    return `<div class="d-mapstep${mapStepAnimCls}" id="map-step-1" data-step="1">
         <section class="d-mapcard d-mapcard-wide" id="map-card-sido">
           <div class="d-mapcard-head">
             <div class="d-mapcard-title"><h3><span class="d-step-pill">1단계</span> 전국 시·도 선택</h3><small>시·도를 누르거나 드롭다운에서 고르세요</small></div>
@@ -6261,7 +6292,7 @@
             </select>
           </div>
           ${sidoMapHTML(c)}
-          <div class="d-maplegend"><span class="d-lg"><i class="d-sw lv0"></i>안 가본 곳</span><span class="d-lg"><i class="d-sw lv1"></i>1</span><span class="d-lg"><i class="d-sw lv3"></i>2~4</span><span class="d-lg"><i class="d-sw lv4"></i>5+</span><span class="d-lg"><i class="d-sw wish"></i>★ 가고 싶은 곳</span></div>
+          ${mapLegendHTML()}
         </section>
         ${isOv ? `<section class="d-mapcard d-mapcard-wide" id="map-card-overseas">${overseasPanelHTML()}</section>` : `<div class="d-stepbar d-mapcard-wide" id="map-step1-bar">
           ${info}
@@ -6316,9 +6347,18 @@
     const c = mapCounts();
     const step = (S.mapStep === 2 && S.mapSido && S.mapSido !== OVERSEAS && SIDO_SET.has(S.mapSido)) ? 2 : 1;
     const mode = S.mapMode === 'pins' ? 'pins' : 'color';
+    /* v91 — 1↔2단계 들어오는 페이드·스케일(한 번만 소비) · 보기 탭 전환 페이드 */
+    mapStepAnimCls = S.mapAnim === 'fwd' ? ' d-mapstep-fwd' : S.mapAnim === 'back' ? ' d-mapstep-back' : '';
+    S.mapAnim = '';
+    const body = mode === 'pins' ? pinsViewHTML() : `${mapStatsHTML(c)}${step === 2 ? detailMapCardHTML(c) : mapStep1HTML(c)}${wishListHTML(c)}`;
+    mapStepAnimCls = '';
+    const paneAnim = S.mapModeAnim ? ' d-mappane-anim' : '';
+    S.mapModeAnim = false;
     return `<div class="d-mapview" id="d-mapview" data-step="${step}" data-mode="${mode}">
         ${pinsMapModeTabsHTML(mode)}
-        ${mode === 'pins' ? pinsViewHTML() : `${mapStatsHTML(c)}${step === 2 ? detailMapCardHTML(c) : mapStep1HTML(c)}${wishListHTML(c)}`}
+        <div class="d-mappane${paneAnim}" id="map-pane" data-mode="${mode}">
+          ${body}
+        </div>
       </div>`;
   }
 
@@ -6352,10 +6392,21 @@
     }
   }
   /* 요소 상단을 고정 헤더 바로 아래(여유 gap)에 오도록 부드럽게 스크롤 */
+  /* v91 — 2단계 `← 전국 지도로` 바(#map-step2-bar)는 상단에 sticky 로 붙는다.
+     그 바 아래에 있는 요소로 스크롤할 때는 sticky 바 높이까지 비켜 준다. */
+  function mapStickyTopFor(el) {
+    const base = mapViewportMetrics().top;
+    const s2 = $('#map-step2-bar');
+    if (!s2 || !el) return base;
+    if (s2 === el || s2.contains(el) || el.contains(s2)) return base;
+    const r = s2.getBoundingClientRect();
+    if (!r.height || !r.width) return base;
+    return base + r.height + 8;
+  }
   function scrollElTop(el, gap) {
     if (!el) return;
-    const m = mapViewportMetrics();
-    smoothScrollToY(window.scrollY + el.getBoundingClientRect().top - m.top - (gap == null ? 10 : gap));
+    const top = mapStickyTopFor(el);
+    smoothScrollToY(window.scrollY + el.getBoundingClientRect().top - top - (gap == null ? 10 : gap));
   }
   /* 요소가 보이는 영역 안에 이미 다 들어와 있으면 가만히 두고, 가려진 만큼만 최소로 부드럽게 보여 줌 */
   function revealElIfClipped(el, opts) {
@@ -17257,7 +17308,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'map-mode': {
         const v = el.dataset.val === 'pins' ? 'pins' : 'color';
         if (S.mapMode === v) break;
-        S.mapMode = v; S.pinsSelected = null;
+        S.mapMode = v; S.pinsSelected = null; S.mapModeAnim = true; // v91 — 보기 전환 페이드
         if (v !== 'pins') pinsNearbyReset(); // v71 — 색칠 지도로 돌아가면 가까운 순 상태 정리
         if (S.fabOpen) setFabOpen(false);
         keepScrollRender();
@@ -17970,6 +18021,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         S.mapSidoPrev = sido;
         S.mapStep = 2;
         S.mapFocusMem = null;
+        S.mapAnim = 'fwd';
         pushHist('map2');
         render();
         scrollElTop($('#map-step-2'), 10);
@@ -17978,13 +18030,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'map-next': {
         const sido = S.mapSido;
         if (!sido || sido === OVERSEAS || !SIDO_SET.has(sido)) break;
-        S.mapStep = 2; S.mapSigungu = null; S.mapFocusMem = null; S.mapSidoPrev = sido;
+        S.mapStep = 2; S.mapSigungu = null; S.mapFocusMem = null; S.mapSidoPrev = sido; S.mapAnim = 'fwd';
         pushHist('map2');
         render(); scrollElTop($('#map-step-2'), 10);
         break;
       }
       case 'map-back': {
-        S.mapStep = 1; S.mapSigungu = null; S.mapFocusMem = null;
+        S.mapStep = 1; S.mapSigungu = null; S.mapFocusMem = null; S.mapAnim = 'back';
         render(); scrollElTop($('#map-step-1'), 10);
         break;
       }
@@ -19549,6 +19601,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     window.__ourlogV90 = {
       regionPanelHTML, overseasPanelHTML, selectSigunguFlow, regionMemoriesCount,
       FAB_TIMELINE_MAIN, FAB_TIMELINE_AUX, FAB_TRIP_ITEMS, mapViewHTML, pinsMapModeTabsHTML,
+    };
+    /* v91 — 🗺️ 색칠 지도 완성도·흐름 검증용 읽기 전용 훅 */
+    window.__ourlogV91 = {
+      MAP_TOTAL_SIGUNGU, mapPctText, regionLevel, mapLegendHTML, mapStatsHTML, mapViewHTML, mapStep1HTML, detailMapCardHTML,
+      mapStickyTopFor, scrollElTop, layoutDetailLabels,
+      mapAnim: () => S.mapAnim, mapModeAnim: () => !!S.mapModeAnim,
     };
     /* v84 — 🔔 알림 설정·알림함 필터·푸시 준비 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV84 = Object.assign(window.__ourlogV84 || {}, {
