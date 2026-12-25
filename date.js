@@ -4920,14 +4920,14 @@
     if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
     const a = await analyzePhotoFiles(list);
     const m = meta || {};
-    const base = a.notice || { kind: 'nogps', text: NOGPS_NOTICE_TEXT, diag: '' };
+    const base = photoNoticeWithTime(a.notice || { kind: 'nogps', text: NOGPS_NOTICE_TEXT, diag: '' }, a.startTime);
     const notice = Object.assign({}, base, { text: `📲 공유된 사진 ${list.length}장을 첨부했어요 · ${base.text || ''}`.replace(/\s+$/, '') });
     if (S.memView !== 'timeline' || mapActive()) { S.memView = 'timeline'; S.tripSub = 'trip'; }
     render();
     try { window.scrollTo(0, 0); } catch (e) { }
     openMemoryEdit(null, {
       sido: a.sido, sigungu: a.sigungu,
-      start_date: a.startDate || todayKST(), end_date: a.endDate,
+      start_date: a.startDate || todayKST(), end_date: a.endDate, time: a.startTime || '',
       title: shareCleanTitle(m.title, list),
       memo: shareCleanText(m.text),
       photoNotice: notice,
@@ -10854,6 +10854,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const d = uniDraftOf(f); if (!d || d.busy) return true;
     const k = el.dataset.uni;
     uniSetField(f, k, el.value);
+    if (k === 'time') { d.timeTouched = true; d.timeAutoVal = ''; } // v89 — 사용자가 시간을 직접 입력/수정했으면 사진 분석으로 다시 덮어쓰지 않는다
     if (k === 'sido' || k === 'sigungu' || k === 'address' || k === 'place') {
       const hint = document.getElementById(f + '-place-hint');
       if (hint) hint.innerHTML = uniPlaceHintHTML(f, d);
@@ -15304,6 +15305,21 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
 
   /* ═══════════════ memory draft ═══════════════ */
+  /* v89 — 사진 EXIF·파일명에서 읽은 촬영 시각(HH:MM)을 새 기록 폼의 시간 칸에 자동 입력한다.
+     · 시간 칸이 비어 있으면(또는 지금 값이 자동으로 넣었던 값 그대로면) 채운다.
+     · 사용자가 직접 입력·수정한 값(timeTouched 또는 다른 값)은 절대 덮어쓰지 않는다. */
+  function normHHMM(v) {
+    const s = String(v || '').trim();
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '';
+  }
+  function applyPhotoTimeToDraft(d, hhmm) {
+    const t = normHHMM(hhmm);
+    if (!d || !t || d.id) return false;
+    if (d.timeTouched) return false;
+    if (d.time && d.time !== d.timeAutoVal) return false;
+    d.time = t; d.timeAutoVal = t;
+    return true;
+  }
   function openMemoryEdit(memId, opts) {
     const mem = memId ? S.data.memories.find(m => m.id === memId) : null;
     const o = opts || {};
@@ -15334,7 +15350,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       rating: mx.rating || 0,
       review: mx.review || '',
       revisit: mx.revisit || '',
-      time: mx.time || '',
+      time: mem ? (mx.time || '') : (normHHMM(o.time) || ''), // v89 — 새 기록이면 사진 촬영 시각(opts.time)으로 시작
+      timeAutoVal: mem ? '' : (normHHMM(o.time) || ''), // v89 — 자동으로 채운 값(사용자가 고치면 덮어쓰기 금지)
+      timeTouched: false,
       advOpen: !!mem, // (v67 잔존 키 — v79 통일 폼은 사용하지 않음)
       /* v79 — 통일 폼 키: 비용 · 숙소 체크아웃 시각·예약정보 */
       amount: mm.amount ? String(mm.amount) : '', checkOutTime: mm.endTime || '', stayType: mm.stayType || '',
@@ -15470,11 +15488,38 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function isExifApp1(buf, s, end) {
     return end - s >= 6 && buf[s] === 0x45 && buf[s + 1] === 0x78 && buf[s + 2] === 0x69 && buf[s + 3] === 0x66 && buf[s + 4] === 0x00 && buf[s + 5] === 0x00;
   }
+  /* v89 — 파일 이름에서 촬영 날짜·시각을 읽는 폴백(EXIF 가 없거나 시각이 비었을 때만).
+     지원: 20261225_143022 · 20261225_1430 · IMG_20261225_143022 · PXL_20261225_143022123 · Screenshot_2026-12-25-14-30-22
+          · 2026-12-25 14.30.22 · 20261225(날짜만 → 시간 없음)
+     ※ 파일의 단순 lastModified(다운로드·공유·복사 시각)는 촬영 시각이 아니므로 여기서 쓰지 않는다. */
+  function parseDateTimeFromFilename(name) {
+    const base = String(name || '').replace(/^.*[\\/]/, '');
+    if (!base) return { date: '', time: '' };
+    const m = /(?:^|[^\d])((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[-_. T]?([01]\d|2[0-3])[-_.:]?([0-5]\d)(?:[-_.:]?[0-5]\d(?:\d{1,3})?)?)?(?!\d)/.exec(base);
+    if (!m) return { date: '', time: '' };
+    const y = +m[1], mo = +m[2], da = +m[3];
+    const dt = new Date(Date.UTC(y, mo - 1, da));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== da) return { date: '', time: '' };
+    return { date: `${m[1]}-${m[2]}-${m[3]}`, time: (m[4] && m[5]) ? `${m[4]}:${m[5]}` : '' };
+  }
+  function exifTimeValid(v) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')); }
+  /* EXIF 결과에 파일명 폴백을 합친다 — EXIF 날짜·시각이 우선, EXIF 가 비면 파일명(날짜가 같을 때만 시각도 파일명에서) */
+  function exifWithFilenameFallback(ex, file) {
+    const base = Object.assign({ date: '', time: '', lat: null, lng: null, diag: null }, ex || {});
+    let date = base.date || '', time = exifTimeValid(base.time) ? base.time : '';
+    const src = date ? 'exif' : '';
+    if (!date || !time) {
+      const fn = parseDateTimeFromFilename(file && file.name);
+      if (fn.date && !date) { date = fn.date; time = fn.time || ''; }
+      else if (fn.date && date && !time && fn.date === date && fn.time) time = fn.time;
+    }
+    return Object.assign(base, { date, time, dateSrc: src || (date ? 'filename' : '') });
+  }
   async function readExifFromFile(file) {
     const bytes = (file && file.size) || 0;
     let fmt = '기타';
     try {
-      if (!file || !file.size) return { date: '', lat: null, lng: null, diag: { format: '기타', bytes: 0, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } };
+      if (!file || !file.size) return exifWithFilenameFallback({ date: '', time: '', lat: null, lng: null, diag: { format: '기타', bytes: 0, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } }, file);
       let head = new Uint8Array(await file.slice(0, Math.min(file.size, 384 * 1024)).arrayBuffer());
       fmt = sniffImageFormat(head, file);
       if (fmt === 'JPEG') {
@@ -15484,17 +15529,17 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           scan = new Uint8Array(await file.slice(0, Math.min(file.size, 16 * 1024 * 1024)).arrayBuffer());
           r = parseExifFromJpeg(scan);
         }
-        return { date: r.date || '', time: r.time || '', lat: r.lat, lng: r.lng, diag: { format: 'JPEG', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, gpsZero: !!r.gpsZero, tiffBad: !!r.tiffBad } };
+        return exifWithFilenameFallback({ date: r.date || '', time: r.time || '', lat: r.lat, lng: r.lng, diag: { format: 'JPEG', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, gpsZero: !!r.gpsZero, tiffBad: !!r.tiffBad } }, file);
       }
       if (fmt === 'HEIC') {
         const full = new Uint8Array(await file.arrayBuffer());
         const r = parseExifFromHeic(full);
-        return { date: r.date || '', time: r.time || '', lat: r.lat, lng: r.lng, diag: { format: 'HEIC', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, gpsZero: !!r.gpsZero, tiffBad: !!r.tiffBad } };
+        return exifWithFilenameFallback({ date: r.date || '', time: r.time || '', lat: r.lat, lng: r.lng, diag: { format: 'HEIC', bytes, hasExif: !!r.hasExif, hasGpsTag: !!r.hasGpsTag, gpsZero: !!r.gpsZero, tiffBad: !!r.tiffBad } }, file);
       }
-      // PNG · WEBP · 기타 — EXIF 미지원 → 우아하게 폴백(위치·날짜 없음, 진단에 포맷·크기만 표시)
-      return { date: '', time: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } };
+      // PNG · WEBP · 기타 — EXIF 미지원 → 파일명 폴백만, 없으면 위치·날짜 없음(진단에 포맷·크기만 표시)
+      return exifWithFilenameFallback({ date: '', time: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } }, file);
     } catch (e) {
-      return { date: '', time: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } };
+      return exifWithFilenameFallback({ date: '', time: '', lat: null, lng: null, diag: { format: fmt, bytes, hasExif: false, hasGpsTag: false, gpsZero: false, tiffBad: false } }, file);
     }
   }
 
@@ -15828,11 +15873,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       return `${m[1]}-${m[2]}-${m[3]}`;
     };
     const hmsOf = v => { // v48 — 촬영 시각(HH:MM) 만 별도로 읽는다(사진 묶음 자동 그룹핑용)
+      /* v89 🐛 — 연도는 캡처하지 않으므로 그룹은 m[1]=월 m[2]=일 m[3]=시 m[4]=분 이다.
+         v48~v88 은 m[4]:m[5](분:undefined) 로 읽어 '05:undefined' 같은 깨진 값이 되어 EXIF 촬영 시각이 통째로 버려졌다. */
       const m = /^\d{4}[:\-\/.](\d{2})[:\-\/.](\d{2})[ T](\d{2}):(\d{2})/.exec(String(v || '').trim());
       if (!m) return '';
-      const hh = +m[4], mi = +m[5];
-      if (hh < 0 || hh > 23 || mi < 0 || mi > 59) return '';
-      return `${m[4]}:${m[5]}`;
+      const hh = +m[3], mi = +m[4];
+      if (!(hh >= 0 && hh <= 23 && mi >= 0 && mi <= 59)) return '';
+      return `${m[3]}:${m[4]}`;
     };
     const s3 = str(ex[0x9003]), s4 = str(ex[0x9004]), s0d = str(d0[0x0132]);
     const dk = (ymd(s3) ? s3 : (ymd(s4) ? s4 : s0d));
@@ -15895,6 +15942,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const dates = metas.map(m => m && m.date).filter(Boolean).sort();
     const startDate = dates.length ? dates[0] : '';
     const endDate = dates.length && dates[dates.length - 1] !== dates[0] ? dates[dates.length - 1] : '';
+    /* v89 — 대표 날짜(startDate)와 짝을 이루는 가장 이른 촬영 시각(HH:MM) — 여러 장이면 그 날짜 사진들의 시각 중 가장 이른 것(예: 14:35·12:10 → 12:10) */
+    const startTimes = metas.filter(m => m && m.date && m.date === startDate && exifTimeValid(m.time)).map(m => m.time).sort();
+    const startTime = startTimes.length ? startTimes[0] : '';
     let sido = '', sigungu = '', notice;
     if (gps) {
       const geo = reverseGeocodeKR(gps.lat, gps.lng);
@@ -15911,7 +15961,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (diag && list.length > 1) diag += ` · 외 ${list.length - 1}장`;
       notice = { kind: 'nogps', text: NOGPS_NOTICE_TEXT, diag };
     }
-    return { sido, sigungu, startDate, endDate, notice, hasGps: !!gps };
+    return { sido, sigungu, startDate, startTime, endDate, notice, hasGps: !!gps };
+  }
+  /* v89 — 새 기록 폼 안내 한 줄 끝에 "🕒 촬영 시각 HH:MM 자동 입력"을 짧게 붙인다(시간 칸이 실제로 채워졌을 때만) */
+  function photoNoticeWithTime(notice, appliedTime) {
+    if (!notice) return null;
+    const t = exifTimeValid(appliedTime) ? appliedTime : '';
+    if (!t) return notice;
+    return Object.assign({}, notice, { text: `${String(notice.text || '').replace(/\s+$/, '')}${notice.text ? ' · ' : ''}🕒 촬영 시각 ${t} 자동 입력` });
   }
 
   /* 📷 사진으로 등록하기: 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)을 자동 채우고
@@ -15920,7 +15977,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const list = Array.from(files || []).filter(isImageFile);
     if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
     const a = await analyzePhotoFiles(list);
-    openMemoryEdit(null, { sido: a.sido, sigungu: a.sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, photoNotice: a.notice });
+    openMemoryEdit(null, { sido: a.sido, sigungu: a.sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, time: a.startTime || '', photoNotice: photoNoticeWithTime(a.notice, a.startTime) });
     await addPhotoFiles(list);
     // v37: 사진 첨부 후 제목 입력란 자동 포커스 제거
   }
@@ -15935,7 +15992,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (S.draft !== d) return;
     if (a.startDate) { d.start_date = a.startDate; d.end_date = a.endDate; }
     if (a.hasGps) { d.sido = a.sido; d.sigungu = a.sigungu; }
-    d.photoNotice = a.notice;
+    /* v89 — 시간 칸이 비어 있거나 자동으로 넣었던 값 그대로일 때만 촬영 시각으로 채운다(사용자가 직접 고친 값은 유지) */
+    const timeApplied = applyPhotoTimeToDraft(d, a.startTime);
+    d.photoNotice = photoNoticeWithTime(a.notice, timeApplied ? a.startTime : '');
     for (const p of d.newPhotos || []) { try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { } }
     d.newPhotos = [];
     renderModal();
@@ -16001,7 +16060,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const list = Array.from(files || []).filter(isImageFile);
     if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
     const [geoRes, exifRes] = await Promise.allSettled([geoPositionOnce(GEO_OPTS), analyzePhotoFiles(list)]);
-    const a = (exifRes.status === 'fulfilled' && exifRes.value) ? exifRes.value : { sido: '', sigungu: '', startDate: '', endDate: '', notice: null, hasGps: false };
+    const a = (exifRes.status === 'fulfilled' && exifRes.value) ? exifRes.value : { sido: '', sigungu: '', startDate: '', startTime: '', endDate: '', notice: null, hasGps: false };
     let sido = a.sido, sigungu = a.sigungu, notice = a.notice;
     if (geoRes.status === 'fulfilled' && geoRes.value) {
       const reg = geoDraftRegion(geoRes.value.lat, geoRes.value.lng);
@@ -16011,7 +16070,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     } else {
       notice = { kind: 'nogps', text: CAMERA_NOLOC_TEXT, diag: (a.notice && a.notice.diag) || '', repick: false };
     }
-    openMemoryEdit(null, { sido, sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, photoNotice: notice });
+    openMemoryEdit(null, { sido, sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, time: a.startTime || '', photoNotice: photoNoticeWithTime(notice, a.startTime) });
     await addPhotoFiles(list);
     // v37: 사진 첨부 후 제목 입력란 자동 포커스 제거
   }
@@ -19483,6 +19542,20 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       sharePending: () => (S.sharePending ? Object.assign({}, S.sharePending) : null),
       modalType: () => (S.modal ? S.modal.type : ''),
       draftInfo: () => (S.draft ? { title: S.draft.title, memo: S.draft.memo, start_date: S.draft.start_date, end_date: S.draft.end_date, sido: S.draft.sido, sigungu: S.draft.sigungu, newPhotos: (S.draft.newPhotos || []).length, compressing: !!S.draft.compressing, photoNotice: S.draft.photoNotice ? Object.assign({}, S.draft.photoNotice) : null } : null),
+    };
+    /* v89 — 🕒 사진 EXIF·파일명 촬영 시각 자동 입력 단위 검증용 훅(동작·저장 없음) */
+    window.__ourlogV89 = {
+      parseDateTimeFromFilename, exifWithFilenameFallback, exifTimeValid, normHHMM, applyPhotoTimeToDraft,
+      readExifFromFile, analyzePhotoFiles, photoNoticeWithTime, parseExifFromJpeg,
+      importPhotosWithExif, importSharedPhotos, importCameraPhotos, reanalyzePhotosForDraft,
+      draftInfo: () => (S.draft ? {
+        id: S.draft.id || null, title: S.draft.title, memo: S.draft.memo,
+        start_date: S.draft.start_date, end_date: S.draft.end_date, time: S.draft.time || '',
+        timeAutoVal: S.draft.timeAutoVal || '', timeTouched: !!S.draft.timeTouched,
+        sido: S.draft.sido, sigungu: S.draft.sigungu, newPhotos: (S.draft.newPhotos || []).length,
+        compressing: !!S.draft.compressing,
+        photoNotice: S.draft.photoNotice ? Object.assign({}, S.draft.photoNotice) : null,
+      } : null),
     };
     /* v84 — 🔔 알림 설정·알림함 필터·푸시 준비 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV84 = Object.assign(window.__ourlogV84 || {}, {
