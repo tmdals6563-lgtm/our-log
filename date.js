@@ -6209,12 +6209,11 @@
   function regionPanelHTML(c) {
     const sidoName = S.mapSido, sg = S.mapSigungu;
     const list = S.data.memories.filter(m => m.sido === sidoName && (!sg || m.sigungu === sg)).sort(byDateDesc);
-    const where = sg || sidoName;
     const full = sg ? `${sidoName} ${sg}` : sidoName;
+    /* v90 — 지역 패널의 기록 추가 버튼 제거(「지도로 등록」 진입) — 색칠 지도·지역 기록 목록은 그대로 */
     return `<section class="d-regionpanel" id="map-region-panel">
         <div class="d-sec-head d-regionpanel-head">
           <div class="d-regionpanel-title"><h2 id="map-region-title">📍 ${esc(full)}</h2><span class="sub" id="map-region-count">${list.length ? `기록 ${list.length}개` : '아직 기록 없음'}</span></div>
-          <button type="button" class="btn btn-primary btn-sm" data-act="map-region-add" id="map-region-add-btn">＋ ${esc(where)} 기록하기</button>
         </div>
         ${wishBarHTML(sidoName, sg)}
         <div id="map-region-list">${list.length ? list.map(memoryCardHTML).join('') : `<div class="card"><div class="empty" style="padding:24px 14px"><span class="big">💝</span>${esc(full)}에 아직 남긴 기록이 없어요</div></div>`}</div>
@@ -6223,9 +6222,9 @@
 
   function overseasPanelHTML() {
     const list = S.data.memories.filter(m => m.sido === OVERSEAS).sort(byDateDesc);
+    /* v90 — 해외 패널의 기록 추가 버튼 제거(「지도로 등록」 진입) — 해외 기록 목록은 그대로 */
     return `<div class="d-mapcard-head">
         <div class="d-mapcard-title"><h3>✈️ 해외여행 기록</h3><small>다녀온 해외 ${list.length}곳</small></div>
-        <button type="button" class="btn btn-primary btn-sm" data-act="map-overseas-add" id="map-overseas-add-btn">＋ 해외 기록하기</button>
       </div>
       <div id="map-overseas-list">${list.length ? list.map(memoryCardHTML).join('') : `<div class="card"><div class="empty" style="padding:26px 14px"><span class="big">✈️</span>아직 남긴 해외 기록이 없어요</div></div>`}</div>`;
   }
@@ -6375,8 +6374,8 @@
     else smoothScrollToY(window.scrollY + r.bottom - viewBottom);               // 아래로 가려짐
   }
   /* 시·군·구 선택 공통 처리(지도 클릭 · 드롭다운):
-     · 그 지역에 기존 기록이 0건이면 → 바로 «새 기록» 모달을 sido·sigungu 자동 채운 상태로 연다
-     · 기존 기록이 1건 이상이면 → 기록을 먼저 볼 수 있도록 지역 패널(+ 기록하기 버튼)로 부드럽게 스크롤 */
+     · v90 — 「지도로 등록」(빈 지역에서 새 기록 모달을 바로 띄우던 진입) 제거: 기록 건수와 무관하게 지역 패널로만 스크롤한다.
+     · 기록 추가는 타임라인 ＋ 버튼(기록·바로 찍어·사진으로)으로만 한다. */
   function regionMemoriesCount(sido, sigungu) {
     let n = 0;
     for (const m of S.data.memories) { if (m.sido === sido && m.sigungu === sigungu) n++; }
@@ -6385,9 +6384,6 @@
   function selectSigunguFlow(sido, sigungu) {
     if (!sido || !sigungu) { keepScrollRender(); return; }
     keepScrollRender();
-    // 기록 0건이면 바로 «새 기록» 모달(기존 동작 유지). 단, 이미 ★ 가고 싶은 곳으로 찜해 둔 지역은
-    // 지역 패널(★ 위시리스트 해제·메모)을 먼저 보여 주기 위해 모달을 자동으로 열지 않는다.
-    if (regionMemoriesCount(sido, sigungu) === 0 && !wishFor(sido, sigungu)) { openMemoryEdit(null, { sido, sigungu }); return; }
     scrollElTop($('#map-region-panel'), 12);
   }
 
@@ -17208,9 +17204,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
       case 'mem-add': {
         if (S.fabOpen) setFabOpen(false);
-        if (mapActive() && S.mapSido) {
-          openMemoryEdit(null, S.mapSido === OVERSEAS ? { sido: OVERSEAS } : { sido: S.mapSido, sigungu: S.mapSigungu || '' });
-        } else openMemoryEdit(null);
+        openMemoryEdit(null); // v90 — 지도 탭에서 지역을 자동으로 채우던 「지도로 등록」 분기 제거
         break;
       }
       case 'mem-photo-add': {
@@ -18015,12 +18009,6 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         keepScrollRender();
         break;
       }
-      case 'map-region-add': {
-        if (!S.mapSido || S.mapSido === OVERSEAS) break;
-        openMemoryEdit(null, { sido: S.mapSido, sigungu: S.mapSigungu || '' });
-        break;
-      }
-      case 'map-overseas-add': openMemoryEdit(null, { sido: OVERSEAS }); break;
       case 'mem-show-map': {
         const id = el.dataset.id;
         const m = S.data.memories.find(x => x.id === id);
@@ -19556,6 +19544,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         compressing: !!S.draft.compressing,
         photoNotice: S.draft.photoNotice ? Object.assign({}, S.draft.photoNotice) : null,
       } : null),
+    };
+    /* v90 — 🗺️ 「지도로 등록」 진입 제거 단위 검증용 훅(동작·저장 없음) */
+    window.__ourlogV90 = {
+      regionPanelHTML, overseasPanelHTML, selectSigunguFlow, regionMemoriesCount,
+      FAB_TIMELINE_MAIN, FAB_TIMELINE_AUX, FAB_TRIP_ITEMS, mapViewHTML, pinsMapModeTabsHTML,
     };
     /* v84 — 🔔 알림 설정·알림함 필터·푸시 준비 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV84 = Object.assign(window.__ourlogV84 || {}, {
