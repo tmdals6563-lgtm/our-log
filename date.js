@@ -4255,6 +4255,7 @@
     userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
     notifFilter: 'all',           // v84 — 알림함 모달 필터: 'all' | 'unread' (모달을 열면 알림 설정의 기본 필터로 시작)
+    sharePending: null,           // v88 — 📲 공유(Web Share Target) 대기 사진 { count, fromUrl, fail } — 로그인 전에는 '장수' 배너용
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
     checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
     placeStatus: 'all', placeCat: 'all', placeQuery: '', placeFilterOpen: false, placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안 (v56: 필터 칩 접기 상태)
@@ -4789,6 +4790,184 @@
     return r;
   }
 
+  /* ═══════════════ v88 — 📲 갤러리 공유 → 바로 사진 등록(PWA Web Share Target) ═══════════════
+     · 갤러리에서 「공유」→「우리, 기록」(설치된 PWA)을 고르면 OS 가 /our-log/share-target 으로 POST(multipart)한다.
+     · sw.js 가 그 요청만 가로채 이미지 File 들을 이 기기 IndexedDB(our_log_share_inbox_v1/inbox/pending)에 임시 보관하고
+       ./?shared=1 로 303 리다이렉트한다(네트워크 전송 0).
+     · 앱은 ① 로그인 전 — 대기 중 사진 '장수' 안내 배너만 표시(사진 내용·미리보기·PIN 우회 절대 없음)
+             ② 로그인·사용자 선택 후 — IndexedDB 에서 꺼내 즉시 삭제 + 주소(?shared=1) 정리
+                + 기존 「📷 사진으로 등록하기」와 같은 EXIF 날짜·위치 분석으로 새 기록 폼을 자동으로 연다. */
+  const SHARE_DB_NAME = 'our_log_share_inbox_v1';
+  const SHARE_DB_STORE = 'inbox';
+  const SHARE_DB_KEY = 'pending';
+  let shareConsumeBusy = false;
+
+  function shareOpenDb() {
+    return new Promise((resolve, reject) => {
+      try {
+        if (!window.indexedDB) { reject(new Error('no_idb')); return; }
+        const req = indexedDB.open(SHARE_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          try { if (!db.objectStoreNames.contains(SHARE_DB_STORE)) db.createObjectStore(SHARE_DB_STORE); } catch (e) { }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('idb_open'));
+        req.onblocked = () => reject(new Error('idb_blocked'));
+      } catch (e) { reject(e); }
+    });
+  }
+
+  /* 저장된 항목(File 또는 Blob)을 이름·형식이 살아 있는 File 로 정규화 */
+  function shareEntryToFile(entry, idx) {
+    if (!entry) return null;
+    if (typeof File !== 'undefined' && entry instanceof File) return entry;
+    const type = String((entry && entry.type) || 'image/jpeg');
+    let name = String((entry && entry.name) || '').trim();
+    if (!name) {
+      const ext = /png/i.test(type) ? '.png' : /webp/i.test(type) ? '.webp' : /hei[cf]/i.test(type) ? '.heic' : '.jpg';
+      name = `shared-photo-${idx + 1}${ext}`;
+    }
+    try {
+      return new File([entry], name, { type, lastModified: Number(entry && entry.lastModified) || Date.now() });
+    } catch (e) { return null; }
+  }
+
+  /* IndexedDB 대기함 읽기(삭제하지 않음) → { title, text, files: File[], skipped, sharedAt } | null */
+  async function shareInboxPeek() {
+    let db = null;
+    try {
+      db = await shareOpenDb();
+      const rec = await new Promise((resolve, reject) => {
+        const tx = db.transaction(SHARE_DB_STORE, 'readonly');
+        const req = tx.objectStore(SHARE_DB_STORE).get(SHARE_DB_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error('idb_get'));
+      });
+      if (!rec || typeof rec !== 'object') return null;
+      const files = (Array.isArray(rec.files) ? rec.files : []).map(shareEntryToFile).filter(Boolean);
+      return {
+        title: String(rec.title || ''),
+        text: String(rec.text || ''),
+        files,
+        skipped: Number(rec.skipped) || 0,
+        sharedAt: Number(rec.sharedAt) || 0,
+      };
+    } catch (e) {
+      return null;
+    } finally { try { if (db) db.close(); } catch (e) { } }
+  }
+
+  /* 앱이 꺼내 간 뒤 대기함을 즉시 비운다 */
+  function shareInboxClear() {
+    return shareOpenDb().then(db => new Promise((resolve, reject) => {
+      const close = () => { try { db.close(); } catch (e) { } };
+      try {
+        const tx = db.transaction(SHARE_DB_STORE, 'readwrite');
+        tx.objectStore(SHARE_DB_STORE).delete(SHARE_DB_KEY);
+        tx.oncomplete = () => { close(); resolve(true); };
+        tx.onerror = () => { close(); reject(tx.error || new Error('idb_del')); };
+        tx.onabort = () => { close(); reject(tx.error || new Error('idb_abort')); };
+      } catch (e) { close(); reject(e); }
+    }));
+  }
+
+  /* 주소의 ?shared=1 · ?shfail=1 (history 항목은 그대로 두고 replaceState 로 깔끔히 제거) */
+  function shareUrlParams() {
+    try {
+      const sp = new URL(location.href).searchParams;
+      return { shared: sp.get('shared') === '1', fail: sp.get('shfail') === '1' };
+    } catch (e) { return { shared: false, fail: false }; }
+  }
+  function clearShareUrlParams() {
+    try {
+      const u = new URL(location.href);
+      let changed = false;
+      for (const k of ['shared', 'shfail']) {
+        if (u.searchParams.has(k)) { u.searchParams.delete(k); changed = true; }
+      }
+      if (!changed) return;
+      const qs = u.searchParams.toString();
+      history.replaceState(history.state, '', u.pathname + (qs ? '?' + qs : '') + u.hash);
+    } catch (e) { }
+  }
+
+  /* 앱 시작(로그인 전): 대기 중 공유 사진이 있는지 '장수'만 확인 — 내용·미리보기는 로그인 후에만 */
+  async function initSharePending() {
+    const up = shareUrlParams();
+    let rec = null;
+    try { rec = await shareInboxPeek(); } catch (e) { rec = null; }
+    const count = rec ? rec.files.filter(isImageFile).length : 0;
+    S.sharePending = (count > 0 || up.shared || up.fail) ? { count, fromUrl: up.shared, fail: up.fail } : null;
+  }
+
+  /* 공유된 title/text 정리 — 사진 파일 이름은 제목으로 쓰지 않는다 */
+  function shareCleanTitle(t, files) {
+    const s0 = String(t || '').replace(/\s+/g, ' ').trim();
+    if (!s0) return '';
+    if (/\.(jpe?g|png|webp|heic|heif|gif|avif)$/i.test(s0)) return '';
+    if ((files || []).some(f => f && String(f.name || '') === s0)) return '';
+    return s0.slice(0, 80);
+  }
+  function shareCleanText(t) {
+    return String(t || '').replace(/\r\n/g, '\n').trim().slice(0, 1000);
+  }
+
+  /* 공유된 사진 File[] → EXIF 날짜·위치 분석(100% 로컬) → 새 기록 폼을 사진 첨부 상태로 연다
+     (기존 「📷 사진으로 등록하기」 importPhotosWithExif 와 같은 파이프라인 + 공유 title/text 를 제목·메모에 채움) */
+  async function importSharedPhotos(files, meta) {
+    const list = Array.from(files || []).filter(isImageFile);
+    if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    const a = await analyzePhotoFiles(list);
+    const m = meta || {};
+    const base = a.notice || { kind: 'nogps', text: NOGPS_NOTICE_TEXT, diag: '' };
+    const notice = Object.assign({}, base, { text: `📲 공유된 사진 ${list.length}장을 첨부했어요 · ${base.text || ''}`.replace(/\s+$/, '') });
+    if (S.memView !== 'timeline' || mapActive()) { S.memView = 'timeline'; S.tripSub = 'trip'; }
+    render();
+    try { window.scrollTo(0, 0); } catch (e) { }
+    openMemoryEdit(null, {
+      sido: a.sido, sigungu: a.sigungu,
+      start_date: a.startDate || todayKST(), end_date: a.endDate,
+      title: shareCleanTitle(m.title, list),
+      memo: shareCleanText(m.text),
+      photoNotice: notice,
+    });
+    await addPhotoFiles(list);
+    toast(`📲 공유된 사진 ${list.length}장을 첨부했어요`);
+  }
+
+  /* 로그인·사용자 선택 후 호출 — IndexedDB 에서 꺼내 즉시 삭제 → 주소 정리 → 등록 폼 자동 오픈 */
+  async function tryConsumeShareInbox() {
+    if (shareConsumeBusy) return;
+    if (!S.ready || !S.token) return;
+    if (!S.activeUserKey) return; // ‘누구로 기록할까요?’ 선택을 마친 뒤에 연다(잠금 우회 없음)
+    const up = shareUrlParams();
+    if (!S.sharePending && !up.shared && !up.fail) return;
+    shareConsumeBusy = true;
+    try {
+      let rec = null;
+      try { rec = await shareInboxPeek(); } catch (e) { rec = null; }
+      const stored = rec ? rec.files : [];
+      const imgFiles = stored.filter(isImageFile);
+      const skipped = (rec ? rec.skipped : 0) + (stored.length - imgFiles.length);
+      if (rec) { try { await shareInboxClear(); } catch (e) { } } // 꺼낸 즉시 대기함 비우기
+      S.sharePending = null;
+      clearShareUrlParams();
+      if (!imgFiles.length) {
+        if (up.fail) toast('공유된 사진을 받지 못했어요. 갤러리에서 다시 공유해 주세요', true);
+        else if (skipped > 0) toast(`사진이 아닌 파일 ${skipped}개는 건너뛰었어요`, true);
+        else if (up.shared) toast('공유된 사진이 없어요. 갤러리에서 사진을 골라 공유해 주세요', true);
+        return;
+      }
+      if (S.modal && S.modal.type === 'user-select') { S.modal = null; histLastKey = ''; }
+      await importSharedPhotos(imgFiles, { title: rec.title, text: rec.text });
+      if (skipped > 0) toast(`사진이 아닌 파일 ${skipped}개는 건너뛰었어요`);
+    } catch (e) {
+      console.warn('공유 사진 처리 실패', e);
+      toast('공유된 사진을 열지 못했어요', true);
+    } finally { shareConsumeBusy = false; }
+  }
+
   /* ═══════════════ boot ═══════════════ */
   async function boot() {
     applyTheme();
@@ -4805,12 +4984,13 @@
     readCachedUser();
     readActiveUser();
     pendingOpenId = readOpenParam(); // v61 — 공유 링크(?open={id})로 들어왔으면 로그인 후 상세 모달을 연다
+    await initSharePending(); // v88 — 📲 공유 대기 사진 장수 확인(로그인 전에는 배너용으로만)
     const saved = localStorage.getItem(DATE_TOKEN_KEY);
     if (saved) {
       try {
         S.token = saved;
         await loadData();
-        S.ready = true; render(); ensureHomeGuard(); tryConsumeOpenParam(); return;
+        S.ready = true; render(); ensureHomeGuard(); tryConsumeOpenParam(); tryConsumeShareInbox(); return;
       } catch (e) { /* 인증 만료 → 로그인 화면 */ }
       S.token = null; localStorage.removeItem(DATE_TOKEN_KEY);
     }
@@ -4865,10 +5045,14 @@
   /* ═══════════════ login ═══════════════ */
   function loginHTML() {
     const locked = S.status && S.status.ok && S.status.date_pin_set === false;
+    /* v88 — 📲 공유 대기 사진: 로그인 전에는 '장수'만 알린다(사진 내용·미리보기·PIN 우회 없음) */
+    const shareWait = (S.sharePending && S.sharePending.count > 0)
+      ? `<div class="d-share-wait" id="login-share-wait" role="status">📷 공유된 사진 ${S.sharePending.count}장이 대기 중이에요. 잠금을 풀면 바로 등록 화면으로 열려요</div>` : '';
     return `<div class="auth-wrap"><div class="auth-card">
       <div class="auth-logo">💑</div>
       <h1>우리, 기록</h1>
       <p class="auth-sub">${locked ? '아직 공유 비밀번호가 설정되지 않았어요.' : '함께 쓰는 비밀번호를 넣으면 바로 열려요'}</p>
+      ${shareWait}
       ${locked ? '' : `<form id="date-login-form" novalidate>
         <label class="auth-label" for="date-pin" id="date-pin-label">공유 비밀번호</label>
         <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="비밀번호 입력" aria-label="공유 비밀번호" ${S.loginBusy ? 'disabled' : ''}>
@@ -7589,6 +7773,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         </div>
       </section>
       ${notifSettingsHTML()}
+      <section class="card d-set-card" id="set-share-card">
+        <div class="d-set-head"><h3>📲 갤러리에서 공유로 올리기</h3></div>
+        <p class="d-set-desc">Android Chrome에서 홈 화면에 추가(설치)하면 갤러리 사진 → 공유 → 「우리, 기록」으로 바로 사진 등록 화면이 열려요. 설치 전이거나 iPhone은 공유 목록에 뜨지 않아요.</p>
+      </section>
       <section class="card d-set-card" id="set-recap-card">
         <div class="d-set-head"><h3>🎄 우리의 ${curY} 결산 카드</h3></div>
         <p class="d-set-desc">한 해 동안 함께한 날·여행·맛집·사진을 한 장 카드로 모아 PNG로 저장하거나 공유해요.</p>
@@ -16955,6 +17143,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         if (S.modal && S.modal.type === 'user-select') { S.modal = null; histLastKey = ''; }
         render();
         tryConsumeOpenParam(); // v61 — 공유 링크(?open=)로 들어왔으면 사용자 선택 후 상세 모달을 연다
+        tryConsumeShareInbox(); // v88 — 📲 공유 대기 사진이 있으면 사용자 선택 후 바로 등록 폼으로 간다
         toast(`${S.activeUserName}으로 기록해요`);
         break;
       }
@@ -18357,7 +18546,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         S.token = r.token;
         await loadData();
         S.loginBusy = false;
-        render(); ensureHomeGuard(); tryConsumeOpenParam(); return;
+        render(); ensureHomeGuard(); tryConsumeOpenParam(); tryConsumeShareInbox(); return;
       }
       S.loginErr = (r && r.error === 'locked') ? lockedMsg(r.locked_until)
         : (r && (r.error === 'wrong_pin' || r.error === 'auth')) ? '비밀번호가 맞지 않아요'
@@ -19285,6 +19474,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     /* v87 — 🖼️ 맛집·기록 카드 사진(소유 + 여행 photo_links 연결) 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV87 = {
       cardPhotoList, recordPhotoList, linkedPhotoIdsFor, recordCoverPhotoId, placeTimelineCardHTML, memoryCardHTML, placeCardHTML,
+    };
+    /* v88 — 📲 갤러리 공유(Web Share Target) 대기함·주소 정리·title/text 정리·등록 폼 자동 오픈 단위 검증용 훅 */
+    window.__ourlogV88 = {
+      SHARE_DB_NAME, SHARE_DB_STORE, SHARE_DB_KEY,
+      shareUrlParams, clearShareUrlParams, shareInboxPeek, shareInboxClear, shareEntryToFile,
+      shareCleanTitle, shareCleanText, initSharePending, importSharedPhotos, tryConsumeShareInbox, isImageFile,
+      sharePending: () => (S.sharePending ? Object.assign({}, S.sharePending) : null),
+      modalType: () => (S.modal ? S.modal.type : ''),
+      draftInfo: () => (S.draft ? { title: S.draft.title, memo: S.draft.memo, start_date: S.draft.start_date, end_date: S.draft.end_date, sido: S.draft.sido, sigungu: S.draft.sigungu, newPhotos: (S.draft.newPhotos || []).length, compressing: !!S.draft.compressing, photoNotice: S.draft.photoNotice ? Object.assign({}, S.draft.photoNotice) : null } : null),
     };
     /* v84 — 🔔 알림 설정·알림함 필터·푸시 준비 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV84 = Object.assign(window.__ourlogV84 || {}, {

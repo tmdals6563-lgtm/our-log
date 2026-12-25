@@ -4375,3 +4375,16 @@ html[data-theme="dark"] .d-tl-trip-emptybox.is-btn:hover{background:#16202c}
 @media (max-width:760px){
   .d-tl-trip{padding:12px 10px 10px}
 }
+
+/* ═══════════════ v88 — 📲 갤러리 공유 → 바로 사진 등록 (PWA Web Share Target) ═══════════════ */
+/* 로그인 화면 대기 안내 배너 — 사진 장수만 표시(내용·미리보기 없음) · 라이트/다크 대비 ≥4.5 */
+.date-body .d-share-wait{display:block;margin:0 0 16px;padding:11px 13px;border-radius:14px;border:1px solid #f3b9c6;background:#fde8ed;color:#8f1b36;font-size:13px;font-weight:800;line-height:1.5;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+html[data-theme="dark"] .date-body .d-share-wait{background:#3b2028;border-color:#5c303a;color:#ffc2cf}
+@media (max-width:480px){
+  .date-body .d-share-wait{font-size:12.5px;padding:10px 12px}
+}
+
+/* v88 — EXIF 진단 한 줄(작은 글씨) 라이트 대비 4.03 → 5.2 이상으로 보강 (다크 값은 위 규칙 유지) */
+.d-exif-notice small.d-exif-diag{color:#6e675a}
+/* v88 — 다시 고르기 버튼(.d-exif-repick) 다크 대비 보강(어두운 배경에 #6b4600 2.02 → 10 이상) */
+html[data-theme="dark"] .d-exif-repick{background:#2c2514;border-color:#5c4a1c;color:#f0d78a}

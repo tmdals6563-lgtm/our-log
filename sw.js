@@ -7,10 +7,12 @@
  *   - 같은 출처(예: tmdals6563-lgtm.github.io/our-log/)의 GET 정적 자산만 다룬다.
  *   - Supabase 등 외부 호스트 요청은 절대 가로채지도(respondWith) 캐시하지도 않는다 → 그대로 통과.
  *   - POST 등 비-GET 요청(RPC 조회·사진 업로드·삭제)은 그대로 통과.
+ *     (v88 예외: 같은 출처·같은 앱 범위의 '/our-log/share-target' POST — PWA 공유 시트로 들어온 갤러리 사진 — 만
+ *      이 기기 IndexedDB 에 임시 보관하고 ./?shared=1 로 303 리다이렉트한다. 네트워크로는 절대 올리지 않는다.)
  *   - 응답 본문이 JSON API(application/json)인 응답·no-store 응답·리다이렉트 응답은 캐시에 저장하지 않는다.
  *   - 기록·사진은 Supabase RPC(외부 호스트)로만 오가므로 이 캐시에는 절대 들어오지 않는다.
  */
-const SW_VERSION = 'v16';
+const SW_VERSION = 'v17';
 const CACHE_PREFIX = 'our-log-shell-';
 const CACHE_NAME = CACHE_PREFIX + SW_VERSION;
 
@@ -18,6 +20,96 @@ const CACHE_NAME = CACHE_PREFIX + SW_VERSION;
 const SCOPE_URL = new URL('./', self.location.href);
 const SCOPE_PATH = SCOPE_URL.pathname; // '/our-log/'
 const SW_PATH = new URL(self.location.href).pathname; // '/our-log/sw.js'
+
+/* ── v88 — 📲 갤러리 공유 → 바로 사진 등록(PWA Web Share Target) ─────────────────────
+ *  · manifest.webmanifest 의 share_target(action './share-target' · POST · multipart) 요청만
+ *    '같은 출처 · 같은 앱 범위'에서 정확히 가로챈다. 다른 POST·외부 호스트는 절대 건드리지 않는다.
+ *  · 공유된 사진은 네트워크(서버·Supabase)로 절대 올리지 않고, 이 기기 IndexedDB 에만 임시 보관한다.
+ *    앱이 로그인 후 꺼내 가면 즉시 삭제한다. */
+const SHARE_TARGET_PATH = SCOPE_PATH + 'share-target';
+const SHARE_DB_NAME = 'our_log_share_inbox_v1';
+const SHARE_DB_STORE = 'inbox';
+const SHARE_DB_KEY = 'pending';
+const SHARE_MAX_FILES = 30;
+
+function shareLooksImage(f) {
+  if (!f) return false;
+  const type = String(f.type || '');
+  const name = String(f.name || '');
+  return /^image\//i.test(type) || /\.(jpe?g|png|webp|heic|heif|gif|avif)$/i.test(name);
+}
+
+function shareOpenDb() {
+  return new Promise((resolve, reject) => {
+    try {
+      if (!self.indexedDB) { reject(new Error('no_idb')); return; }
+      const req = self.indexedDB.open(SHARE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        try { if (!db.objectStoreNames.contains(SHARE_DB_STORE)) db.createObjectStore(SHARE_DB_STORE); } catch (e) { }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('idb_open'));
+      req.onblocked = () => reject(new Error('idb_blocked'));
+    } catch (e) { reject(e); }
+  });
+}
+
+/* 기존 대기분이 있으면 사진을 이어 붙인다(연달아 공유해도 유실 없음) */
+function shareSaveInbox(payload) {
+  return shareOpenDb().then(db => new Promise((resolve, reject) => {
+    const close = () => { try { db.close(); } catch (e) { } };
+    try {
+      const tx = db.transaction(SHARE_DB_STORE, 'readwrite');
+      const store = tx.objectStore(SHARE_DB_STORE);
+      const getReq = store.get(SHARE_DB_KEY);
+      getReq.onsuccess = () => {
+        const prev = getReq.result;
+        let rec = payload;
+        if (prev && typeof prev === 'object' && Array.isArray(prev.files) && prev.files.length) {
+          rec = {
+            v: 1,
+            title: payload.title || prev.title || '',
+            text: [prev.text, payload.text].filter(Boolean).join('\n').slice(0, 2000),
+            files: prev.files.concat(payload.files).slice(0, SHARE_MAX_FILES),
+            skipped: (Number(prev.skipped) || 0) + (Number(payload.skipped) || 0),
+            sharedAt: payload.sharedAt || Date.now(),
+          };
+        }
+        store.put(rec, SHARE_DB_KEY);
+      };
+      tx.oncomplete = () => { close(); resolve(true); };
+      tx.onerror = () => { close(); reject(tx.error || new Error('idb_tx')); };
+      tx.onabort = () => { close(); reject(tx.error || new Error('idb_abort')); };
+    } catch (e) { close(); reject(e); }
+  }));
+}
+
+/* share-target POST → 이미지 File 들만 이 기기 IndexedDB 에 임시 보관 → ./?shared=1 로 303 리다이렉트 */
+async function handleShareTarget(request) {
+  let redirectUrl = new URL('./?shared=1', SCOPE_URL).href;
+  try {
+    const fd = await request.formData();
+    const titleRaw = fd.get('title');
+    const textRaw = fd.get('text');
+    const title = typeof titleRaw === 'string' ? titleRaw.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    const text = typeof textRaw === 'string' ? textRaw.trim().slice(0, 2000) : '';
+    const got = [];
+    let skipped = 0;
+    let all = [];
+    try { all = fd.getAll('photos'); } catch (e) { all = []; }
+    for (const v of all) {
+      if (!v || typeof v === 'string') { if (v) skipped++; continue; }
+      if (shareLooksImage(v) && v.size > 0) got.push(v); else skipped++;
+    }
+    if (got.length > SHARE_MAX_FILES) { skipped += got.length - SHARE_MAX_FILES; got.length = SHARE_MAX_FILES; }
+    if (got.length) await shareSaveInbox({ v: 1, title, text, files: got, skipped, sharedAt: Date.now() });
+  } catch (e) {
+    // 저장 실패(저장 공간 부족·IndexedDB 사용 불가 등)해도 앱으로는 안전하게 보낸다
+    redirectUrl = new URL('./?shared=1&shfail=1', SCOPE_URL).href;
+  }
+  return Response.redirect(redirectUrl, 303);
+}
 
 // 첫 설치 때 미리 받아 두는 앱 껍데기(모두 공개 정적 파일 — 개인 데이터 아님)
 const PRECACHE_URLS = [
@@ -141,10 +233,18 @@ self.addEventListener('activate', (event) => {
 /* ── fetch: 같은 출처 정적 자산만 네트워크 우선으로 처리 ── */
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  if (request.method !== 'GET') return; // RPC(POST)·사진 업로드 등은 그대로 통과
-
   let url;
   try { url = new URL(request.url); } catch (e) { return; }
+
+  /* v88 — 📲 Share Target: 같은 출처 · 같은 앱 범위의 share-target POST 만 가로챈다.
+     다른 POST(RPC·사진 업로드·삭제 등)·외부 호스트 POST 는 그대로 통과시킨다. */
+  if (request.method === 'POST') {
+    if (url.origin === SCOPE_URL.origin && url.pathname === SHARE_TARGET_PATH) {
+      event.respondWith(handleShareTarget(request));
+    }
+    return;
+  }
+  if (request.method !== 'GET') return; // GET 외 요청은 그대로 통과
 
   // 외부 호스트(Supabase 등)는 절대 가로채지 않는다 — 브라우저가 그대로 요청
   if (url.origin !== SCOPE_URL.origin) return;
