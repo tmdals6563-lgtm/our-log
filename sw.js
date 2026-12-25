@@ -10,7 +10,7 @@
  *   - 응답 본문이 JSON API(application/json)인 응답·no-store 응답·리다이렉트 응답은 캐시에 저장하지 않는다.
  *   - 기록·사진은 Supabase RPC(외부 호스트)로만 오가므로 이 캐시에는 절대 들어오지 않는다.
  */
-const SW_VERSION = 'v7';
+const SW_VERSION = 'v8';
 const CACHE_PREFIX = 'our-log-shell-';
 const CACHE_NAME = CACHE_PREFIX + SW_VERSION;
 

@@ -4078,3 +4078,68 @@ html[data-theme="dark"] .d-tl-timepill-static:hover{background:#1a222c;border-co
 .d-tl-card .d-sub-photos img{width:34px;height:34px;border-radius:8px}
 .d-tl-card .d-sub-moreimgs{width:34px;height:34px;border-radius:8px;font-size:10px}
 /* 배경·테두리는 v69 규칙(.d-tl-card.d-sub-card-link → var(--surface), .d-tl-card.done → var(--gray))을 그대로 따른다 — 3종 모두 동일 */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v79 — 📝 등록·수정 폼 100% 통일 (sub-edit · mem-edit · place-edit 공용 빌더) + `장소` 카테고리 제거
+   · 공통 순서 ① 유형 ② 사진 ③ 장소·주소 ④ 날짜·시간 ⑤ 제목 ⑥ 별점·한줄평·다시 가고 싶은 곳 ⑦ 비용·메모 → 푸터 [삭제]·[취소]·[추가/저장]
+   · 라이트/다크 모두 본문 대비 ≥4.5 (v65·v77·v78 기준과 동일한 색 사용)
+   ═══════════════════════════════════════════════════════════════════════ */
+.d-uni-modal{max-width:480px}
+.d-uni-modal [hidden]{display:none!important}
+.d-uni-modal .modal-body{display:flex;flex-direction:column;gap:0}
+.d-uni-sec{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid #e6eaf0;min-width:0}
+.d-uni-sec:first-of-type{border-top:0;padding-top:2px}
+.d-uni-sec-h{font-size:12.5px;font-weight:800;letter-spacing:-.01em;color:#3d4854;line-height:1.35}
+.d-uni-sec .field{margin-bottom:0}
+.d-uni-sec .field-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:0}
+.d-uni-sec .field-row .field{min-width:0}
+.d-uni-sec .field-row input,.d-uni-sec .field-row select{min-width:0;width:100%;box-sizing:border-box}
+.d-uni-sec .d-photo-grid{margin-top:0}
+.d-uni-sec .d-hint{margin-top:0}
+.d-uni-modal .d-opt,.d-uni-modal .d-photo-cnt-txt{color:#5c6773}
+.d-uni-modal .d-add-photo{color:#b8324d}
+.d-uni-sec-place .d-pp{margin-top:0}
+.d-uni-sec-place .d-place-addr-hint:empty{display:none}
+.d-uni-details{gap:8px}
+.d-uni-details[open]{gap:10px}
+.d-uni-summary{display:flex;align-items:center;gap:6px;min-height:42px;padding:0 12px;border:1.5px solid var(--gray2);border-radius:12px;background:var(--surface-2);color:#3d4854;font-size:12.5px;font-weight:800;letter-spacing:-.01em;line-height:1.35;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
+.d-uni-summary::-webkit-details-marker{display:none}
+.d-uni-summary::after{content:'▾';margin-left:auto;font-size:12px;color:#4e5968}
+.d-uni-details[open] .d-uni-summary::after{content:'▴'}
+.d-uni-details[open] .d-uni-summary{border-color:var(--rose);background:var(--rose-bg)}
+.d-uni-foot{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #e6eaf0;flex-wrap:nowrap}
+.d-uni-foot .spacer{flex:1 1 auto}
+.d-uni-foot .btn{height:44px;padding:0 14px;font-size:14px;min-width:70px}
+.d-uni-foot .btn.d-uni-del{min-width:0;padding:0 12px;background:#fff0f2;color:#8a1c2e;border:1.5px solid #e08699;font-size:13px;font-weight:800}
+.d-uni-foot .btn.d-uni-del:hover{background:#ffe6ea}
+.d-uni-foot .btn.d-uni-del:disabled{opacity:.5;cursor:default}
+.d-sub-parent-hint{margin:0 0 8px}
+.d-qt-note{padding:8px 10px;border-radius:10px;background:var(--surface-2);color:#5c6773;font-size:11.5px;font-weight:700;line-height:1.45}
+html[data-theme="dark"] .d-uni-sec{border-color:var(--gray2)}
+html[data-theme="dark"] .d-uni-sec-h{color:var(--sub)}
+html[data-theme="dark"] .d-uni-modal .d-opt,html[data-theme="dark"] .d-uni-modal .d-photo-cnt-txt{color:var(--sub)}
+html[data-theme="dark"] .d-uni-modal .d-add-photo{color:var(--rose-d)}
+html[data-theme="dark"] .d-uni-summary{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-uni-summary::after{color:var(--sub)}
+html[data-theme="dark"] .d-uni-details[open] .d-uni-summary{border-color:var(--rose);background:var(--rose-bg);color:var(--rose-d)}
+html[data-theme="dark"] .d-uni-foot{border-color:var(--gray2)}
+html[data-theme="dark"] .d-uni-foot .btn.d-uni-del{background:#33202a;color:#ffb3c1;border-color:#8a4a5b}
+html[data-theme="dark"] .d-uni-foot .btn.d-uni-del:hover{background:#3d2733}
+html[data-theme="dark"] .d-qt-note{background:#1a222c;color:var(--sub)}
+@media (max-width:360px){
+  .d-uni-sec .field-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+  .d-uni-foot .btn{min-width:60px;padding:0 10px;font-size:13px}
+}
+
+/* v79 — 통일 폼 대비 보강: 필수 별표 · 저장 버튼 · 장소 검색 버튼 · 힌트 · 하위 관리 버튼 (라이트/다크 ≥4.5) */
+.d-uni-modal .d-req{color:#b3264a}
+.d-uni-modal .d-hint{color:#5c6773}
+.d-uni-modal .d-pp-btn{color:#4a3900;border-color:#e6cf6a}
+.d-uni-modal .d-sub-opbtn{color:#3d4854}
+.d-uni-foot .btn.btn-primary{background:#c2334f;color:#fff}
+.d-uni-foot .btn.btn-primary:hover{background:#a82a43}
+html[data-theme="dark"] .d-uni-modal .d-req{color:var(--rose-d)}
+html[data-theme="dark"] .d-uni-modal .d-hint{color:var(--sub)}
+html[data-theme="dark"] .d-uni-modal .d-pp-btn{background:#2e2614;border-color:#6b5520;color:#f0d78a}
+html[data-theme="dark"] .d-uni-modal .d-sub-opbtn{color:var(--sub)}
+html[data-theme="dark"] .d-uni-foot .btn.btn-primary{background:#b02e48;color:#fff}
