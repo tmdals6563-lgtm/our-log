@@ -4242,6 +4242,7 @@
     loginErr: '', loginBusy: false,
     userKey: null, userName: null, users: null,   // 서버 세션 정보(공유 PIN 로그인)
     activeUserKey: null, activeUserName: null,    // 이 기기에서 선택한 사용자(승민/교영) — 작성자·알림 기준
+    notifFilter: 'all',           // v84 — 알림함 모달 필터: 'all' | 'unread' (모달을 열면 알림 설정의 기본 필터로 시작)
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
     checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
     placeStatus: 'all', placeCat: 'all', placeQuery: '', placeFilterOpen: false, placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안 (v56: 필터 칩 접기 상태)
@@ -4476,7 +4477,13 @@
     if (!partner) return [];
     const out = [];
     const byId = new Map(S.data.memories.concat(S.data.places || []).map(m => [m.id, m]));
-    const add = n => { if (n.author && n.author === partner) out.push(n); };
+    /* v84 — 🔔 알림 설정의 「내 활동도 알림함에 포함」(기본 OFF)이 켜져 있으면 내가 남긴 활동도 함께 담는다 */
+    const includeOwn = !!(window.OurLogNotif && window.OurLogNotif.includeOwnEnabled && window.OurLogNotif.includeOwnEnabled());
+    const add = n => {
+      if (!n.author) return;
+      if (n.author === partner) { out.push(n); return; }
+      if (includeOwn && n.author === me) { n.own = true; out.push(n); }
+    };
     for (const m of S.data.memories) {
       add({ id: 'm:' + m.id, kind: 'memory', icon: '📸', ts: m.created_at || '', author: notifItemAuthor(m, 'memory'),
         title: '새 기록', text: `‘${m.title || '기록'}’ 기록을 남겼어요`, target: { type: 'memory', id: m.id } });
@@ -4542,8 +4549,22 @@
     if (st.lastReadAt) { const t = Date.parse(st.lastReadAt); if (isFinite(t) && (Date.parse(n.ts) || 0) <= t) return true; }
     return false;
   }
-  function notifUnreadList() { const st = notifState(); return buildNotifications().filter(n => !notifIsRead(n, st)); }
-  function notifUnreadCount() { return notifUnreadList().length; }
+  /* v84 — 알림 목록 = 상대 활동(buildNotifications) + 다가오는 일정·근무·작년 오늘·리마인더(notif.js) → 알림 설정(notif.js) 필터 적용 */
+  function notifAllList() {
+    const raw = buildNotifications();
+    if (window.OurLogNotif && typeof window.OurLogNotif.decorateList === 'function') {
+      try { const l = window.OurLogNotif.decorateList(raw); if (Array.isArray(l)) return l; } catch (e) { }
+    }
+    return raw;
+  }
+  function notifUnreadList() { const st = notifState(); return notifAllList().filter(n => !notifIsRead(n, st)); }
+  function notifUnreadCount() {
+    /* v84 — 알림함 배지 표시 OFF 또는 전체 알림 OFF 면 배지 수 0 */
+    if (window.OurLogNotif && typeof window.OurLogNotif.badgeVisible === 'function') {
+      try { if (!window.OurLogNotif.badgeVisible()) return 0; } catch (e) { }
+    }
+    return notifUnreadList().length;
+  }
   function notifTimeLabel(iso) {
     const t = Date.parse(iso || ''); if (!isFinite(t)) return '';
     const diff = Date.now() - t;
@@ -4563,22 +4584,25 @@
   }
   function markAllNotifRead() { saveNotifState({ lastReadAt: new Date().toISOString(), readIds: [] }); }
 
+  /* v84 — 알림함 모달: 상단에 [전체 | 안 읽음] 필터 칩 + ⚙️ 알림 설정 바로가기, 계산형 알림은 「자동」 배지와 '오늘' 시각 표시 */
   function notifModalHTML() {
-    const all = buildNotifications();
+    const all = notifAllList();
     const st = notifState();
     const unread = all.filter(n => !notifIsRead(n, st)).length;
-    const rows = all.length ? all.map(n => {
+    const filter = S.notifFilter === 'unread' ? 'unread' : 'all';
+    const visible = filter === 'unread' ? all.filter(n => !notifIsRead(n, st)) : all;
+    const rows = visible.length ? visible.map(n => {
       const read = notifIsRead(n, st);
-      return `<button type="button" class="d-notif-item${read ? ' read' : ''}" data-act="notif-open-item" data-id="${esc(n.id)}" id="notif-item-${esc(n.id)}">
+      return `<button type="button" class="d-notif-item${read ? ' read' : ''}${n.virtual ? ' virtual' : ''}" data-act="notif-open-item" data-id="${esc(n.id)}" id="notif-item-${esc(n.id)}">
         <span class="d-notif-ico ${esc(n.kind)}" aria-hidden="true">${n.icon}</span>
         <span class="d-notif-body">
-          <span class="d-notif-top"><b class="d-notif-title">${esc(n.title)}</b><span class="d-notif-time">${esc(notifTimeLabel(n.ts))}</span>${read ? '' : '<span class="d-notif-dot" aria-label="안 읽음"></span>'}</span>
+          <span class="d-notif-top"><b class="d-notif-title">${esc(n.title)}</b>${n.virtual ? '<span class="d-notif-auto">자동</span>' : ''}<span class="d-notif-time">${esc(n.when || notifTimeLabel(n.ts))}</span>${read ? '' : '<span class="d-notif-dot" aria-label="안 읽음"></span>'}</span>
           <span class="d-notif-text">${esc(n.text)}</span>
-          <span class="d-notif-by">✍️ ${esc(n.author)}</span>
+          ${n.author ? `<span class="d-notif-by">✍️ ${esc(n.author)}</span>` : ''}
         </span>
         <span class="d-notif-arr" aria-hidden="true">›</span>
       </button>`;
-    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>아직 새 알림이 없어요<div>상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집 기록·여행을 남기면 여기에 모여요</div></div>`;
+    }).join('') : `<div class="d-notif-empty"><span class="big">🔔</span>${filter === 'unread' ? '안 읽은 알림이 없어요' : '아직 새 알림이 없어요'}<div>${filter === 'unread' ? '「전체」를 눌러 지난 알림을 볼 수 있어요' : '상대방이 기록·하트·코멘트·위시리스트·기념일·일정·체크리스트·맛집 기록·여행을 남기면 여기에 모여요'}</div></div>`;
     return `<div class="modal-backdrop d-notif-backdrop" data-act="modal-backdrop"><div class="modal d-notif-modal" id="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
       <div class="modal-head">
         <h3 class="modal-title" id="notif-modal-title">🔔 알림함${unread ? ` <span class="d-notif-count">${unread}</span>` : ''}</h3>
@@ -4587,16 +4611,38 @@
           <button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
         </div>
       </div>
+      <div class="d-notif-toolbar" id="notif-toolbar">
+        <div class="d-notif-chips" role="group" aria-label="알림함 필터">
+          <button type="button" class="d-notif-chip${filter === 'all' ? ' on' : ''}" data-act="notif-filter" data-val="all" id="notif-filter-all" aria-pressed="${filter === 'all'}">전체 ${all.length}</button>
+          <button type="button" class="d-notif-chip${filter === 'unread' ? ' on' : ''}" data-act="notif-filter" data-val="unread" id="notif-filter-unread" aria-pressed="${filter === 'unread'}">안 읽음 ${unread}</button>
+        </div>
+        <button type="button" class="d-notif-setbtn" data-act="notif-goto-settings" id="notif-goto-settings-btn">⚙️ 알림 설정</button>
+      </div>
       <div class="modal-body d-notif-list" id="notif-list">${rows}</div>
     </div></div>`;
   }
 
   /* 알림 클릭 → 읽음 처리 후 해당 기록 상세 / 기념일 탭 / 지도 위시리스트로 이동 */
   function openNotifItem(id) {
-    const n = buildNotifications().find(x => x.id === id);
+    const n = notifAllList().find(x => x.id === id);
     if (!n) { toast('알림을 찾을 수 없어요', true); closeModal(); return; }
     markNotifRead(n.id);
     const t = n.target || {};
+    /* v84 — 계산형 알림: 근무표 알림 → 캘린더 그 날짜 · 기록 리마인더 → 새 기록 폼 */
+    if (t.type === 'calendar') {
+      const ds = (t.date && /^\d{4}-\d{2}-\d{2}$/.test(String(t.date))) ? String(t.date) : todayKST();
+      S.modal = null; S.memView = 'calendar';
+      S.calYm = ds.slice(0, 7); S.calSel = ds;
+      pushHist('view:calendar');
+      render(); window.scrollTo(0, 0);
+      return;
+    }
+    if (t.type === 'new-record') {
+      S.modal = null;
+      render(); window.scrollTo(0, 0);
+      openMemoryEdit(null);
+      return;
+    }
     if (t.type === 'memory') {
       const m = S.data.memories.find(x => x.id === t.id);
       if (!m) { toast('이미 삭제된 기록이에요', true); keepScrollRender(); return; }
@@ -4704,6 +4750,8 @@
     if (!v || !v.ok) throw new AuthError('auth');
     setData(v);
     syncAccentFromServer(); // v78 — 두 사람 공용 테마 색(__theme__)을 읽어 data-accent 에 적용
+    // v84 — 앱을 열었을 때 새 알림이 있으면 상단 토스트·기기 알림으로 알려 준다(기준선은 notif.js 가 사용자별로 저장)
+    try { if (window.OurLogNotif && window.OurLogNotif.onDataLoaded) window.OurLogNotif.onDataLoaded(notifUnreadList()); } catch (e) { }
   }
 
   /* ledger_date_memory_save 래퍼 —
@@ -4767,6 +4815,7 @@
     app.innerHTML = shellHTML();
     const view = $('#view');
     view.innerHTML = memoriesHTML();
+    try { if (window.OurLogNotif && window.OurLogNotif.afterRender) window.OurLogNotif.afterRender(); } catch (e) { } // v84 — 알림 권한·푸시 상태 문구 갱신
     try { document.body.classList.toggle('d-selmode', !!S.selMode); } catch (e) { }
     hydratePhotos(app);
     // v70 — 📍 다녀온 핀 모드면 지도 탭 렌더 뒤 카카오 지도 핀을 붙인다(다른 화면으로 가면 정리)
@@ -7229,7 +7278,10 @@
       trashes: (d.trashes || []).slice(),
     };
     const count = Object.keys(data).reduce((n, k) => n + data[k].length, 0);
-    return { app: 'our-log', schema: 1, exportedAt: new Date().toISOString(), count, data };
+    const out = { app: 'our-log', schema: 1, exportedAt: new Date().toISOString(), count, data };
+    /* v84 — 알림 설정도 백업에 함께 담는다(선택 키 · 기존 백업 포맷 하위호환 유지) */
+    try { if (window.OurLogNotif && window.OurLogNotif.exportPrefs) { const np = window.OurLogNotif.exportPrefs(); if (np && np.prefs) out.notifPrefs = np; } } catch (e) { }
+    return out;
   }
   function exportDataBackup() {
     const backup = buildDataBackup();
@@ -7390,6 +7442,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
 
   /* ═══════════════ ⚙️ 설정 ═══════════════ */
+  /* v84 — 🔔 알림 설정 5개 그룹은 신규 모듈 notif.js 가 그린다 */
+  function notifSettingsHTML() {
+    try { return (window.OurLogNotif && window.OurLogNotif.settingsHTML) ? window.OurLogNotif.settingsHTML() : ''; } catch (e) { return ''; }
+  }
   function settingsHTML() {
     const me = currentAuthor();
     const key = S.activeUserKey || 'seungmin';
@@ -7423,6 +7479,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           <button type="button" class="d-usertoggle-btn${key === 'gyoyeong' ? ' on' : ''}" data-act="pick-active-user" data-val="gyoyeong" id="set-user-gyoyeong" aria-pressed="${key === 'gyoyeong'}"><span class="ico" aria-hidden="true">💗</span><b>교영</b></button>
         </div>
       </section>
+      ${notifSettingsHTML()}
       <section class="card d-set-card" id="set-recap-card">
         <div class="d-set-head"><h3>🎄 우리의 ${curY} 결산 카드</h3></div>
         <p class="d-set-desc">한 해 동안 함께한 날·여행·맛집·사진을 한 장 카드로 모아 PNG로 저장하거나 공유해요.</p>
@@ -16740,7 +16797,23 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         render();
         break;
       }
-      case 'notif-open': { S.modal = { type: 'notif' }; pushHist('modal:notif'); renderModal(); break; }
+      case 'notif-open': {
+        // v84 — 알림함을 열면 알림 설정의 기본 필터(전체/안 읽은 것만)로 시작한다
+        S.notifFilter = (window.OurLogNotif && window.OurLogNotif.defaultBoxFilter) ? window.OurLogNotif.defaultBoxFilter() : 'all';
+        S.modal = { type: 'notif' }; pushHist('modal:notif'); renderModal(); break;
+      }
+      case 'notif-filter': { S.notifFilter = el.dataset.val === 'unread' ? 'unread' : 'all'; renderModalKeepScroll(); break; }
+      case 'notif-goto-settings': {
+        // 알림함 상단 ⚙️ 알림 설정 — 모달을 닫고 설정 탭의 알림 섹션으로 이동
+        closeModal();
+        if (S.fabOpen) setFabOpen(false);
+        if (S.selMode) selExit();
+        S.selDone = null;
+        S.memView = 'settings'; pushHist('view:settings');
+        render(); window.scrollTo(0, 0);
+        setTimeout(() => { const t = document.getElementById('set-notif-main'); if (t) scrollElTop(t, 8); }, 80);
+        break;
+      }
       case 'gsearch-open': { S.gsQuery = ''; S.gsFilter = 'all'; S.gsPinOnly = false; S.modal = { type: 'gsearch' }; pushHist('modal:gsearch'); renderModal(); break; }
       case 'gs-filter': {
         const v = el.dataset.val;
@@ -19093,6 +19166,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       TRIP_PHOTO_H, TRIP_PHOTO_MIN_W, TRIP_PHOTO_MAX_W, tripPhotoFitWidth, tripPhotoRatioCache, fitTripPhotoCells,
       tripPhotosSectionHTML, tripPhotoSelectToggle, captureModalHScroll, restoreModalHScroll,
     };
+    /* v84 — 🔔 알림 설정·알림함 필터·푸시 준비 단위 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV84 = Object.assign(window.__ourlogV84 || {}, {
+      notifAllList, notifUnreadList, notifUnreadCount, notifModalHTML, buildNotifications, notifState,
+      notifPrefs: () => (window.OurLogNotif ? window.OurLogNotif.getPrefs() : null),
+      notifFilter: () => S.notifFilter || 'all',
+    });
     /* v74 — 6대 UX 개선 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV74 = {
       entryDoneKey, entryIsDone, timelineDoneEntries, timelineEntryResolvedCoords,
@@ -19135,6 +19214,30 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       tripOwnPhotoIds, // v81 — 앨범에서도 세부 일정→여행 전체로 돌린 사진 포함
       recordCoverId: recordCoverPhotoId, // v78 — 앨범에서도 ⭐ 대표 사진(cover_id) 우선
       shortDate, fullDateLabel,
+    });
+  }
+
+  /* v84 — 신규 모듈 notif.js(🔔 알림 설정·백그라운드 웹 푸시 준비)에 date.js 헬퍼·상태 접근을 연결한다 */
+  if (window.OurLogNotif && typeof window.OurLogNotif.init === 'function') {
+    window.OurLogNotif.init({
+      getData: () => S.data,
+      getUserKey: () => S.activeUserKey || 'seungmin',
+      getUserName: () => S.activeUserName || '승민',
+      getAuthor: () => currentAuthor(),
+      getPartner: () => { const me = currentAuthor(); return me === '승민' ? '교영' : (me === '교영' ? '승민' : ''); },
+      now: () => new Date(),
+      today: () => todayKST(),
+      toast: (msg, isErr) => toast(msg, isErr),
+      rerender: () => keepScrollRender(),
+      rerenderModal: () => renderModalKeepScroll(),
+      openNotif: () => {
+        S.notifFilter = (window.OurLogNotif && window.OurLogNotif.defaultBoxFilter) ? window.OurLogNotif.defaultBoxFilter() : 'all';
+        S.modal = { type: 'notif' }; pushHist('modal:notif'); renderModal();
+      },
+      getToken: () => S.token,
+      rpc: (fn, args) => rpc(fn, args),
+      cfg: CFG,
+      helpers: { upcomingDdayItems, mainDday, mainMilestones, diffDaysDs, addDaysDs, memoryDate, shortDate, fullDateLabel, tripParse, schedParse, splitShiftLocation },
     });
   }
 

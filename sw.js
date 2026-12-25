@@ -10,7 +10,7 @@
  *   - 응답 본문이 JSON API(application/json)인 응답·no-store 응답·리다이렉트 응답은 캐시에 저장하지 않는다.
  *   - 기록·사진은 Supabase RPC(외부 호스트)로만 오가므로 이 캐시에는 절대 들어오지 않는다.
  */
-const SW_VERSION = 'v12';
+const SW_VERSION = 'v13';
 const CACHE_PREFIX = 'our-log-shell-';
 const CACHE_NAME = CACHE_PREFIX + SW_VERSION;
 
@@ -35,6 +35,7 @@ const PRECACHE_URLS = [
   './recap.js',
   './pins.js',
   './album.js',
+  './notif.js',
   './date.js',
 ];
 
@@ -163,4 +164,52 @@ self.addEventListener('message', (event) => {
   if (data === 'SKIP_WAITING' || (data && data.type === 'SKIP_WAITING')) {
     self.skipWaiting();
   }
+});
+
+/* ── v84 — 🔔 백그라운드 웹 푸시(선택) ─────────────────────────────────────
+ *  · 앱이 닫혀 있어도 서버(Edge Function send-push)가 보낸 푸시를 받아 OS 알림으로 보여 준다.
+ *  · 푸시 본문(JSON)은 알림 표시에만 쓰고 캐시·전송하지 않는다(기존 개인정보 보호 원칙 그대로).
+ *  · 알림을 누르면 이미 열린 앱 탭을 포커스하거나 앱을 연다(같은 출처 범위 밖 URL 은 무시).
+ */
+self.addEventListener('push', (event) => {
+  let data = null;
+  try { data = event.data ? event.data.json() : null; } catch (e) { data = null; }
+  if (!data || typeof data !== 'object') {
+    let text = '';
+    try { text = event.data ? event.data.text() : ''; } catch (e) { text = ''; }
+    data = { body: text || '새 알림이 있어요' };
+  }
+  const title = String(data.title || '🔔 우리, 기록');
+  const body = String(data.body || '새 알림이 있어요');
+  const tag = (typeof data.tag === 'string' && data.tag) ? data.tag : 'our-log-notif';
+  const opts = {
+    body,
+    icon: './icon-192.png',
+    badge: './icon-192.png',
+    tag,
+    renotify: true,
+    data: { url: (typeof data.url === 'string' && data.url) ? data.url : './' },
+  };
+  event.waitUntil(self.registration.showNotification(title, opts));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  try { event.notification.close(); } catch (e) { }
+  let target = SCOPE_URL.href;
+  try {
+    const raw = (event.notification && event.notification.data && event.notification.data.url) || './';
+    const u = new URL(raw, SCOPE_URL);
+    if (u.origin === SCOPE_URL.origin && u.pathname.indexOf(SCOPE_PATH) === 0) target = u.href;
+  } catch (e) { }
+  event.waitUntil((async () => {
+    try {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const c of wins) {
+        if (c && c.url && c.url.indexOf(SCOPE_URL.origin + SCOPE_PATH) === 0) {
+          try { await c.focus(); return; } catch (e) { }
+        }
+      }
+      if (self.clients.openWindow) await self.clients.openWindow(target);
+    } catch (e) { }
+  })());
 });
