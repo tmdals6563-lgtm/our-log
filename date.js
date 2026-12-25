@@ -1680,6 +1680,18 @@
     for (const id of linkedPhotoIdsFor(m && m.id)) { if (id && !seen.has(id)) { seen.add(id); out.push({ id, own: false, ref: true }); } }
     return out;
   }
+  /* v87 — 🖼️ 타임라인·목록 카드 썸네일용 사진 목록(상세 모달 placeDetailModalHTML·uniViewInfo 와 같은 recordPhotoList 규칙)
+     · 소유 사진(m.photos, ⭐ 대표 사진 우선) + 여행(__trip__) photo_links[recordId] 로 연결된 사진을 중복 없이 합친다.
+     · 연결만 해 두고 사진 소유 레코드가 아직 남아 있는 id 만 인정 — 사진이 삭제돼 옛 연결(유령 id)만 남은 경우는 뺀다(빈 칸·잘못된 📷 개수 방지).
+     · 맛집(__place__)·일반 기록(__mem__) 카드 공통. 사진이 0장이면 빈 배열 → 카드가 기본 아이콘을 그대로 보여 준다. */
+  function cardPhotoList(m) {
+    const list = recordPhotoList(m);
+    if (!list.length) return list;
+    const have = new Set();
+    const add = arr => { for (const x of (arr || [])) for (const ph of ((x && x.photos) || [])) if (ph && ph.id) have.add(ph.id); };
+    add(S.data.memories); add(S.data.places); add(S.data.trips); add(S.data.subs);
+    return list.filter(ph => ph && ph.id && have.has(ph.id));
+  }
   /* v73 — 사진마다 모든 출처(세부 일정 · 연결 맛집·기록)를 모아 대표 배지 + '+N' 을 만든다.
      · 여행 자체 사진이면서 일정/장소에 묶이지 않았으면 「여행 전체」 · 묶였으면 그 일정·장소명 배지.
      · 여러 곳에 연결돼 있으면 대표 1개 + ' +N'. 같은 photo id 는 한 번만(중복 0).
@@ -5649,9 +5661,9 @@
 
   function memoryCardHTML(m, opts) {
     const o = opts || {}; // v86 — { inTrip: true } 이면 여행 겉 박스 안 카드: 바깥 선택 모드 체크박스·연결 여행 배지를 붙이지 않는다
-    const photos = m.photos || [];
-    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 */
-    const first = recordCoverPhotoId(m) || null;
+    const photos = cardPhotoList(m); // v87 — 소유 사진 + 여행 photo_links 연결 사진(중복 0 · 실제 남아 있는 사진만)
+    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 · v87 — 연결 사진만 있으면 그 첫 장 */
+    const first = recordCoverPhotoId(m) || (photos[0] && photos[0].id) || null;
     const isTravel = isTravelMemory(m);
     /* v67 — 통합 기록 공통 칩: 유형(일상/맛집/카페/커스텀) · 별점 · 한줄평 · 재방문 */
     const x = memExtra(m);
@@ -10458,9 +10470,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   function placeCardHTML(x) {
     const m = x.m, p = x.p;
-    const photos = m.photos || [];
-    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 */
-    const first = recordCoverPhotoId(m) || null;
+    const photos = cardPhotoList(m); // v87 — 소유 사진 + 여행 photo_links 연결 사진(중복 0 · 실제 남아 있는 사진만)
+    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 · v87 — 연결 사진만 있으면 그 첫 장 */
+    const first = recordCoverPhotoId(m) || (photos[0] && photos[0].id) || null;
     const region = placeRegionText(m);
     const want = p.status === 'want';
     const kakaoHref = placeKakaoOpenUrl(m, p);
@@ -10504,9 +10516,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function placeTimelineCardHTML(m, opts) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42 → v45 → v46) — 1줄 [맛집] [가볼 곳/다녀옴] + 가게 이름(배지를 이름 왼쪽에), 2줄 [✍️ 작성자] + 날짜(작성자 배지를 날짜 왼쪽에), 3줄 위치, 4줄 ♥·💬·별점·카카오맵
     const o = opts || {}; // v86 — { inTrip: true } 이면 여행 겉 박스 안 카드: 바깥 선택 모드 체크박스·연결 여행 뱃지를 붙이지 않는다
     const p = placeParse(m);
-    const photos = m.photos || [];
-    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 */
-    const first = recordCoverPhotoId(m) || null;
+    const photos = cardPhotoList(m); // v87 — 소유 사진 + 여행 photo_links 연결 사진(중복 0 · 실제 남아 있는 사진만)
+    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 · v87 — 연결 사진만 있으면 그 첫 장 */
+    const first = recordCoverPhotoId(m) || (photos[0] && photos[0].id) || null;
     const region = placeRegionText(m);
     const locText = p.address || region; // 상세주소가 있으면 빨간 핀 자리에 주소, 없을 때만 시·도/시·군·구
     const want = p.status === 'want';
@@ -19269,6 +19281,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     window.__ourlogV86 = {
       tlTripBoxData, tlTripBoxVisible, tlTripBoxList, tlTripGroupData, tlTripDayEntries, tlTripBoxRating,
       tlTripSubCardHTML, tlTripDetailCardHTML, tlSubRecordType, tlTripDayHeadText, tlTripBaseMatch,
+    };
+    /* v87 — 🖼️ 맛집·기록 카드 사진(소유 + 여행 photo_links 연결) 단위 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV87 = {
+      cardPhotoList, recordPhotoList, linkedPhotoIdsFor, recordCoverPhotoId, placeTimelineCardHTML, memoryCardHTML, placeCardHTML,
     };
     /* v84 — 🔔 알림 설정·알림함 필터·푸시 준비 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV84 = Object.assign(window.__ourlogV84 || {}, {
