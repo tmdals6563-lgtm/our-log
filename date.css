@@ -4178,8 +4178,8 @@ html[data-theme="dark"] .d-uni-view-modal .d-pv-kakao-fb.d-uv-kakao{color:#f0d78
 .d-uv-copy{flex:none;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
 .d-uv-copy:hover{background:var(--gray2)}
 .d-uv-copy:active{transform:scale(.97)}
-.d-uv-link{font-size:12.5px;font-weight:800;color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
-.d-uv-link:hover{color:var(--rose-d)}
+.d-uni-view-modal .d-uv-link{font-size:12.5px;font-weight:800;color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.d-uni-view-modal .d-uv-link:hover{color:var(--rose-d)}
 .d-uv-editbtn{min-width:92px}
 html[data-theme="dark"] .d-uni-view-modal .d-pv-foot .btn-primary{background:#b02e48;color:#fff}
 html[data-theme="dark"] .d-uni-view-modal .d-pv-foot .btn-primary:hover{background:#9d2740}
