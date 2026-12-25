@@ -4315,3 +4315,63 @@ html[data-theme="dark"] .d-nset-time{background:#1a222c;border-color:var(--gray2
   .d-notif-toolbar{padding:2px 10px 8px 16px}
   .d-nset-row{padding:9px 0}
 }
+
+/* ═══════════════════════════════════════════
+   v86 — 🧳 타임라인 여행 겉 박스 + 세부 일정 일반 카드(DAY 소구분)
+   ═══════════════════════════════════════════ */
+.d-tl-trip{background:#f5f8fc;border:1.5px solid #d3e2f4;border-radius:20px;padding:12px 11px 11px}
+html[data-theme="dark"] .d-tl-trip{background:#111a24;border-color:#2a4055}
+.d-tl-trip-headarr{flex:none;font-size:17px;font-weight:800;color:#4b5867;line-height:1;margin-left:1px}
+.d-tl-trip-plancnt{flex:none;display:inline-flex;align-items:center;padding:2px 7px;border-radius:7px;background:var(--gray);color:#3d4856;font-size:10.5px;font-weight:800;line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-tl-trip-photocnt{color:#3d4856}
+.d-tl-trip-meta{color:#4b5867}
+.d-tl-trip .chip.author{background:#eef1f5;color:#3d4856}
+.d-tl-trip .d-card-loc{color:#4b5867}
+.d-tl-trip .d-card-meta{color:#4b5867}
+.d-tl-trip .d-cm-pill{color:#4b5867}
+.d-tl-trip .d-card-stars{color:#8a5a00}
+.d-tl-trip .d-card-stars b{color:#8a5a00}
+.d-tl-trip .d-place-stars{color:#8a5a00}
+.d-tl-trip .d-place-stars b{color:#8a5a00}
+.d-tl-trip .chip.tag{color:#9b2338}
+.d-tl-trip .d-card-chips .tl-trip-sub-time{background:var(--gray);color:#3d4856}
+.d-tl-trip .d-place-badge.revisit{color:#3d4856}
+.d-tl-trip .d-place-badge.cat{background:#e3f0ff;color:#14559e}
+.d-tl-trip .tl-trip-done{color:#1d7a4b}
+.d-tl-trip-details{display:flex;flex-direction:column;min-width:0;margin-top:10px;padding-top:2px}
+.d-tl-trip-day{min-width:0}
+.d-tl-trip-day + .d-tl-trip-day{margin-top:10px}
+.d-tl-trip-dayhead{display:flex;align-items:center;gap:6px;min-width:0;margin:0 2px 6px}
+.d-tl-trip-dayb{display:inline-flex;align-items:center;padding:2px 8px;border-radius:7px;background:#1b4f9c;color:#fff;font-size:10.5px;font-weight:800;line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-tl-trip-dayb.is-out{background:#fff6e5;color:#7a4f00}
+.d-tl-trip-daycnt{font-size:11px;font-weight:800;color:#4b5867;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-tl-trip-cards{display:flex;flex-direction:column;gap:8px;min-width:0}
+.d-tl-trip-cards .d-tl-trip-card{margin-bottom:0}
+.d-tl-trip-emptybox{display:block;width:100%;margin-top:9px;padding:12px 10px;border:1px dashed #bcd0ea;border-radius:14px;background:transparent;font-family:inherit;font-size:12px;font-weight:700;color:#4b5867;line-height:1.5;text-align:center}
+.d-tl-trip-emptybox.is-btn{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tl-trip-emptybox.is-btn:hover{background:rgba(255,255,255,.7)}
+html[data-theme="dark"] .d-tl-trip-headarr{color:#a9b6c4}
+html[data-theme="dark"] .d-tl-trip-plancnt{background:#1a222c;color:#cfe0f5}
+html[data-theme="dark"] .d-tl-trip-photocnt{color:#cfe0f5}
+html[data-theme="dark"] .d-tl-trip-meta{color:#a9b6c4}
+html[data-theme="dark"] .d-tl-trip .chip.author{background:var(--gray);color:#c2cedb}
+html[data-theme="dark"] .d-tl-trip .d-card-loc{color:#9aa7b5}
+html[data-theme="dark"] .d-tl-trip .d-card-meta{color:#a9b6c4}
+html[data-theme="dark"] .d-tl-trip .d-cm-pill{color:#9aa7b5}
+html[data-theme="dark"] .d-tl-trip .d-card-stars{color:#f2a51c}
+html[data-theme="dark"] .d-tl-trip .d-card-stars b{color:#f2a51c}
+html[data-theme="dark"] .d-tl-trip .d-place-stars{color:#f2a51c}
+html[data-theme="dark"] .d-tl-trip .d-place-stars b{color:#f2a51c}
+html[data-theme="dark"] .d-tl-trip .chip.tag{background:var(--rose-weak);color:var(--rose-d)}
+html[data-theme="dark"] .d-tl-trip .d-card-chips .tl-trip-sub-time{background:#1a222c;color:#cfe0f5}
+html[data-theme="dark"] .d-tl-trip .d-place-badge.revisit{background:var(--gray);color:var(--sub)}
+html[data-theme="dark"] .d-tl-trip .d-place-badge.cat{background:var(--rose-weak);color:var(--rose-d)}
+html[data-theme="dark"] .d-tl-trip .tl-trip-done{color:#5fe0b4}
+html[data-theme="dark"] .d-tl-trip-dayb{background:#16283f;color:#9cc8ff}
+html[data-theme="dark"] .d-tl-trip-dayb.is-out{background:#33290f;color:#f0c36a}
+html[data-theme="dark"] .d-tl-trip-daycnt{color:#a9b6c4}
+html[data-theme="dark"] .d-tl-trip-emptybox{border-color:#2f4660;color:#a9b6c4}
+html[data-theme="dark"] .d-tl-trip-emptybox.is-btn:hover{background:#16202c}
+@media (max-width:760px){
+  .d-tl-trip{padding:12px 10px 10px}
+}
