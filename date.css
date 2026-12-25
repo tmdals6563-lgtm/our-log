@@ -4558,3 +4558,22 @@ html[data-theme="dark"] #d-mapview .d-wish-card-meta{color:var(--sub)}
 html[data-theme="dark"] #d-mapview .d-wish-conv{background:#b32847;color:#fff}
 html[data-theme="dark"] #d-mapview .d-wish-del{background:#3a1f24;color:#ffb3b9}
 html[data-theme="dark"] #d-mapview .d-wish-rand-btn{color:#f0c36a}
+
+/* ═══════════════ v92 — 📷 등록·수정 폼 사진 순서 변경 + 첫 번째 사진 '대표' 표시 ═══════════════ */
+.d-photo-order-hint{font-size:11.5px;font-weight:700;color:#5a6674;margin-top:7px;line-height:1.4;word-break:keep-all}
+html[data-theme="dark"] .d-photo-order-hint{color:var(--sub)}
+.d-photo-ord{touch-action:pan-y}
+.d-photo-ord.is-dragging{opacity:.55}
+.d-photo-ord.is-cover{box-shadow:0 0 0 2px #c2334f}
+.d-photo-coverbadge{position:absolute;left:4px;top:4px;z-index:3;background:#b32847;color:#fff;font-size:10px;font-weight:800;line-height:1.5;padding:0 6px;border-radius:999px;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.25);white-space:nowrap}
+.d-photo-item .d-photo-moves{position:absolute;left:4px;right:4px;bottom:4px;display:flex;justify-content:space-between;gap:4px;z-index:3;pointer-events:none}
+.d-photo-item .d-photo-move{position:static;top:auto;right:auto;left:auto;pointer-events:auto;width:26px;height:26px;border-radius:999px;border:0;background:rgba(25,31,40,.82);color:#fff;font-family:inherit;font-size:10px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;-webkit-tap-highlight-color:transparent}
+.d-photo-item .d-photo-move:disabled{opacity:.38;cursor:default}
+.d-photo-item .d-photo-move:active:not(:disabled){transform:scale(.92)}
+/* 세부 일정 수정 폼: ↩️(여행 전체로) 버튼이 있으면 대표 배지와 겹치지 않게 오른쪽 ✕ 옆으로 */
+.d-photo-ord.has-rel .d-photo-relbtn{left:auto;right:32px;top:4px}
+@media (max-width:760px){
+  .d-photo-item .d-photo-move{width:24px;height:24px;font-size:9.5px}
+  .d-photo-coverbadge{font-size:9.5px;padding:0 5px}
+  .d-photo-order-hint{font-size:11px}
+}

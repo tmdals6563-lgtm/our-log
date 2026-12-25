@@ -226,7 +226,7 @@
   /* ── 🧳 여행(__trip__) 메타 파싱 헬퍼 — memo JSON 을 유연하게 읽는다 ── */
   const TRIP_YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
   function tripParse(m) {
-    const out = { start: '', end: '', region: '', note: '', plan: [], checklist: [], pin: false, ord: {}, endedAt: '', endTime: '', coverId: '', photoLinks: {}, doneLinks: {}, releasedPhotos: [] };
+    const out = { start: '', end: '', region: '', note: '', plan: [], checklist: [], pin: false, ord: {}, endedAt: '', endTime: '', coverId: '', photoOrder: [], photoLinks: {}, doneLinks: {}, releasedPhotos: [] };
     const s0 = String((m && m.start_date) || '');
     const e0 = String((m && m.end_date) || '');
     out.start = TRIP_YMD_RE.test(s0) ? s0 : '';
@@ -265,6 +265,8 @@
       }
       // v81 — 선택 키: 세부 일정에서 여행 전체로 돌린 사진 id (사진 레코드는 세부 일정에 그대로 · 여행 전체 사진으로 취급)
       if (Array.isArray(js.released_photos)) out.releasedPhotos = js.released_photos.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 200);
+      // v92 — 선택 키: 사진 표시 순서(photo_order) — 첫 id 가 대표 사진
+      if (Array.isArray(js.photo_order)) out.photoOrder = js.photo_order.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 200);
     }
     if (!out.region) out.region = String((m && m.location) || '').trim();
     if (!out.start && out.end) out.start = out.end;
@@ -308,6 +310,11 @@
     if (Array.isArray(tr.releasedPhotos)) {
       const rp = tr.releasedPhotos.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 200);
       if (rp.length) obj.released_photos = rp;
+    }
+    // v92 — 선택 키(있을 때만): 사진 표시 순서(photo_order) — 첫 번째 사진이 대표 사진
+    if (Array.isArray(tr.photoOrder)) {
+      const po = tr.photoOrder.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 200);
+      if (po.length) obj.photo_order = po;
     }
     return JSON.stringify(obj);
   }
@@ -418,7 +425,9 @@
     const amtN = Math.round(Number(t.amount) || 0);
     const amount = (isFinite(amtN) && amtN > 0) ? Math.min(999999999, amtN) : 0;
     const review = String(t.review == null ? '' : t.review).trim().slice(0, 200);
-    const hasExtra = !!(a || u || tid || ex.length || pin || coverId || placeTxt || ucat || time || endTime || bookingNo || bookingUrl || stayType || amount || review);
+    // v92 — 선택 키: 사진 표시 순서(photo_order) — 첫 id 가 대표 사진
+    const photoOrder = (Array.isArray(t.photoOrder) ? t.photoOrder : []).filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60);
+    const hasExtra = !!(a || u || tid || ex.length || pin || coverId || placeTxt || ucat || time || endTime || bookingNo || bookingUrl || stayType || amount || review || photoOrder.length);
     if (!hasExtra) return m;
     const o = { _plc: 1, memo: m };
     if (a) o.address = a;
@@ -427,6 +436,7 @@
     if (ex.length) o.tripEx = ex;
     if (pin) o.pin = true; // v50 — ⭐ 즐겨찾기 고정(옵셔널 키)
     if (coverId) o.cover_id = coverId; // v78 — 선택 키(있을 때만): 대표 사진
+    if (photoOrder.length) o.photo_order = photoOrder; // v92 — 선택 키(있을 때만): 사진 순서
     if (placeTxt) o.place = placeTxt; // v79 — 선택 키: 장소명 (제목과 다를 때만 표시)
     if (ucat) o.ucat = ucat; // v79 — 선택 키: 통일 유형 라벨
     if (time) o.time = time;
@@ -447,7 +457,7 @@
   function placeMemoParts(raw) {
     const s = String(raw == null ? '' : raw);
     const t = s.trim();
-    const empty = { memo: s, address: '', url: '', envelope: false, tripId: '', tripEx: [], pin: false, coverId: '',
+    const empty = { memo: s, address: '', url: '', envelope: false, tripId: '', tripEx: [], pin: false, coverId: '', photoOrder: [],
       place: '', ucat: '', time: '', endTime: '', bookingNo: '', bookingUrl: '', stayType: '', amount: 0, review: '' };
     if (t.indexOf('{"_plc":1') === 0 || t.indexOf('{"_plc": 1') === 0) {
       try {
@@ -459,6 +469,7 @@
           return { memo: String(o.memo || ''), address: String(o.address || ''), url: o.url ? placeSafeUrl(o.url) : '', envelope: true,
             tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [], pin: !!o.pin,
             coverId: (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : '',
+            photoOrder: Array.isArray(o.photo_order) ? o.photo_order.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60) : [],
             place: String(o.place || '').trim().slice(0, 80), ucat: String(o.ucat || '').trim().slice(0, 20), time: tm, endTime: etm,
             bookingNo: String(o.bookingNo || '').trim().slice(0, 60), bookingUrl: placeSafeUrl(o.bookingUrl),
             stayType: STAY_TYPES.some(x => x.v === o.stayType) ? String(o.stayType) : '',
@@ -488,7 +499,7 @@
     if (!url) url = mp.url || placeExtractUrl(mp.memo) || placeExtractUrl(m && m.memo);
     // v79 — 통일 유형(ucat): 일상·숙소·직접입력 라벨은 location cat 대신 봉투 ucat 을 표시 유형으로 쓴다
     const catOut = mp.ucat ? mp.ucat : cat;
-    return { cat: catOut, baseCat: cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || ''), tripId: mp.tripId || '', tripEx: mp.tripEx || [], pin: !!mp.pin, coverId: mp.coverId || '',
+    return { cat: catOut, baseCat: cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || ''), tripId: mp.tripId || '', tripEx: mp.tripEx || [], pin: !!mp.pin, coverId: mp.coverId || '', photoOrder: mp.photoOrder || [], ucat: mp.ucat || '',
       place: mp.place || '', time: mp.time || '', endTime: mp.endTime || '', bookingNo: mp.bookingNo || '', bookingUrl: mp.bookingUrl || '', stayType: mp.stayType || '', amount: mp.amount || 0, review: mp.review || '' };
   }
   function placeLocation(cat, rating, status, revisit, url) {
@@ -568,11 +579,12 @@
           return { memo: String(o.memo || ''), tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [], pin: !!o.pin, placeAddr: String(o.placeAddr || ''),
             cat: String(o.cat || ''), rating: isFinite(rt) ? Math.max(0, Math.min(5, rt)) : 0, review: String(o.review || ''), revisit: rv, time: tm,
             coverId: (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : '',
+            photoOrder: Array.isArray(o.photo_order) ? o.photo_order.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60) : [],
             amount: (isFinite(am) && am > 0) ? Math.min(999999999, am) : 0, endTime: etm, bookingNo: bn, bookingUrl: bu, stayType: st };
         }
       } catch (e) { }
     }
-    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '', amount: 0, endTime: '', bookingNo: '', bookingUrl: '', stayType: '' };
+    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '', photoOrder: [], amount: 0, endTime: '', bookingNo: '', bookingUrl: '', stayType: '' };
   }
   function memMemoEncode(memo, tripId, tripEx, pin, placeAddr, ex) { // v52: 5번째 인자 placeAddr — 선택 키 · v67: 6번째 ex {cat,rating,review,revisit,time}
     const text = String(memo == null ? '' : memo).trim();
@@ -595,7 +607,9 @@
     const bookingNo = String(e.bookingNo == null ? '' : e.bookingNo).trim().slice(0, 60);
     const bookingUrl = placeSafeUrl(e.bookingUrl);
     const stayType = STAY_TYPES.some(x => x.v === e.stayType) ? String(e.stayType) : '';
-    const hasExtra = !!(cat || rating || review || revisit || time || coverId || amount || endTime || bookingNo || bookingUrl || stayType);
+    // v92 — 선택 키: 사진 표시 순서(photo_order) — 첫 id 가 대표 사진
+    const photoOrder = (Array.isArray(e.photoOrder) ? e.photoOrder : []).filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60);
+    const hasExtra = !!(cat || rating || review || revisit || time || coverId || amount || endTime || bookingNo || bookingUrl || stayType || photoOrder.length);
     if (!tid && !exIds.length && !pinned && !pa && !hasExtra) return text; // v50: pin 해제·주소 없음 → 평문으로 복귀
     const o = { _mem: 1, memo: text };
     if (tid) o.tripId = tid;
@@ -608,6 +622,7 @@
     if (revisit) o.revisit = revisit;
     if (time) o.time = time;
     if (coverId) o.cover_id = coverId; // v78 — 선택 키(있을 때만): 대표 사진
+    if (photoOrder.length) o.photo_order = photoOrder; // v92 — 선택 키: 사진 순서
     if (amount) o.amount = amount; // v79 — 선택 키: 비용(원)
     if (endTime) o.endTime = endTime;
     if (bookingNo) o.bookingNo = bookingNo;
@@ -1524,6 +1539,8 @@
     if (o && ['yes', 'maybe', 'no'].includes(String(o.revisit || ''))) obj.revisit = String(o.revisit);
     // v80 — 선택 키(있을 때만): ⭐ 대표 사진(cover_id) — 세부 일정·숙소 사진도 대표 지정
     if (o && o.coverId) obj.cover_id = String(o.coverId).trim().slice(0, 80);
+    // v92 — 선택 키(있을 때만): 사진 표시 순서(photo_order) — 첫 번째 사진이 대표 사진
+    if (o && Array.isArray(o.photoOrder)) { const po = o.photoOrder.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60); if (po.length) obj.photo_order = po; }
     return JSON.stringify(obj);
   }
   function subParse(m) {
@@ -1534,7 +1551,7 @@
       bucket: '', done: false, doneAt: '', stayType: '', checkIn: '', checkOut: '', bookingNo: '', url: '',
       addr: '', sido: '', sigungu: '', // v52 — 장소 선택 주소 · 2026 행정구역(옵셔널 키)
       photo_ids: [], // v72 — 참조 연결된 여행 사진 id (옵셔널 키)
-      cat: '', rating: 0, review: '', revisit: '', coverId: '', // v79 — 통일 폼 선택 키 · v80 대표 사진
+      cat: '', rating: 0, review: '', revisit: '', coverId: '', photoOrder: [], // v79 — 통일 폼 선택 키 · v80 대표 사진 · v92 사진 순서
       title: String((m && m.title) || ''), date: rs, author: String((m && m.author_label) || '').trim(),
       photos: (m && m.photos) || [], created_at: String((m && m.created_at) || ''), updated_at: String((m && m.updated_at) || ''),
     };
@@ -1579,6 +1596,7 @@
           out.review = String(o.review || '').slice(0, 200);
           out.revisit = ['yes', 'maybe', 'no'].includes(String(o.revisit || '')) ? String(o.revisit) : '';
           out.coverId = (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : ''; // v80 — 대표 사진
+          out.photoOrder = Array.isArray(o.photo_order) ? o.photo_order.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60) : []; // v92 — 사진 순서
         }
       } catch (e) { }
     }
@@ -1623,9 +1641,12 @@
   /* v81 — 여행 전체 사진 id 목록(⭐ 대표 사진 우선 · 여행 자체 사진 + 세부 일정에서 돌린 사진) */
   function tripOwnPhotoIds(m, t) {
     const tt = t || tripParse(m || {});
-    const out = []; const seen = new Set();
+    let out = []; const seen = new Set();
     for (const ph of ((m && m.photos) || [])) { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push(ph.id); } }
     tripReleasedPhotoIdSet(m, tt).forEach(id => { if (id && !seen.has(id)) { seen.add(id); out.push(id); } });
+    // v92 — 사진 순서(photo_order) 우선 · 나머지는 서버 순서 그대로
+    const po = (tt.photoOrder || []).filter(id => out.includes(id));
+    if (po.length) { const pseen = new Set(po); out = po.concat(out.filter(id => !pseen.has(id))); }
     const cid = String(tt.coverId || '');
     if (cid && out.includes(cid) && out[0] !== cid) return [cid].concat(out.filter(x => x !== cid));
     return out;
@@ -1666,11 +1687,31 @@
     if (cid && photos.some(p => p && p.id === cid)) return cid;
     return (photos[0] && photos[0].id) ? photos[0].id : '';
   }
-  /* 소유 사진을 대표(cover) 우선 순서로 — 대표가 없으면 원래 순서 그대로 */
+  /* v92 — 📷 봉투 선택 키 photo_order: 사용자가 정한 사진 표시 순서(첫 id = 대표 사진) */
+  function recordPhotoOrderOf(m) {
+    if (!m) return [];
+    try {
+      if (isPlace(m)) return placeParse(m).photoOrder || [];
+      if (isTrip(m)) return tripParse(m).photoOrder || [];
+      if (isSub(m)) return subParse(m).photoOrder || [];
+      return memMemoParts(m.memo).photoOrder || [];
+    } catch (e) { return []; }
+  }
+  /* 소유 사진을 대표(cover) 우선 · photo_order 순서로 — photo_order 가 없으면 예전처럼 대표만 앞으로 */
   function recordOwnPhotoOrder(m) {
     const photos = (m && m.photos) || [];
     if (photos.length < 2) return photos;
     const cid = recordCoverIdOf(m);
+    const oIds = recordPhotoOrderOf(m);
+    if (oIds.length) {
+      const byId = new Map();
+      for (const p of photos) if (p && p.id && !byId.has(p.id)) byId.set(p.id, p);
+      const out = []; const seen = new Set();
+      if (cid && byId.has(cid)) { out.push(byId.get(cid)); seen.add(cid); }
+      for (const id of oIds) { if (byId.has(id) && !seen.has(id)) { out.push(byId.get(id)); seen.add(id); } }
+      for (const p of photos) { if (p && p.id && !seen.has(p.id)) { out.push(p); seen.add(p.id); } }
+      return out;
+    }
     if (!cid || !photos.some(p => p && p.id === cid) || (photos[0] && photos[0].id === cid)) return photos;
     return photos.slice().sort((a, b) => ((a && a.id === cid) ? -1 : 0) - ((b && b.id === cid) ? -1 : 0));
   }
@@ -1724,7 +1765,9 @@
     const ownList = []; const ownSeen = new Set();
     own.forEach((ph, idx) => { if (ph && ph.id && !ownSeen.has(ph.id)) { ownSeen.add(ph.id); ownList.push({ id: ph.id, idx }); } });
     releasedSet.forEach(id => { if (!ownSeen.has(id)) { ownSeen.add(id); ownList.push({ id, idx: ownList.length }); } });
-    ownList.sort((a, b) => (a.id === coverId ? -1 : 0) - (b.id === coverId ? -1 : 0) || a.idx - b.idx)
+    const poTrip = tt.photoOrder || [];
+    const poIdx = id => { const i = poTrip.indexOf(id); return i < 0 ? 9999 : i; };
+    ownList.sort((a, b) => poIdx(a.id) - poIdx(b.id) || (a.id === coverId ? -1 : 0) - (b.id === coverId ? -1 : 0) || a.idx - b.idx)
       .forEach(({ id }) => push(id, 'trip', '', true));
     for (const x of subsFor(m.id)) {
       const lbl = [dayLbl(x.s.date), x.s.title || (isStaySub(x.s) ? '숙소' : '일정')].filter(Boolean).join(' · ');
@@ -2075,7 +2118,7 @@
   function subEnvOf(s, extra) {
     const o = Object.assign({}, s, extra || {});
     /* v74 — photo_ids(참조 연결 사진)도 함께 보존한다(예전엔 빠졌음) */
-    return subMemoEncode({ parentId: o.parentId, time: o.time, place: o.place, memo: o.memo, lat: o.lat, lng: o.lng, kind: o.kind, order: o.order, stayMin: o.stayMin, bucket: o.bucket, done: o.done, doneAt: o.doneAt, stayType: o.stayType, checkIn: o.checkIn, checkOut: o.checkOut, bookingNo: o.bookingNo, url: o.url, addr: o.addr, sido: o.sido, sigungu: o.sigungu, amount: o.amount, photoIds: (o.photo_ids || o.photoIds || []), cat: o.cat, rating: o.rating, review: o.review, revisit: o.revisit, coverId: o.coverId }); // v79 — 통일 폼 키(cat·rating·review·revisit)도 보존 · v80 coverId
+    return subMemoEncode({ parentId: o.parentId, time: o.time, place: o.place, memo: o.memo, lat: o.lat, lng: o.lng, kind: o.kind, order: o.order, stayMin: o.stayMin, bucket: o.bucket, done: o.done, doneAt: o.doneAt, stayType: o.stayType, checkIn: o.checkIn, checkOut: o.checkOut, bookingNo: o.bookingNo, url: o.url, addr: o.addr, sido: o.sido, sigungu: o.sigungu, amount: o.amount, photoIds: (o.photo_ids || o.photoIds || []), cat: o.cat, rating: o.rating, review: o.review, revisit: o.revisit, coverId: o.coverId, photoOrder: o.photoOrder }); // v79 — 통일 폼 키(cat·rating·review·revisit)도 보존 · v80 coverId · v92 photoOrder
   }
   function stayWhenText(v) {
     const t = String(v || '').trim(); if (!t) return '';
@@ -8549,10 +8592,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const curCover = recordCoverPhotoId(m);
     if (curCover === photoId) { toast('이미 대표 사진이에요'); return; }
     const co = placeRecordCoords(m);
+    /* v92 — ⭐ 대표 지정 = 그 사진을 맨 앞으로 이동(photo_order 첫 id = 대표 사진) */
+    const curOrderIds = [photoId].concat(recordOwnPhotoOrder(m).map(ph => ph && ph.id).filter(id => id && id !== photoId));
     let payload;
     if (isSubRec) {
       const sx = subParse(m);
-      const memoField = subEnvOf(sx, { coverId: photoId }); // v80 — _sub 봉투 cover_id 만 추가(나머지 키 보존)
+      const memoField = subEnvOf(sx, { coverId: photoId, photoOrder: curOrderIds }); // v80 — _sub 봉투 cover_id · v92 photo_order
       payload = {
         id: m.id, title: sx.title || m.title || (isStaySub(sx) ? '숙소' : '세부 기록'), start_date: sx.date || m.start_date || null, end_date: null,
         sido: null, sigungu: null, location: null, tag: SUB_TAG, author_label: m.author_label || sx.author || currentAuthor(), memo: memoField,
@@ -8560,7 +8605,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     } else if (isPlace) {
       const p = placeParse(m);
       const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
-      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: p.pin, coverId: photoId });
+      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: p.pin, coverId: photoId, photoOrder: curOrderIds, place: p.place || '', ucat: p.ucat || '', time: p.time || '', endTime: p.endTime || '', bookingNo: p.bookingNo || '', bookingUrl: p.bookingUrl || '', stayType: p.stayType || '', amount: p.amount || 0, review: p.review || '' });
       payload = {
         id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
         sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
@@ -8569,7 +8614,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       };
     } else {
       const mm = memMemoParts(m.memo);
-      const memoField = memMemoEncode(mm.memo, mm.tripId, mm.tripEx, mm.pin, mm.placeAddr, Object.assign({}, memExtraOfParts(mm), { coverId: photoId }));
+      const memoField = memMemoEncode(mm.memo, mm.tripId, mm.tripEx, mm.pin, mm.placeAddr, Object.assign({}, memExtraOfParts(mm), { coverId: photoId, photoOrder: curOrderIds }));
       payload = {
         id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
         sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
@@ -9026,6 +9071,19 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const visibleExisting = (d.existingPhotos || []).filter(p => !(d.removedPhotoIds && d.removedPhotoIds.has(p.id)));
     const newPhotos = d.newPhotos || [];
     const photoCount = visibleExisting.length + newPhotos.length;
+    /* v92 — 여행 사진도 순서 변경 + 첫 번째 사진 = 대표 사진 */
+    const tripOrderItems = photoDraftItems(d);
+    const tripNwIdxOf = ph => newPhotos.indexOf(ph);
+    const tripOrderTiles = tripOrderItems.map((it, i) => {
+      const isCover = i === 0;
+      const imgHtml = it.kind === 'ex'
+        ? `<img data-photo="${esc(it.id)}" data-thumb="1" alt="${esc(isCover ? '대표 여행 사진' : '기존 여행 사진')}" loading="lazy" decoding="async">`
+        : `<img src="${esc(it.photo.thumbUrl || '')}" alt="${esc(isCover ? '대표 여행 사진' : '새 사진 ' + (i + 1))}" loading="lazy" decoding="async">`;
+      const removeHtml = it.kind === 'ex'
+        ? `<button type="button" data-act="trip-photo-remove-existing" data-id="${esc(it.id)}" aria-label="사진 삭제" ${dis}>✕</button>`
+        : `<button type="button" data-act="trip-photo-remove-new" data-idx="${tripNwIdxOf(it.photo)}" aria-label="사진 삭제" ${dis}>✕</button>`;
+      return photoOrderTileHTML({ form: 'trip', key: it.key, kind: it.kind, id: it.id, photo: it.photo, imgHtml, isCover, idx: i, count: tripOrderItems.length, dis, removeHtml, nwIdx: it.kind === 'nw' ? tripNwIdxOf(it.photo) : null });
+    }).join('');
     let planHtml = '';
     for (let day = 1; day <= days; day++) {
       const rows = (d.plan || []).map((p, i) => ({ p, i })).filter(x => (Number(x.p.day) || 1) === day);
@@ -9070,10 +9128,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           <section class="d-tripv-sec d-tripd-photo-sec" id="trip-edit-photo-sec" aria-label="여행 사진">
             <h4 class="d-tripv-sechead">📷 여행 사진 <span class="d-tripv-secsub" id="trip-edit-photo-count">${photoCount}장</span></h4>
             <div class="d-photo-grid d-trip-edit-photo-grid" id="trip-edit-photo-grid">
-              ${visibleExisting.map(p => `<div class="d-photo-item${d.coverId === p.id ? ' is-cover' : ''}" data-photo-item="${p.id}"><img data-photo="${p.id}" data-thumb="1" alt="기존 여행 사진" loading="lazy" decoding="async"><button type="button" class="d-photo-coverbtn${d.coverId === p.id ? ' on' : ''}" data-act="trip-cover-draft" data-id="${p.id}" id="trip-cover-draft-${p.id}" aria-pressed="${d.coverId === p.id}" aria-label="${d.coverId === p.id ? '대표 사진' : '대표 사진으로 지정'}" title="${d.coverId === p.id ? '대표 사진' : '대표 사진으로 지정'}">${d.coverId === p.id ? '⭐' : '☆'}</button><button type="button" data-act="trip-photo-remove-existing" data-id="${p.id}" aria-label="사진 삭제" ${dis}>✕</button></div>`).join('')}
-              ${newPhotos.map((p, i) => `<div class="d-photo-item" data-new-photo="${i}"><img src="${p.thumbUrl}" alt="새 사진 ${i + 1}" loading="lazy" decoding="async"><button type="button" data-act="trip-photo-remove-new" data-idx="${i}" aria-label="사진 삭제" ${dis}>✕</button></div>`).join('')}
+              ${tripOrderTiles}
               <label class="d-add-photo"><input type="file" id="trip-edit-photo-input" accept="image/*" multiple data-change="trip-edit-photos" ${dis}><span>＋ 사진 추가</span></label>
             </div>
+            <div class="d-photo-order-hint" id="trip-photo-order-hint">첫 번째 사진이 대표 사진으로 표시돼요</div>
             ${d.compressing ? `<div class="d-progress">사진 처리 중…</div>` : ''}
           </section>
           <div class="modal-foot">
@@ -9087,7 +9145,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
 
   function openTripCreate() {
     const today = todayKST();
-    S.tripDraft = { id: null, title: '', start: today, end: today, endTime: '', region: '', note: '', plan: [], checklist: [], chkAdd: '', existingPhotos: [], removedPhotoIds: new Set(), newPhotos: [], compressing: false, progress: '', author_label: currentAuthor(), pin: false, endedAt: '', coverId: '', busy: false };
+    S.tripDraft = { id: null, title: '', start: today, end: today, endTime: '', region: '', note: '', plan: [], checklist: [], chkAdd: '', existingPhotos: [], removedPhotoIds: new Set(), newPhotos: [], photoOrder: [], compressing: false, progress: '', author_label: currentAuthor(), pin: false, endedAt: '', coverId: '', busy: false };
     S.modal = { type: 'trip-edit' };
     pushHist('modal:trip-edit');
     renderModal();
@@ -9099,7 +9157,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     S.tripDraft = {
       id: m.id, title: m.title || '', start: t.start || todayKST(), end: t.end || t.start || todayKST(), endTime: t.endTime || '', region: t.region || '', note: t.note || '',
       plan: t.plan.map(p => ({ day: p.day || 1, text: p.text })), checklist: t.checklist.map(c => ({ text: c.text, done: !!c.done })), chkAdd: '',
-      existingPhotos: (m.photos || []).slice(), removedPhotoIds: new Set(), newPhotos: [], compressing: false, progress: '',
+      existingPhotos: (m.photos || []).slice(), removedPhotoIds: new Set(), newPhotos: [], photoOrder: photoOrderFromRecord(m), compressing: false, progress: '',
       author_label: m.author_label || currentAuthor(), pin: !!t.pin, endedAt: t.endedAt || '', coverId: t.coverId || '', backFrom: (S.modal && S.modal.type === 'trip-view' && S.modal.from) || '', busy: false,
     };
     S.modal = { type: 'trip-edit' };
@@ -9146,13 +9204,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const endedAt = prevT ? (prevT.endedAt || '') : '';
     const prevPhotoLinks = prevT ? (prevT.photoLinks || {}) : {}; // v72 — 사진 연결 보존
     const prevReleased = prevT ? (prevT.releasedPhotos || []) : []; // v81 — 여행 전체로 돌린 사진 보존
-    // v69 — 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존
-    const removedSet = d.removedPhotoIds || new Set();
-    const visiblePhotoIds = (d.existingPhotos || []).filter(p => !removedSet.has(p.id)).map(p => p.id);
-    /* v81 — 세부 일정에서 돌린 사진도 여행 전체 사진이므로 대표 사진 후보에 포함 */
-    tripReleasedPhotoIdSet(rec, prevT).forEach(id => { if (!visiblePhotoIds.includes(id)) visiblePhotoIds.push(id); });
-    const coverId = (d.coverId && visiblePhotoIds.includes(d.coverId)) ? d.coverId : '';
-    const memo = tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin, ord: prevOrd, endTime, endedAt, coverId, photoLinks: prevPhotoLinks, releasedPhotos: prevReleased });
+    // v92 — 📷 사진 순서(photoOrder) 기준: 첫 번째 사진이 대표(cover_id) — 새 사진 업로드 뒤 persistPhotoOrder 가 최종 확정
+    const photoTokens0 = photoDraftEnsure(d).slice();
+    const prePhotoIds = photoFinalIds(photoTokens0, (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id), new Map());
+    const coverId = prePhotoIds[0] || '';
+    const memo = tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin, ord: prevOrd, endTime, endedAt, coverId, photoOrder: prePhotoIds, photoLinks: prevPhotoLinks, releasedPhotos: prevReleased });
     if (memo.length > 5000) { toast('일정·체크리스트가 너무 많아요. 항목을 줄여 주세요', true); return; }
     const payload = {
       title, start_date: start, end_date: end, location: region ? region.slice(0, 200) : null, memo,
@@ -9171,6 +9227,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       // v59 — 📷 여행 사진 저장 (일반 기록과 같은 ledger_date_photo_add/delete 파이프라인 · __trip__ 레코드 photos)
       if (savedTripId) {
         const totalNew = (d.newPhotos || []).length;
+        const uploadedMap = new Map(); // v92 — 임시 키 → 업로드된 사진 id
         let up = 0;
         while (d.newPhotos && d.newPhotos.length) {
           const ph = d.newPhotos[0];
@@ -9182,14 +9239,17 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           if (!rr || !rr.ok) throw new Error(rr && rr.error === 'too_large' ? '사진 용량이 너무 커요 (한 장 4MB 이하)' : '사진을 저장하지 못했어요');
           if (!d.existingPhotos) d.existingPhotos = [];
           d.existingPhotos.push(rr.photo);
+          if (ph._k && rr.photo && rr.photo.id) uploadedMap.set(ph._k, rr.photo.id);
           d.newPhotos.shift(); up++;
           try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e) { }
         }
         for (const pid of [...(d.removedPhotoIds || [])]) {
           const rr = await rpc('ledger_date_photo_delete', { p_token: S.token, p_id: pid });
-          if (rr && (rr.ok || rr.error === 'not_found')) { d.removedPhotoIds.delete(pid); dropPhotoCache([pid]); }
+          if (rr && (rr.ok || rr.error === 'not_found')) { d.removedPhotoIds.delete(pid); d.existingPhotos = (d.existingPhotos || []).filter(p => p && p.id !== pid); dropPhotoCache([pid]); }
           else throw new Error('사진을 삭제하지 못했어요');
         }
+        // v92 — 바뀐 사진 순서·첫 사진 대표(cover_id = 첫 사진 id) 저장
+        await persistPhotoOrder(payload, (cover, order) => tripMemoEncode({ start, end, region, note, plan, checklist, pin: d.pin, ord: prevOrd, endTime, endedAt, coverId: cover, photoOrder: order, photoLinks: prevPhotoLinks, releasedPhotos: prevReleased }), d, photoTokens0, uploadedMap, coverId);
       }
       S.tripDraft = null;
       await loadData();
@@ -10958,6 +11018,99 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   function uniStarClear(f) { const d = uniDraftOf(f); if (!d || d.busy) return; d.rating = 0; renderModalKeepScroll(); }
 
+  /* ═══════════════ 📷 v92 — 등록·수정 폼 사진 순서 변경 + 첫 번째 사진 = 대표 사진 ═══════════════
+     · 초안(draft)의 photoOrder 는 ['ex:<사진id>', 'nw:<임시키>'] 토큰의 표시 순서다.
+     · 첫 토큰의 사진이 항상 대표(대표 배지 · 저장 시 cover_id = 첫 사진 id) — ⭐ 버튼은 맨 앞으로 이동.
+     · DB 스키마·RPC 변경 0: 봉투의 옵셔널 키 photo_order · cover_id 만 쓴다. */
+  let photoTmpSeq = 0;
+  function photoNewKey() { return 'nw' + (++photoTmpSeq); }
+  function photoOrderFromRecord(m) {
+    if (!m) return [];
+    return recordOwnPhotoOrder(m).map(p => p && p.id ? 'ex:' + p.id : '').filter(Boolean);
+  }
+  function photoDraftEnsure(d) {
+    if (!d) return [];
+    for (const p of (d.newPhotos || [])) if (p && !p._k) p._k = photoNewKey();
+    const valid = new Set();
+    for (const p of (d.existingPhotos || [])) if (p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))) valid.add('ex:' + p.id);
+    for (const p of (d.newPhotos || [])) if (p && p._k) valid.add('nw:' + p._k);
+    const cur = Array.isArray(d.photoOrder) ? d.photoOrder : [];
+    const out = []; const seen = new Set();
+    for (const t of cur) { if (valid.has(t) && !seen.has(t)) { out.push(t); seen.add(t); } }
+    for (const p of (d.existingPhotos || [])) { const t = 'ex:' + (p && p.id); if (valid.has(t) && !seen.has(t)) { out.push(t); seen.add(t); } }
+    for (const p of (d.newPhotos || [])) { const t = 'nw:' + (p && p._k); if (valid.has(t) && !seen.has(t)) { out.push(t); seen.add(t); } }
+    d.photoOrder = out;
+    return out;
+  }
+  function photoDraftItems(d) {
+    const tokens = photoDraftEnsure(d);
+    const exById = new Map(); for (const p of (d.existingPhotos || [])) if (p && p.id) exById.set(p.id, p);
+    const nwByKey = new Map(); for (const p of (d.newPhotos || [])) if (p && p._k) nwByKey.set(p._k, p);
+    const out = [];
+    for (const t of tokens) {
+      if (t.indexOf('ex:') === 0) { const id = t.slice(3); if (exById.has(id)) out.push({ key: t, kind: 'ex', id, photo: exById.get(id) }); }
+      else if (t.indexOf('nw:') === 0) { const k = t.slice(3); if (nwByKey.has(k)) out.push({ key: t, kind: 'nw', id: k, photo: nwByKey.get(k) }); }
+    }
+    return out;
+  }
+  function photoDraftMove(d, key, dir) {
+    const tokens = photoDraftEnsure(d);
+    const i = tokens.indexOf(key); const j = i + dir;
+    if (i < 0 || j < 0 || j >= tokens.length) return false;
+    const t = tokens[i]; tokens[i] = tokens[j]; tokens[j] = t;
+    return true;
+  }
+  function photoDraftToFront(d, key) {
+    const tokens = photoDraftEnsure(d);
+    const i = tokens.indexOf(key);
+    if (i < 0) return false;
+    if (i === 0) return true;
+    tokens.splice(i, 1); tokens.unshift(key);
+    return true;
+  }
+  /* 최종 사진 id 순서 — tokens(저장 직전에 동결) + 남아 있는 기존 id + 업로드된 새 사진 id(/임시키→id) */
+  function photoFinalIds(tokens, aliveExistingIds, uploadedMap) {
+    const alive = (aliveExistingIds instanceof Set) ? aliveExistingIds : new Set(aliveExistingIds || []);
+    const out = [];
+    for (const t of (tokens || [])) {
+      let id = '';
+      if (String(t).indexOf('ex:') === 0) { const x = String(t).slice(3); if (alive.has(x)) id = x; }
+      else if (String(t).indexOf('nw:') === 0) { id = (uploadedMap && uploadedMap.get(String(t).slice(3))) || ''; }
+      if (id && !out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+  /* 업로드·삭제가 끝난 뒤 최종 순서·대표(첫 사진)를 다시 저장한다 — 서버 기본 순서·기존 cover 와 같으면 저장 0 */
+  async function persistPhotoOrder(payload, memoBuild, d, photoTokens, uploadedMap, prevCoverId) {
+    if (!memoBuild || !Array.isArray(photoTokens) || !photoTokens.length) return null;
+    const aliveExisting = (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id);
+    const finalIds = photoFinalIds(photoTokens, aliveExisting, uploadedMap);
+    if (!finalIds.length) return null;
+    const finalCover = finalIds[0];
+    const orderSame = finalIds.length === aliveExisting.length && finalIds.every((id, i) => id === aliveExisting[i]);
+    if (orderSame && finalCover === (prevCoverId || '')) return null;
+    const memo = memoBuild(finalCover, finalIds);
+    const p2 = Object.assign({}, payload, { memo: memo || null });
+    if (d.id && !p2.id) p2.id = d.id; // 새 기록도 첫 저장에서 받은 id 로 같은 레코드를 갱신
+    if (String(p2.memo || '').length > 5000) return null;
+    const r2 = await saveDateMemory(p2);
+    if (!r2 || !r2.ok) throw new Error(r2 && r2.error === 'too_long' ? '입력한 내용이 너무 길어요' : '사진 순서를 저장하지 못했어요');
+    return p2;
+  }
+  /* 사진 타일(공통) — 대표 배지(첫 번째) · ◀ ▶ 이동 · 끌어놓기(draggable) */
+  function photoOrderTileHTML(o) {
+    // o: { form, key, kind, id, photo, imgHtml, isCover, idx, count, dis, removeHtml, extraHtml }
+    const dis = o.dis || '';
+    const idx = o.idx, count = o.count;
+    const attrs = o.kind === 'ex' ? `data-photo-item="${esc(o.id)}"` : `data-new-photo="${o.nwIdx != null ? o.nwIdx : idx}"`;
+    return `<div class="d-photo-item d-photo-ord${o.isCover ? ' is-cover' : ''}${o.extraHtml ? ' has-rel' : ''}" data-photo-key="${esc(o.key)}" ${attrs} draggable="${dis ? 'false' : 'true'}">
+            ${o.imgHtml}
+            ${o.isCover ? `<span class="d-photo-coverbadge" aria-hidden="true">대표</span>` : ''}
+            ${o.extraHtml || ''}${o.removeHtml || ''}
+            ${count > 1 ? `<span class="d-photo-moves" role="group" aria-label="사진 순서 변경"><button type="button" class="d-photo-move d-photo-prev" data-act="photo-move" data-form="${esc(o.form)}" data-key="${esc(o.key)}" data-dir="-1" id="${o.form}-photo-prev-${idx}" aria-label="사진 ${idx + 1} 앞으로 이동" title="앞으로" ${idx === 0 || dis ? 'disabled' : ''}>◀</button><button type="button" class="d-photo-move d-photo-next" data-act="photo-move" data-form="${esc(o.form)}" data-key="${esc(o.key)}" data-dir="1" id="${o.form}-photo-next-${idx}" aria-label="사진 ${idx + 1} 뒤로 이동" title="뒤로" ${idx === count - 1 || dis ? 'disabled' : ''}>▶</button></span>` : ''}
+          </div>`;
+  }
+
   function uniEditModalHTML(form) {
     const cfg = UNI_FORMS[form]; if (!cfg) return '';
     const d = cfg.draft(); if (!d) return '';
@@ -10991,12 +11144,26 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }[f];
     /* v81 — 세부 일정 수정 폼: 여행에 속한 세부 일정의 사진이면 썰네일마다 「↩️」 여행 전체로 버튼 */
     const canReleaseInForm = isSub && !isNew && d.parentKind === 'trip' && (S.data.trips || []).some(x => x.id === d.parentId);
+    /* v92 — 사진 순서(photoOrder 토큰) 순서로 타일을 그린다 — 첫 번째 사진이 대표 사진(대표 배지) */
+    const orderItems = photoDraftItems(d);
+    const nwIdxOf = ph => (d.newPhotos || []).indexOf(ph);
+    const orderTiles = orderItems.map((it, i) => {
+      const isCover = i === 0;
+      const imgHtml = it.kind === 'ex'
+        ? `<img data-photo="${esc(it.id)}" data-thumb="1" alt="${esc(isCover ? '대표 사진' : '기존 사진')}" loading="lazy" decoding="async">`
+        : `<img src="${esc(it.photo.thumbUrl || '')}" alt="${esc(isCover ? '대표 사진' : '새 사진 ' + (i + 1))}" loading="lazy" decoding="async">`;
+      const extraHtml = (it.kind === 'ex' && canReleaseInForm) ? `<button type="button" class="d-photo-relbtn" data-act="trip-photo-release" data-trip-id="${esc(d.parentId)}" data-photo-id="${esc(it.id)}" id="sub-photo-rel-${esc(it.id)}" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로" ${dis}>↩️</button>` : '';
+      const removeHtml = it.kind === 'ex'
+        ? `<button type="button" data-act="${cfg.photoRemExisting}" data-id="${esc(it.id)}" aria-label="사진 삭제" ${dis}>✕</button>`
+        : `<button type="button" data-act="${cfg.photoRemNew}" data-idx="${nwIdxOf(it.photo)}" aria-label="사진 삭제" ${dis}>✕</button>`;
+      return photoOrderTileHTML({ form: f, key: it.key, kind: it.kind, id: it.id, photo: it.photo, imgHtml, isCover, idx: i, count: orderItems.length, dis, removeHtml, extraHtml, nwIdx: it.kind === 'nw' ? nwIdxOf(it.photo) : null });
+    }).join('');
     const photoGrid = `<div class="d-photo-grid" id="${esc(cfg.photoGridId)}">
-            ${visibleExisting.map(p => `<div class="d-photo-item" data-photo-item="${esc(p.id)}"><img data-photo="${esc(p.id)}" data-thumb="1" alt="기존 사진" loading="lazy" decoding="async">${canReleaseInForm ? `<button type="button" class="d-photo-relbtn" data-act="trip-photo-release" data-trip-id="${esc(d.parentId)}" data-photo-id="${esc(p.id)}" id="sub-photo-rel-${esc(p.id)}" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로" ${dis}>↩️</button>` : ''}<button type="button" data-act="${cfg.photoRemExisting}" data-id="${esc(p.id)}" aria-label="사진 삭제" ${dis}>✕</button></div>`).join('')}
+            ${orderTiles}
             ${linkedPhotos.map(id => `<div class="d-photo-item d-photo-linked" data-photo-link="${esc(id)}" title="여행 사진에서 연결됨"><img data-photo="${esc(id)}" data-thumb="1" alt="연결된 여행 사진" loading="lazy" decoding="async"><span class="d-photo-linked-tag">🔗 연결</span>${canReleaseInForm ? `<button type="button" class="d-photo-relbtn" data-act="trip-photo-release" data-trip-id="${esc(d.parentId)}" data-photo-id="${esc(id)}" id="sub-photo-rel-link-${esc(id)}" aria-label="연결된 사진을 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로" ${dis}>↩️</button>` : ''}<button type="button" data-act="sub-photo-remove-link" data-id="${esc(id)}" aria-label="연결된 사진 연결 해제" ${dis}>✕</button></div>`).join('')}
-            ${newPhotos.map((p, i) => `<div class="d-photo-item" data-new-photo="${i}"><img src="${p.thumbUrl}" alt="새 사진 ${i + 1}" loading="lazy" decoding="async"><button type="button" data-act="${cfg.photoRemNew}" data-idx="${i}" aria-label="사진 삭제" ${dis}>✕</button></div>`).join('')}
             <label class="d-add-photo"><input type="file" id="${esc(cfg.photoInputId)}" accept="image/*" multiple data-change="${esc(cfg.photoChange)}" ${dis}><span>＋ 사진 추가</span></label>
           </div>
+          <div class="d-photo-order-hint" id="${f}-photo-order-hint">첫 번째 사진이 대표 사진으로 표시돼요</div>
           ${d.compressing ? `<div class="d-progress">사진 처리 중…</div>` : ''}
           ${d.progress ? `<div class="d-progress">${esc(d.progress)}</div>` : ''}`;
 
@@ -12168,6 +12335,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       existingPhotos: m ? (m.photos || []).slice() : [],   // v45: 저장된 사진 보존 + 추가/삭제
       removedPhotoIds: new Set(),
       newPhotos: [],
+      photoOrder: photoOrderFromRecord(m), // v92 — 저장된 사진 순서(첫 번째 = 대표 사진)
       busy: false, compressing: false, progress: '',
     };
     placeKakaoSearchReset();
@@ -12240,10 +12408,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     // v34: memo 컬럼에는 한 줄 평·추천 메뉴와 주소를 호환 JSON 봉투로 함께 보관(주소·긴 링크가 없으면 예전처럼 평문)
     // v46: 여행 연결(tripId·tripEx)도 같은 봉투에 옵셔널 키로 함께 보관한다
-    // v78 — ⭐ 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존 (삭제했으면 첫 사진으로 폴백)
-    const visiblePhotoIds = (d.existingPhotos || []).filter(p => !d.removedPhotoIds.has(p.id)).map(p => p.id);
-    const coverId = (d.coverId && visiblePhotoIds.includes(d.coverId)) ? d.coverId : '';
-    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [], pin: d.pin, coverId,
+    // v92 — 📷 사진 순서(photoOrder) 기준: 첫 번째 사진이 대표(cover_id) — 첫 저장에서는 기존 사진 순서만 반영하고, 새 사진 업로드 뒤 persistPhotoOrder 가 최종 확정한다
+    const photoTokens0 = photoDraftEnsure(d).slice();
+    const prePhotoIds = photoFinalIds(photoTokens0, (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id), new Map());
+    const coverId = prePhotoIds[0] || '';
+    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [], pin: d.pin, coverId, photoOrder: prePhotoIds,
       place: placeTxt && placeTxt !== title ? placeTxt : '', ucat, time: timeVal, endTime: endTimeVal, bookingNo, bookingUrl, stayType, amount: amountN, review }); // v79 — 통일 폼 옵셔널 키
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     // v58 — 「여행 연결」에서 고른 일반 여행 기록은 저장 전에 제자리 __trip__ 으로 전환해 연결한다
@@ -12275,6 +12444,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
 
       // v45: 새 사진 업로드 (한 장씩, 실패하면 남은 사진을 들고 다시 시도) — 일반 기록과 같은 사진 파이프라인(ledger_date_photo_add)
       const totalNew = d.newPhotos.length;
+      const uploadedMap = new Map(); // v92 — 임시 키 → 업로드된 사진 id
       let up = 0;
       while (d.newPhotos.length) {
         const ph = d.newPhotos[0];
@@ -12285,6 +12455,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         });
         if (!rr || !rr.ok) throw new Error(rr && rr.error === 'too_large' ? '사진 용량이 너무 커요 (한 장 4MB 이하)' : '사진을 저장하지 못했어요');
         d.existingPhotos.push(rr.photo);
+        if (ph._k && rr.photo && rr.photo.id) uploadedMap.set(ph._k, rr.photo.id);
         d.newPhotos.shift();
         up++;
         try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e) { }
@@ -12301,6 +12472,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           throw new Error('사진을 삭제하지 못했어요');
         }
       }
+
+      // v92 — 바뀐 사진 순서·첫 사진 대표(cover_id = 첫 사진 id) 저장 (순서·대표가 기본값과 같으면 RPC 0)
+      await persistPhotoOrder(payload, (cover, order) => placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [], pin: d.pin, coverId: cover, photoOrder: order,
+        place: placeTxt && placeTxt !== title ? placeTxt : '', ucat, time: timeVal, endTime: endTimeVal, bookingNo, bookingUrl, stayType, amount: amountN, review }), d, photoTokens0, uploadedMap, coverId);
 
       d.busy = false;
       const back = S.placeBack;
@@ -12811,6 +12986,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       photoIds: sub ? (parsed.photo_ids || []).slice() : [], // v72 — 참조 연결된 여행 사진 id
       removedPhotoIds: new Set(),
       newPhotos: [],
+      photoOrder: photoOrderFromRecord(sub).filter(t => (sub.photos || []).some(p => p && p.id === t.slice(3) && !subReleasedToTrip(parsed.parentId, p.id))), // v92 — 저장된 사진 순서(첫 번째 = 대표 사진)
       busy: false, compressing: false, progress: '',
     };
     if (mode === 'stay' && !S.subDraft.checkIn && TRIP_YMD_RE.test(String(baseDate || ''))) {
@@ -12929,8 +13105,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (d.memo !== memoText) d.memo = memoText;
     if (addrTxt.length > 150) { toast('주소는 150자 이하로 입력해 주세요', true); return; }
     let env = '', startDate = dateVal;
-    /* v81 — ⭐ 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존(여행 전체로 돌렸으면 이미 비워짐) */
-    const coverOut = (d.coverId && !(d.removedPhotoIds && d.removedPhotoIds.has(d.coverId)) && (d.existingPhotos || []).some(p => p && p.id === d.coverId)) ? d.coverId : '';
+    /* v92 — 📷 사진 순서(photoOrder) 기준: 첫 번째 사진이 대표(cover_id) — 새 사진 업로드 뒤 persistPhotoOrder 가 최종 확정 */
+    const photoTokens0 = photoDraftEnsure(d).slice();
+    const prePhotoIds = photoFinalIds(photoTokens0, (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id), new Map());
+    const coverOut = prePhotoIds[0] || '';
+    let stayVals = null, kindOut = '', catOut = '';
     if (stay) {
       if (placeTxt.length > 150) { toast('주소는 150자 이하로 입력해 주세요', true); return; }
       const bookingNo = normSpaceText(d.bookingNo).slice(0, 60);
@@ -12953,13 +13132,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (checkOut < checkIn) { toast('체크아웃이 체크인보다 빨라요', true); return; }
       const stayType = STAY_TYPES.some(t => t.v === d.stayType) ? d.stayType : 'stay';
       startDate = dateVal;
-      env = subMemoEncode({ parentId: d.parentId, time: inTime, place: placeTxt, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayMin: d.stayMin, stayType, checkIn, checkOut, bookingNo, url, sido: d.sido || '', sigungu: d.sigungu || '', addr: addrTxt, amount: amountN, photoIds: d.photoIds || [], rating, review, revisit, coverId: coverOut });
+      stayVals = { inTime, stayType, checkIn, checkOut, bookingNo, url };
+      env = subMemoEncode({ parentId: d.parentId, time: inTime, place: placeTxt, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayMin: d.stayMin, stayType, checkIn, checkOut, bookingNo, url, sido: d.sido || '', sigungu: d.sigungu || '', addr: addrTxt, amount: amountN, photoIds: d.photoIds || [], rating, review, revisit, coverId: coverOut, photoOrder: prePhotoIds });
       if (env.length > 5000) { toast('메모가 너무 길어요', true); return; }
     } else {
       if (placeTxt.length > 80) { toast('장소는 80자 이하로 입력해 주세요', true); return; }
-      const kindOut = cat === '맛집' ? 'meal' : cat === '카페' ? 'cafe' : (cat === '기타' ? (customCat === '술집' ? 'bar' : customCat === '사진' ? 'photo' : 'sight') : 'sight');
-      const catOut = cat === '일상' ? '' : cat;
-      env = subMemoEncode({ parentId: d.parentId, time, place: placeTxt, memo: memoText, lat: d.lat, lng: d.lng, kind: kindOut, order: d.order, stayMin: d.stayMin, addr: addrTxt, sido: d.sido || '', sigungu: d.sigungu || '', amount: amountN, photoIds: d.photoIds || [], cat: catOut, rating, review, revisit, coverId: coverOut });
+      kindOut = cat === '맛집' ? 'meal' : cat === '카페' ? 'cafe' : (cat === '기타' ? (customCat === '술집' ? 'bar' : customCat === '사진' ? 'photo' : 'sight') : 'sight');
+      catOut = cat === '일상' ? '' : cat;
+      env = subMemoEncode({ parentId: d.parentId, time, place: placeTxt, memo: memoText, lat: d.lat, lng: d.lng, kind: kindOut, order: d.order, stayMin: d.stayMin, addr: addrTxt, sido: d.sido || '', sigungu: d.sigungu || '', amount: amountN, photoIds: d.photoIds || [], cat: catOut, rating, review, revisit, coverId: coverOut, photoOrder: prePhotoIds });
       if (env.length > 5000) { toast('메모가 너무 길어요', true); return; }
     }
     if (d.title !== titleIn) d.title = titleIn;
@@ -12982,6 +13162,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       d.id = (r.memory && r.memory.id) || d.id;
 
       // 새 사진 업로드 — 일반 기록과 같은 ledger_date_photo_add 파이프라인
+      const uploadedMap = new Map(); // v92 — 임시 키 → 업로드된 사진 id
       let up = 0;
       while (d.newPhotos.length) {
         const ph = d.newPhotos[0];
@@ -12992,6 +13173,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         });
         if (!rr || !rr.ok) throw new Error(rr && rr.error === 'too_large' ? '사진 용량이 너무 커요 (한 장 4MB 이하)' : '사진을 저장하지 못했어요');
         d.existingPhotos.push(rr.photo);
+        if (ph._k && rr.photo && rr.photo.id) uploadedMap.set(ph._k, rr.photo.id);
         d.newPhotos.shift();
         up++;
         try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e) { }
@@ -13008,6 +13190,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           throw new Error('사진을 삭제하지 못했어요');
         }
       }
+
+      // v92 — 바뀐 사진 순서·첫 사진 대표(cover_id = 첫 사진 id) 저장
+      await persistPhotoOrder(payload, (cover, order) => stay
+        ? subMemoEncode({ parentId: d.parentId, time: stayVals.inTime, place: placeTxt, memo: memoText, lat: d.lat, lng: d.lng, kind: 'stay', order: d.order, stayMin: d.stayMin, stayType: stayVals.stayType, checkIn: stayVals.checkIn, checkOut: stayVals.checkOut, bookingNo: stayVals.bookingNo, url: stayVals.url, sido: d.sido || '', sigungu: d.sigungu || '', addr: addrTxt, amount: amountN, photoIds: d.photoIds || [], rating, review, revisit, coverId: cover, photoOrder: order })
+        : subMemoEncode({ parentId: d.parentId, time, place: placeTxt, memo: memoText, lat: d.lat, lng: d.lng, kind: kindOut, order: d.order, stayMin: d.stayMin, addr: addrTxt, sido: d.sido || '', sigungu: d.sigungu || '', amount: amountN, photoIds: d.photoIds || [], cat: catOut, rating, review, revisit, coverId: cover, photoOrder: order }), d, photoTokens0, uploadedMap, coverOut);
 
       d.busy = false;
       const backSpec = { backModal: d.backModal, parentKind: d.parentKind, parentId: d.parentId };
@@ -15413,6 +15600,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       existingPhotos: mem ? (mem.photos || []).slice() : [],
       removedPhotoIds: new Set(),
       newPhotos: [],
+      photoOrder: photoOrderFromRecord(mem), // v92 — 저장된 사진 순서(첫 번째 = 대표 사진)
       busy: false, compressing: false, progress: '',
       photoNotice: mem ? null : (o.photoNotice || null),
       geoNotice: mem ? null : (o.geoNotice || null),
@@ -15487,10 +15675,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         if (!full || !full.blob || full.blob.size < 32) { failed++; continue; }
         const [base64, thumbBase64] = await Promise.all([blobToBase64(full.blob), blobToBase64(thumb.blob)]);
         d.newPhotos.push({
-          name: file.name, width: full.width, height: full.height, bytes: full.blob.size,
+          _k: photoNewKey(), name: file.name, width: full.width, height: full.height, bytes: full.blob.size,
           base64, thumbBase64,
           url: URL.createObjectURL(full.blob), thumbUrl: URL.createObjectURL(thumb.blob),
         });
+        if (Array.isArray(d.photoOrder)) d.photoOrder.push('nw:' + d.newPhotos[d.newPhotos.length - 1]._k);
       } catch (e) { failed++; }
       finally { if (loaded) URL.revokeObjectURL(loaded.url); }
     }
@@ -16160,10 +16349,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (d.location !== locClean) d.location = locClean;
     if (d.placeAddr !== placeAddrClean) d.placeAddr = placeAddrClean;
     // v46: 여행 연결이 있으면 memo 를 호환 JSON 봉투로 저장(없으면 예전처럼 평문) · v67: 통합 기록 키 함께
-    // v78 — ⭐ 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존 (삭제했으면 첫 사진으로 폴백)
-    const visiblePhotoIds = (d.existingPhotos || []).filter(p => !d.removedPhotoIds.has(p.id)).map(p => p.id);
-    const coverId = (d.coverId && visiblePhotoIds.includes(d.coverId)) ? d.coverId : '';
-    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType }); // v79 — 통일 폼 옵셔널 키
+    // v92 — 📷 사진 순서(photoOrder) 기준: 첫 번째 사진이 대표(cover_id) — 새 사진 업로드 뒤 persistPhotoOrder 가 최종 확정
+    const photoTokens0 = photoDraftEnsure(d).slice();
+    const prePhotoIds = photoFinalIds(photoTokens0, (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id), new Map());
+    const coverId = prePhotoIds[0] || '';
+    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId, photoOrder: prePhotoIds, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType }); // v79 — 통일 폼 옵셔널 키
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     /* v76 — 💡 중복 장소 저장 1회 확인 (카카오 ID · 50m · 정규화 이름 · 수정 모드 자기 자신은 제외) */
     if (!dupConfirmIfNeeded('mem')) return;
@@ -16201,6 +16391,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       d.id = r.memory.id;
 
       // 새 사진 업로드 (한 장씩, 실패하면 남은 사진을 들고 다시 시도)
+      const uploadedMap = new Map(); // v92 — 임시 키 → 업로드된 사진 id
       let up = 0;
       while (d.newPhotos.length) {
         const p = d.newPhotos[0];
@@ -16211,6 +16402,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         });
         if (!rr || !rr.ok) throw new Error(rr && rr.error === 'too_large' ? '사진 용량이 너무 커요 (한 장 4MB 이하)' : '사진을 저장하지 못했어요');
         d.existingPhotos.push(rr.photo);
+        if (p._k && rr.photo && rr.photo.id) uploadedMap.set(p._k, rr.photo.id);
         d.newPhotos.shift();
         up++;
         try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { }
@@ -16227,6 +16419,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           throw new Error('사진을 삭제하지 못했어요');
         }
       }
+
+      // v92 — 바뀐 사진 순서·첫 사진 대표(cover_id = 첫 사진 id) 저장 (순서·대표가 기본값과 같으면 RPC 0)
+      await persistPhotoOrder(payload, (cover, order) => memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId: cover, photoOrder: order, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType }), d, photoTokens0, uploadedMap, coverId);
 
       // 가고 싶은 곳(위시리스트)을 기록으로 전환한 경우 — 원래 __wish__ 레코드 정리 (실패해도 기록 저장은 유지)
       if (d.wishId) {
@@ -18178,8 +18373,26 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'trip-cover-draft': {
         if (S.tripDraft && !S.tripDraft.busy) {
           const cpid = el.dataset.id || '';
-          if (cpid && (S.tripDraft.existingPhotos || []).some(p => p.id === cpid)) { S.tripDraft.coverId = cpid; renderModalKeepScroll(); }
+          if (cpid && (S.tripDraft.existingPhotos || []).some(p => p.id === cpid)) { photoDraftToFront(S.tripDraft, 'ex:' + cpid); S.tripDraft.coverId = cpid; renderModalKeepScroll(); }
         }
+        break;
+      }
+      /* v92 — 📷 사진 순서 변경(◀ ▶) · 대표(첫 번째)로 이동 — 통일 폼(mem·sub·place) + 여행 수정 폼(trip) 공용 */
+      case 'photo-move': {
+        const key = String(el.dataset.key || '');
+        const dir = Number(el.dataset.dir) < 0 ? -1 : 1;
+        const f = String(el.dataset.form || uniFormOfEl(el) || '');
+        const d = (f === 'trip') ? S.tripDraft : uniDraftOf(f);
+        if (!d || d.busy || !key) break;
+        if (photoDraftMove(d, key, dir)) renderModalKeepScroll();
+        break;
+      }
+      case 'photo-move-cover': {
+        const key = String(el.dataset.key || '');
+        const f = String(el.dataset.form || uniFormOfEl(el) || '');
+        const d = (f === 'trip') ? S.tripDraft : uniDraftOf(f);
+        if (!d || d.busy || !key) break;
+        if (photoDraftToFront(d, key)) { renderModalKeepScroll(); toast('대표 사진으로 옮겼어요'); }
         break;
       }
       case 'trip-photo-remove-existing': {
@@ -18903,6 +19116,50 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     } catch (e) { handleErr(e); }
   });
 
+  /* ═══════════════ 📷 v92 — 사진 타일 끌어놓기 순서 변경 (PC/터치 겸용 HTML5 drag · ◀▶ 버튼이 기본) ═══════════════ */
+  let photoDragKey = '';
+  function photoDraftByForm(f) { return (f === 'trip') ? S.tripDraft : uniDraftOf(f); }
+  function photoTileFormOf(tile) {
+    if (!tile) return '';
+    if (tile.closest('.d-trip-edit-modal')) return 'trip';
+    const box = tile.closest('[data-uni-form]');
+    return box ? box.dataset.uniForm : '';
+  }
+  document.addEventListener('dragstart', ev => {
+    const tile = ev.target && ev.target.closest ? ev.target.closest('.d-photo-ord[data-photo-key]') : null;
+    if (!tile) return;
+    photoDragKey = tile.dataset.photoKey || '';
+    try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', photoDragKey); } catch (e) { }
+    try { tile.classList.add('is-dragging'); } catch (e) { }
+  });
+  document.addEventListener('dragover', ev => {
+    if (!photoDragKey) return;
+    const tile = ev.target && ev.target.closest ? ev.target.closest('.d-photo-ord[data-photo-key]') : null;
+    if (!tile) return;
+    ev.preventDefault();
+    try { ev.dataTransfer.dropEffect = 'move'; } catch (e) { }
+  });
+  document.addEventListener('drop', ev => {
+    if (!photoDragKey) return;
+    const tile = ev.target && ev.target.closest ? ev.target.closest('.d-photo-ord[data-photo-key]') : null;
+    if (!tile) return;
+    ev.preventDefault();
+    const d = photoDraftByForm(photoTileFormOf(tile));
+    const from = photoDragKey, to = tile.dataset.photoKey || '';
+    photoDragKey = '';
+    if (!d || d.busy || !to || from === to) return;
+    const tokens = photoDraftEnsure(d);
+    const i = tokens.indexOf(from), j = tokens.indexOf(to);
+    if (i < 0 || j < 0) return;
+    tokens.splice(i, 1); tokens.splice(j, 0, from);
+    renderModalKeepScroll();
+  });
+  document.addEventListener('dragend', ev => {
+    photoDragKey = '';
+    const tile = ev.target && ev.target.closest ? ev.target.closest('.d-photo-ord') : null;
+    if (tile) { try { tile.classList.remove('is-dragging'); } catch (e) { } }
+  });
+
   document.addEventListener('input', ev => {
     /* v79 — 통일 폼 입력 동기화 (data-uni) */
     if (ev.target && ev.target.matches && ev.target.matches('[data-uni]') && ev.target.tagName !== 'SELECT') {
@@ -19601,6 +19858,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     window.__ourlogV90 = {
       regionPanelHTML, overseasPanelHTML, selectSigunguFlow, regionMemoriesCount,
       FAB_TIMELINE_MAIN, FAB_TIMELINE_AUX, FAB_TRIP_ITEMS, mapViewHTML, pinsMapModeTabsHTML,
+    };
+    /* v92 — 📷 사진 순서 변경 · 첫 번째 사진 대표(cover_id) 검증용 읽기 전용 훅 */
+    window.__ourlogV92 = {
+      photoOrderFromRecord, photoDraftEnsure, photoDraftItems, photoDraftMove, photoDraftToFront, photoFinalIds,
+      photoOrderTileHTML, recordOwnPhotoOrder, recordPhotoOrderOf, recordCoverPhotoId, persistPhotoOrder,
+      setRecordCover, openTripEdit, openPlaceEdit, openMemoryEdit, openSubEdit,
+      memPhotoOrder: () => (S.draft && Array.isArray(S.draft.photoOrder)) ? S.draft.photoOrder.slice() : null,
+      placePhotoOrder: () => (S.placeDraft && Array.isArray(S.placeDraft.photoOrder)) ? S.placeDraft.photoOrder.slice() : null,
+      subPhotoOrder: () => (S.subDraft && Array.isArray(S.subDraft.photoOrder)) ? S.subDraft.photoOrder.slice() : null,
+      tripPhotoOrder: () => (S.tripDraft && Array.isArray(S.tripDraft.photoOrder)) ? S.tripDraft.photoOrder.slice() : null,
     };
     /* v91 — 🗺️ 색칠 지도 완성도·흐름 검증용 읽기 전용 훅 */
     window.__ourlogV91 = {
