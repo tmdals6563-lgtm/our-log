@@ -599,7 +599,7 @@
             <button type="button" class="d-nset-switch${p.webPush && pushConfigured() ? ' on' : ''}" role="switch" aria-checked="${p.webPush && pushConfigured() ? 'true' : 'false'}" aria-label="백그라운드 웹 푸시" data-nact="toggle" data-key="webPush" id="nset-webPush"><span class="d-nset-knob" aria-hidden="true"></span></button>
           </div>
         </div>
-        <small class="d-nset-hint">앱을 닫아도 새 기록·다가오는 일정 알림을 받아요. 서버에 VAPID 공개키와 Edge Function(send-push)을 배포하면 켤 수 있어요.</small>
+        <small class="d-nset-hint">${pushConfigured() ? '앱을 닫아도 새 기록·다가오는 일정 알림을 받아요. 켜면 이 기기를 서버에 등록하고, 끄면 이 기기만 해제해요.' : '앱을 닫아도 새 기록·다가오는 일정 알림을 받아요. 서버에 VAPID 공개키와 Edge Function(send-push)을 배포하면 켤 수 있어요.'}</small>
         <div class="d-nset-btnrow">
           <button type="button" class="btn btn-sm d-nset-btn d-nset-primary" data-nact="test-notify" id="nset-test-btn">🔔 테스트 알림 보내기</button>
         </div>
