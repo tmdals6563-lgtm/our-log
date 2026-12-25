@@ -3,6 +3,9 @@
   --rose:#ff5c7a; --rose-d:#e84764; --rose-weak:#ffeef2; --rose-bg:#fff6f8;
   --peach:#ff9c7a; --date-bg:#fbf7f7;
   --surface:#ffffff; --surface-2:#f7f8fa; --auth-bg-1:#fff0f3; --auth-bg-2:#fbf7f7;
+  /* v78 — 🎨 테마 색(강조색) 기본값 = 분홍(기존 값 그대로) · html[data-accent="…"] 가 바꿔 준다 */
+  --accent-grad-1:#ff7b8e; --accent-grad-2:#ffa07a; --accent-logo-1:#ff7b8e; --accent-logo-2:#ff9c7a;
+  --accent-bar-1:#ff9cb0; --accent-bar-2:#ff5c7a; --accent-glow:rgba(255,110,130,.24);
 }
 html{scroll-padding-top:84px}
 body.date-body{background:var(--date-bg)}
@@ -25,12 +28,12 @@ body.date-body{background:var(--date-bg)}
 .d-top{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.93);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .d-top-in{max-width:960px;margin:0 auto;display:flex;align-items:center;gap:14px;padding:11px 24px}
 .d-brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:18px;letter-spacing:-.03em;white-space:nowrap}
-.d-brand .logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#ff7b8e,#ff9c7a);display:flex;align-items:center;justify-content:center;font-size:17px;flex:none}
+.d-brand .logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,var(--accent-logo-1),var(--accent-logo-2));display:flex;align-items:center;justify-content:center;font-size:17px;flex:none}
 .d-top-in .btn{margin-left:auto}
 .d-main{max-width:960px;margin:0 auto;padding:22px 24px 72px}
 
 /* ── 히어로 ──────────────────────────────── */
-.d-hero{background:linear-gradient(135deg,#ff7b8e 0%,#ffa07a 100%);color:#fff;border-radius:26px;padding:24px 24px 20px;margin-bottom:14px;box-shadow:0 10px 28px rgba(255,110,130,.24)}
+.d-hero{background:linear-gradient(135deg,var(--accent-grad-1) 0%,var(--accent-grad-2) 100%);color:#fff;border-radius:26px;padding:24px 24px 20px;margin-bottom:14px;box-shadow:0 10px 28px var(--accent-glow)}
 .d-hero .hero-label{font-size:13px;opacity:.9;font-weight:600}
 .d-hero .hero-value{font-size:34px;font-weight:800;letter-spacing:-.04em;margin:4px 0 6px;font-variant-numeric:tabular-nums}
 .d-hero .hero-sub{font-size:12.5px;opacity:.93;line-height:1.55}
@@ -859,7 +862,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-mbar:disabled{cursor:default}
 .d-mbar-num{height:16px;font-size:11px;font-weight:800;color:var(--rose-d);line-height:16px;font-variant-numeric:tabular-nums}
 .d-mbar-track{width:100%;height:88px;display:flex;align-items:flex-end;justify-content:center}
-.d-mbar-fill{display:block;width:64%;max-width:20px;min-height:3px;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,#ffa3b5,#ff5c7a);transition:height .3s ease}
+.d-mbar-fill{display:block;width:64%;max-width:20px;min-height:3px;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,var(--accent-bar-1),var(--accent-bar-2));transition:height .3s ease}
 .d-mbar:not(.has) .d-mbar-fill{background:#edf0f4;border-radius:3px}
 .d-mbar-lab{font-size:10px;font-weight:700;color:var(--muted);margin-top:3px;line-height:1.4;white-space:nowrap}
 .d-mbar.has .d-mbar-lab{color:var(--sub);font-weight:800}
@@ -874,7 +877,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-toprank.first{background:var(--rose);color:#fff}
 .d-topname{font-size:12.5px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:132px}
 .d-topbar{display:block;height:9px;border-radius:999px;background:var(--gray);overflow:hidden;min-width:0}
-.d-topbar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ff9cb0,#ff5c7a)}
+.d-topbar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-bar-1),var(--accent-bar-2))}
 .d-topcnt{font-size:11px;font-weight:800;color:var(--rose-d);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .d-stats-note{font-size:11px;color:var(--muted);font-weight:600;margin-top:6px;line-height:1.45}
 /* 작성자 비율 */
@@ -924,7 +927,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-random-guide{font-size:12px;color:#8a5a00;background:#fff7e0;border:1px dashed #f0c777;border-radius:12px;padding:11px 12px;line-height:1.55;font-weight:600;margin-bottom:10px;text-align:center}
 .d-random-guide b{font-weight:800}
 .d-random-sido{height:42px!important;border-radius:12px!important;font-size:13px!important;font-weight:700;margin-bottom:10px}
-.d-random-drawbtn{width:100%;height:52px;border:0;border-radius:16px;background:linear-gradient(135deg,#ff7b8e,#ff9c7a);color:#fff;font-family:inherit;font-size:16.5px;font-weight:800;letter-spacing:-.01em;box-shadow:0 8px 20px rgba(255,110,130,.3);transition:transform .05s, filter .12s;margin-bottom:12px}
+.d-random-drawbtn{width:100%;height:52px;border:0;border-radius:16px;background:linear-gradient(135deg,var(--accent-logo-1),var(--accent-logo-2));color:#fff;font-family:inherit;font-size:16.5px;font-weight:800;letter-spacing:-.01em;box-shadow:0 8px 20px rgba(255,110,130,.3);transition:transform .05s, filter .12s;margin-bottom:12px}
 .d-random-drawbtn:hover{filter:brightness(1.03)}
 .d-random-drawbtn:active{transform:scale(.985)}
 .d-random-drawbtn:disabled{background:var(--gray);color:var(--muted);box-shadow:none;cursor:default}
@@ -955,7 +958,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 }
 
 /* ── 전국 지도 상단 🎲 어디 갈까? 버튼 + 위시리스트 작은 버튼 ── */
-.d-random-chip{margin-left:auto;border:0;background:linear-gradient(135deg,#ff7b8e,#ff9c7a);color:#fff;border-radius:999px;padding:8px 14px;font-family:inherit;font-size:12.5px;font-weight:800;white-space:nowrap;line-height:1.2;box-shadow:0 4px 12px rgba(255,92,122,.25);cursor:pointer}
+.d-random-chip{margin-left:auto;border:0;background:linear-gradient(135deg,var(--accent-logo-1),var(--accent-logo-2));color:#fff;border-radius:999px;padding:8px 14px;font-family:inherit;font-size:12.5px;font-weight:800;white-space:nowrap;line-height:1.2;box-shadow:0 4px 12px rgba(255,92,122,.25);cursor:pointer}
 .d-random-chip:hover{filter:brightness(1.03)}
 .d-random-chip:active{transform:scale(.97)}
 .d-mapstats .d-random-chip + .d-overseas-chip{margin-left:0}
@@ -999,7 +1002,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-check-prog-top b{font-size:14px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .d-check-prog-top span{font-size:11.5px;font-weight:800;color:var(--rose-d);font-variant-numeric:tabular-nums}
 .d-check-bar{height:9px;border-radius:999px;background:#e6e9ee;overflow:hidden}
-.d-check-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ff9cb0,#ff5c7a);transition:width .25s ease}
+.d-check-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-bar-1),var(--accent-bar-2));transition:width .25s ease}
 .d-check-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
 .d-check-chips .chip{height:32px;padding:0 9px;font-size:11.5px;cursor:pointer}
 .d-check-addrow{display:flex;gap:6px;align-items:center;margin-bottom:10px}
@@ -1300,7 +1303,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-trip-mem-badge{background:#e8f3ff;color:#1a6fa8}
 .d-trip-mem-hint{font-size:11px;font-weight:700;color:var(--muted);line-height:1.4;white-space:nowrap}
 .d-trip-bar{display:block;height:6px;border-radius:999px;background:#eef1f5;overflow:hidden;margin-top:3px}
-.d-trip-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ff9cb0,#ff5c7a)}
+.d-trip-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-bar-1),var(--accent-bar-2))}
 .d-trip-arr{flex:none;color:#d88a9b;font-size:18px;line-height:1}
 .d-trip-empty{display:flex;flex-direction:column;align-items:center;gap:3px;padding:24px 12px;border-radius:16px;background:var(--gray);color:var(--sub);font-size:13px;font-weight:700;text-align:center;line-height:1.5;margin-bottom:6px}
 .d-trip-empty.small{padding:16px 12px}
@@ -1586,6 +1589,32 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
   --peach:#e8947a; --date-bg:#0f1419;
   --surface:#161d26; --surface-2:#111820; --auth-bg-1:#0f1419; --auth-bg-2:#111820;
 }
+/* ── 🎨 v78 — 두 사람 공용 테마 색 프리셋 (html[data-accent] · 기본 분홍은 위 :root 값 그대로)
+     · --rose(채움) · --rose-d(진한 글자/호버) · --rose-weak(연한 배경) · --rose-bg(배경) · 그라디언트/바/지도 색을 함께 바꿔 준다 */
+:root[data-accent="blue"]{ --rose:#2f7cf6; --rose-d:#1d5fd0; --rose-weak:#e8f1ff; --rose-bg:#f3f8ff; --accent-grad-1:#4b8df8; --accent-grad-2:#7ab8ff; --accent-logo-1:#4b8df8; --accent-logo-2:#7ab8ff; --accent-bar-1:#7ab5ff; --accent-bar-2:#2f7cf6; --accent-glow:rgba(47,124,246,.24); }
+:root[data-accent="mint"]{ --rose:#0f9d8a; --rose-d:#0b7c6d; --rose-weak:#e3f7f2; --rose-bg:#f1fbf8; --accent-grad-1:#1fb49e; --accent-grad-2:#6fd9c5; --accent-logo-1:#1fb49e; --accent-logo-2:#6fd9c5; --accent-bar-1:#6fd8c6; --accent-bar-2:#0f9d8a; --accent-glow:rgba(15,157,138,.24); }
+:root[data-accent="lavender"]{ --rose:#7c5cf0; --rose-d:#5f3fd6; --rose-weak:#efeaff; --rose-bg:#f7f4ff; --accent-grad-1:#8d70f5; --accent-grad-2:#b7a3ff; --accent-logo-1:#8d70f5; --accent-logo-2:#b7a3ff; --accent-bar-1:#b9a4ff; --accent-bar-2:#7c5cf0; --accent-glow:rgba(124,92,240,.24); }
+:root[data-accent="peach"]{ --rose:#e8712f; --rose-d:#c25416; --rose-weak:#ffefe3; --rose-bg:#fff8f2; --accent-grad-1:#f08a4b; --accent-grad-2:#ffb884; --accent-logo-1:#f08a4b; --accent-logo-2:#ffb884; --accent-bar-1:#ffb98f; --accent-bar-2:#e8712f; --accent-glow:rgba(232,113,47,.24); }
+:root[data-theme="dark"][data-accent="blue"]{ --rose:#3b7be0; --rose-d:#93c5fd; --rose-weak:#16273f; --rose-bg:#101c2e; --accent-grad-1:#3b7be0; --accent-grad-2:#5b9cf8; --accent-logo-1:#3b7be0; --accent-logo-2:#5b9cf8; --accent-bar-1:#5b9cf8; --accent-bar-2:#3b7be0; --accent-glow:rgba(59,123,224,.28); }
+:root[data-theme="dark"][data-accent="mint"]{ --rose:#128c7c; --rose-d:#7ee0cd; --rose-weak:#12302a; --rose-bg:#0d221f; --accent-grad-1:#128c7c; --accent-grad-2:#2bb7a1; --accent-logo-1:#128c7c; --accent-logo-2:#2bb7a1; --accent-bar-1:#2bb7a1; --accent-bar-2:#128c7c; --accent-glow:rgba(18,140,124,.28); }
+:root[data-theme="dark"][data-accent="lavender"]{ --rose:#7b63e8; --rose-d:#c4b5fd; --rose-weak:#251f42; --rose-bg:#1a1630; --accent-grad-1:#7b63e8; --accent-grad-2:#a78bfa; --accent-logo-1:#7b63e8; --accent-logo-2:#a78bfa; --accent-bar-1:#a78bfa; --accent-bar-2:#7b63e8; --accent-glow:rgba(123,99,232,.28); }
+:root[data-theme="dark"][data-accent="peach"]{ --rose:#c4661f; --rose-d:#fdba74; --rose-weak:#3a2416; --rose-bg:#28190f; --accent-grad-1:#c4661f; --accent-grad-2:#e8947a; --accent-logo-1:#c4661f; --accent-logo-2:#e8947a; --accent-bar-1:#e8947a; --accent-bar-2:#c4661f; --accent-glow:rgba(196,102,31,.28); }
+/* 🎨 v78 — 설정 탭 테마 색 칩 + ⭐ 대표 사진 표시 */
+.d-accent-shared{display:inline-block;font-size:10.5px;font-weight:800;color:var(--text);background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-left:4px;vertical-align:2px;letter-spacing:0}
+.d-accent-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.d-accent-chip{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:72px;padding:8px 4px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .05s}
+.d-accent-chip:active{transform:scale(.98)}
+.d-accent-chip.on{border-color:var(--rose);background:var(--rose-bg);box-shadow:0 0 0 2px var(--rose-weak)}
+.d-accent-dot{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:0 1px 3px rgba(0,0,0,.18);flex:none}
+.d-accent-lbl{font-size:11.5px;font-weight:800;line-height:1.2;letter-spacing:-.01em;color:var(--text)}
+.d-accent-check{position:absolute;top:5px;right:6px;font-size:11px;font-weight:900;color:var(--text);line-height:1}
+.d-accent-note{margin:10px 0 0;font-size:12px}
+.d-accent-note b{color:var(--text);font-weight:800}
+#set-accent-card .d-set-status.on{background:var(--surface-2);color:var(--text);border:1px solid var(--line)}
+@media (max-width:380px){ .d-accent-grid{gap:6px} .d-accent-chip{min-height:64px} .d-accent-dot{width:22px;height:22px} }
+html[data-theme="dark"] .d-accent-dot{border-color:rgba(15,20,25,.55)}
+.d-pv-photo.is-cover{outline:2px solid var(--rose);outline-offset:1px}
+.d-pv-photo-star{position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:999px;background:rgba(25,31,40,.72);color:#fff;font-size:10px;line-height:20px;text-align:center;z-index:2}
 html[data-theme="dark"] body.date-body{background:var(--date-bg);color:var(--text)}
 html[data-theme="dark"] .d-top{background:rgba(15,20,25,.93);border-bottom-color:var(--line)}
 html[data-theme="dark"] .d-bottom{background:rgba(15,20,25,.95);border-top-color:var(--line)}
@@ -3108,9 +3137,9 @@ html[data-theme="dark"] .d-tl-hl{outline-color:#ff9aae;box-shadow:0 0 0 4px rgba
 .d-daymap-svg{display:block;width:100%;height:auto;border-radius:12px}
 .d-daymap-bg{fill:#eaf4ff}
 .d-daymap-grid path{stroke:#d3e4f4}
-.d-daymap-line{stroke:#e84764}
+.d-daymap-line{stroke:var(--rose-d)}
 .d-daymap-pin{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.d-daymap-dot{fill:#c2334f;stroke:#fff;stroke-width:2}
+.d-daymap-dot{fill:var(--rose);stroke:#fff;stroke-width:2}
 .d-daymap-num{fill:#fff;font-size:13px;font-weight:800;pointer-events:none}
 .d-daymap-pin.on .d-daymap-dot{stroke:#ffd23e;stroke-width:3}
 .d-daymap-legs{display:flex;gap:5px;overflow-x:auto;margin-top:6px;padding-bottom:1px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -3619,7 +3648,7 @@ html[data-theme="dark"] .d-placegroup-count{color:#ff9aae}
 /* 사진 포함 ZIP 백업 진행 */
 .d-zip-progress{margin-top:8px;font-size:12px;color:var(--sub);font-weight:700;line-height:1.45;min-height:0}
 .d-zip-progress .d-check-bar{height:6px;border-radius:999px;background:var(--gray);overflow:hidden;margin-top:5px}
-.d-zip-progress .d-check-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ff9cb0,#ff5c7a);transition:width .18s}
+.d-zip-progress .d-check-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-bar-1),var(--accent-bar-2));transition:width .18s}
 .d-set-backup-btns{display:flex;flex-wrap:wrap;gap:8px}
 /* 캘린더 날짜 탭 → 전체 일정 패널 강조 */
 .d-calpanel{scroll-margin-top:84px}

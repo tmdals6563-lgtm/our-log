@@ -38,9 +38,15 @@
   function getState() { return { type: state.type, year: state.year, month: state.month }; }
 
   function photoIdsOf(m) {
-    return ((m && Array.isArray(m.photos)) ? m.photos : [])
+    const list = ((m && Array.isArray(m.photos)) ? m.photos : [])
       .map(ph => (ph && typeof ph === 'object') ? String(ph.id || '') : String(ph || ''))
       .filter(Boolean);
+    /* v78 — ⭐ 대표 사진(cover_id)이 있으면 그 기록 사진 중 맨 앞에 우선 노출 */
+    try {
+      const cid = (HOST && typeof HOST.recordCoverId === 'function') ? HOST.recordCoverId(m) : '';
+      if (cid && list.length > 1 && list[0] !== cid && list.includes(cid)) return [cid].concat(list.filter(x => x !== cid));
+    } catch (e) { }
+    return list;
   }
 
   /* 모든 사진을 최신 날짜순으로 한 번씩만 — 같은 photo id 는 먼저 만난(소유) 기록 한 곳에만 담는다.

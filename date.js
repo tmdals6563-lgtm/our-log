@@ -56,7 +56,8 @@
     de.setAttribute('data-theme', r);
     de.setAttribute('data-theme-pref', p);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', r === 'dark' ? '#0f1419' : '#ff6b81');
+    const am = ACCENT_PRESETS.find(x => x.v === accentPref());
+    if (meta) meta.setAttribute('content', r === 'dark' ? '#0f1419' : (am ? am.meta : '#ff6b81'));
     return r;
   }
   function setThemePref(pref) {
@@ -66,6 +67,65 @@
     return p;
   }
   function themeQuickIcon() { return themeResolved() === 'dark' ? '☀️' : '🌙'; }
+
+  /* ═══════════════ 🎨 v78 — 두 사람 공용 테마 색 (강조색 프리셋)
+     · 다크/라이트 모드(ledger.date_theme.v1)는 기기별 취향이라 그대로 localStorage 에 둔다.
+     · 브랜드·강조 색(data-accent)만 DB 의 기존 테이블 내부 레코드(__theme__)에 저장해 두 사람 모두 같은 색으로 본다.
+     · 첫 페인트 깜빡임 방지: index.html 인라인 스크립트가 같은 캐시 키(our_log_accent_v1)를 먼저 읽어 data-accent 를 맞춘다.
+     · CSS: date.css 의 :root[data-accent="…"] 가 --rose · --rose-d · --rose-weak · --rose-bg · --accent-* 를 바꿔 준다 */
+  const ACCENT_KEY = 'our_log_accent_v1';
+  const ACCENT_PRESETS = [
+    { v: 'rose', label: '분홍', swatch: '#ff5c7a', meta: '#ff6b81' },
+    { v: 'blue', label: '블루', swatch: '#2f7cf6', meta: '#2f7cf6' },
+    { v: 'mint', label: '민트', swatch: '#0f9d8a', meta: '#0f9d8a' },
+    { v: 'lavender', label: '라벤더', swatch: '#7c5cf0', meta: '#7c5cf0' },
+    { v: 'peach', label: '피치', swatch: '#e8712f', meta: '#e8712f' },
+  ];
+  function validAccent(v) { return ACCENT_PRESETS.some(x => x.v === v) ? v : ''; }
+  function accentPref() {
+    try { const v = localStorage.getItem(ACCENT_KEY); return validAccent(v) || 'rose'; } catch (e) { return 'rose'; }
+  }
+  function accentLabelOf(v) { const a = ACCENT_PRESETS.find(x => x.v === v); return a ? a.label : '분홍'; }
+  function applyAccent(accent, opts) {
+    const a = validAccent(accent) || 'rose';
+    document.documentElement.setAttribute('data-accent', a);
+    if (!(opts && opts.noCache)) { try { localStorage.setItem(ACCENT_KEY, a); } catch (e) { } }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const am = ACCENT_PRESETS.find(x => x.v === a);
+    if (meta) meta.setAttribute('content', themeResolved() === 'dark' ? '#0f1419' : (am ? am.meta : '#ff6b81'));
+    return a;
+  }
+  function themeParse(m) {
+    const out = { accent: '', updatedBy: '', updatedAt: '' };
+    const t = String((m && m.memo) || '').trim();
+    if (t.indexOf('{"_thm":1') === 0 || t.indexOf('{"_thm": 1') === 0) {
+      try {
+        const o = JSON.parse(t);
+        if (o && o._thm === 1) {
+          out.accent = validAccent(o.accent) || '';
+          out.updatedBy = String(o.updated_by || '');
+          out.updatedAt = String(o.updated_at || '');
+        }
+      } catch (e) { }
+    }
+    return out;
+  }
+  /* 서버의 __theme__ 레코드 중 가장 최근 것 (보통 1건) */
+  function themeRecordOf() {
+    const list = ((S && S.data && S.data.themes) || []).slice()
+      .sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')));
+    if (!list.length) return null;
+    for (const r of list) { const th = themeParse(r); if (th.accent) return r; }
+    return null;
+  }
+  /* loadData 뒤: 서버 __theme__ 값을 읽어 data-accent 와 localStorage 캐시를 맞춘다 */
+  function syncAccentFromServer() {
+    const rec = themeRecordOf();
+    if (!rec) return accentPref();
+    const th = themeParse(rec);
+    if (th.accent) return applyAccent(th.accent);
+    return accentPref();
+  }
 
   /* ═══════════════ 디데이 · 기념일 util ═══════════════
      DB 스키마 무변경: ledger_date_memories 를 그대로 재활용한다.
@@ -112,7 +172,11 @@
                      tag='__trash__' · memo='{"_trash":1,"kind":"memory|place|trip|sub","origTag":"…","origMemo":"…","deletedAt":"ISO","deletedBy":"승민","origParent":"…","subCount":N}'
                      로 바꿔 보관한다. 복원은 tag·memo 만 원래 값으로 되돌린다(100% 원상 복구). */
   const TRASH_TAG = '__trash__';
-  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG, RATE_TAG, TRIP_TAG, SUB_TAG, TRASH_TAG];
+  /* v78 내부 보조 레코드(같은 테이블 재활용 · 일반 기록/지도/통계/검색/앨범/휴지통 어디에도 완전 제외)
+     · '__theme__' : 🎨 두 사람 공용 테마 색 — location='theme:accent', title='테마 색',
+                       memo='{"_thm":1,"accent":"rose|blue|mint|lavender|peach","updated_by":"승민","updated_at":"ISO"}' */
+  const THEME_TAG = '__theme__';
+  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG, RATE_TAG, TRIP_TAG, SUB_TAG, TRASH_TAG, THEME_TAG];
   function tagOf(m) { return String((m && m.tag) || ''); }
   function isDday(m) { return tagOf(m).startsWith(DD_TAG); }
   function isComment(m) { return tagOf(m).startsWith(CM_TAG); }
@@ -126,6 +190,7 @@
   function isTrip(m) { return tagOf(m).startsWith(TRIP_TAG); }
   function isSub(m) { return tagOf(m).startsWith(SUB_TAG); }
   function isTrash(m) { return tagOf(m).startsWith(TRASH_TAG); }
+  function isTheme(m) { return tagOf(m).startsWith(THEME_TAG); }
   function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
   function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
 
@@ -331,13 +396,15 @@
     const tid = String((trip && trip.tripId) || '');
     const ex = (trip && Array.isArray(trip.tripEx) ? trip.tripEx : []).filter(x => typeof x === 'string' && x);
     const pin = !!(trip && trip.pin);
-    if (!a && !u && !tid && !ex.length && !pin) return m;
+    const coverId = String((trip && trip.coverId) || '').trim(); // v78 — ⭐ 대표 사진(cover_id · 옵셔널 키)
+    if (!a && !u && !tid && !ex.length && !pin && !coverId) return m;
     const o = { _plc: 1, memo: m };
     if (a) o.address = a;
     if (u) o.url = u;
     if (tid) o.tripId = tid;
     if (ex.length) o.tripEx = ex;
     if (pin) o.pin = true; // v50 — ⭐ 즐겨찾기 고정(옵셔널 키)
+    if (coverId) o.cover_id = coverId; // v78 — 선택 키(있을 때만): 대표 사진
     return JSON.stringify(o);
   }
   function placeLooksLikeAddressOnly(raw) {
@@ -354,12 +421,13 @@
         const o = JSON.parse(t);
         if (o && o._plc === 1) {
           return { memo: String(o.memo || ''), address: String(o.address || ''), url: o.url ? placeSafeUrl(o.url) : '', envelope: true,
-            tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [], pin: !!o.pin };
+            tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [], pin: !!o.pin,
+            coverId: (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : '' };
         }
       } catch (e) { }
     }
-    if (placeLooksLikeAddressOnly(s)) return { memo: '', address: t, url: '', envelope: false, tripId: '', tripEx: [], pin: false };
-    return { memo: s, address: '', url: '', envelope: false, tripId: '', tripEx: [], pin: false };
+    if (placeLooksLikeAddressOnly(s)) return { memo: '', address: t, url: '', envelope: false, tripId: '', tripEx: [], pin: false, coverId: '' };
+    return { memo: s, address: '', url: '', envelope: false, tripId: '', tripEx: [], pin: false, coverId: '' };
   }
   function placeParse(m) {
     const loc = String((m && m.location) || '');
@@ -378,7 +446,7 @@
     const mp = placeMemoParts(m && m.memo);
     // url 필드가 없거나 안전하지 않으면 봉투 url · memo 안의 https?:// URL 자동 인식 (기존 레코드 100% 호환)
     if (!url) url = mp.url || placeExtractUrl(mp.memo) || placeExtractUrl(m && m.memo);
-    return { cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || ''), tripId: mp.tripId || '', tripEx: mp.tripEx || [], pin: !!mp.pin };
+    return { cat, rating, status, revisit, url, memo: mp.memo, address: mp.address, memoRaw: String((m && m.memo) || ''), tripId: mp.tripId || '', tripEx: mp.tripEx || [], pin: !!mp.pin, coverId: mp.coverId || '' };
   }
   function placeLocation(cat, rating, status, revisit, url) {
     const c = PLACE_CAT_MAP[cat] ? cat : '기타';
@@ -449,11 +517,12 @@
           const rv = ['yes', 'maybe', 'no'].includes(String(o.revisit || '')) ? String(o.revisit) : '';
           const tm = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(o.time || '').trim()) ? String(o.time).trim() : '';
           return { memo: String(o.memo || ''), tripId: String(o.tripId || ''), tripEx: Array.isArray(o.tripEx) ? o.tripEx.filter(x => typeof x === 'string' && x) : [], pin: !!o.pin, placeAddr: String(o.placeAddr || ''),
-            cat: String(o.cat || ''), rating: isFinite(rt) ? Math.max(0, Math.min(5, rt)) : 0, review: String(o.review || ''), revisit: rv, time: tm };
+            cat: String(o.cat || ''), rating: isFinite(rt) ? Math.max(0, Math.min(5, rt)) : 0, review: String(o.review || ''), revisit: rv, time: tm,
+            coverId: (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : '' };
         }
       } catch (e) { }
     }
-    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '' };
+    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '' };
   }
   function memMemoEncode(memo, tripId, tripEx, pin, placeAddr, ex) { // v52: 5번째 인자 placeAddr — 선택 키 · v67: 6번째 ex {cat,rating,review,revisit,time}
     const text = String(memo == null ? '' : memo).trim();
@@ -468,7 +537,8 @@
     const review = String(e.review == null ? '' : e.review).trim().slice(0, 200);
     const revisit = ['yes', 'maybe', 'no'].includes(String(e.revisit || '')) ? String(e.revisit) : '';
     const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(e.time || '').trim()) ? String(e.time).trim() : '';
-    const hasExtra = !!(cat || rating || review || revisit || time);
+    const coverId = String(e.coverId || '').trim().slice(0, 80); // v78 — ⭐ 대표 사진(cover_id · 옵셔널 키)
+    const hasExtra = !!(cat || rating || review || revisit || time || coverId);
     if (!tid && !exIds.length && !pinned && !pa && !hasExtra) return text; // v50: pin 해제·주소 없음 → 평문으로 복귀
     const o = { _mem: 1, memo: text };
     if (tid) o.tripId = tid;
@@ -480,6 +550,7 @@
     if (review) o.review = review;
     if (revisit) o.revisit = revisit;
     if (time) o.time = time;
+    if (coverId) o.cover_id = coverId; // v78 — 선택 키(있을 때만): 대표 사진
     return JSON.stringify(o);
   }
   /* v67 — 통합 기록 유형/별점/한줄평/재방문 공통 헬퍼 (기록·맛집 모두 같은 칩으로 보여 준다) */
@@ -532,11 +603,11 @@
       else if (tag.includes('카페')) cat = '카페';
       else cat = '일상';
     }
-    return { cat, rating: mp.rating || 0, review: mp.review || '', revisit: mp.revisit || '', time: mp.time || '' };
+    return { cat, rating: mp.rating || 0, review: mp.review || '', revisit: mp.revisit || '', time: mp.time || '', coverId: mp.coverId || '' };
   }
   function memExtraOfParts(mm) {
     const p = mm || {};
-    return { cat: p.cat || '', rating: p.rating || 0, review: p.review || '', revisit: p.revisit || '', time: p.time || '' };
+    return { cat: p.cat || '', rating: p.rating || 0, review: p.review || '', revisit: p.revisit || '', time: p.time || '', coverId: p.coverId || '' };
   }
   /* 타임라인 유형 분류 — __place__ 도 통합 맛집/카페 유형으로 자연스럽게 분류(DB 수정 없음) */
   function recordTypeOf(m) {
@@ -846,7 +917,7 @@
         const p = placeParse(m); wasPinned = !!p.pin;
         const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
         const co = placeRecordCoords(m);
-        const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: !wasPinned });
+        const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: !wasPinned, coverId: p.coverId || '' });
         payload = {
           id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
           sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
@@ -1457,9 +1528,34 @@
     }
     return out;
   }
+  /* v78 — ⭐ 대표 사진(cover_id) — 일반 기록·맛집 공통 (여행 __trip__ 의 tripCoverPhotoId 와 같은 규칙)
+     · 봉투(memMemoParts / placeParse)의 cover_id 를 읽어 저장된 소유 사진 중 실제로 있을 때만 인정
+     · 없거나 삭제된 사진이면 첫 번째 사진으로 안전 폴백 */
+  function recordCoverIdOf(m) {
+    if (!m) return '';
+    try {
+      if (isPlace(m)) return placeParse(m).coverId || '';
+      if (isTrip(m)) return tripParse(m).coverId || '';
+      return memMemoParts(m.memo).coverId || '';
+    } catch (e) { return ''; }
+  }
+  function recordCoverPhotoId(m) {
+    const photos = (m && m.photos) || [];
+    const cid = recordCoverIdOf(m);
+    if (cid && photos.some(p => p && p.id === cid)) return cid;
+    return (photos[0] && photos[0].id) ? photos[0].id : '';
+  }
+  /* 소유 사진을 대표(cover) 우선 순서로 — 대표가 없으면 원래 순서 그대로 */
+  function recordOwnPhotoOrder(m) {
+    const photos = (m && m.photos) || [];
+    if (photos.length < 2) return photos;
+    const cid = recordCoverIdOf(m);
+    if (!cid || !photos.some(p => p && p.id === cid) || (photos[0] && photos[0].id === cid)) return photos;
+    return photos.slice().sort((a, b) => ((a && a.id === cid) ? -1 : 0) - ((b && b.id === cid) ? -1 : 0));
+  }
   function recordPhotoList(m) {
     const out = []; const seen = new Set();
-    for (const ph of ((m && m.photos) || [])) { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push({ id: ph.id, own: true }); } }
+    for (const ph of recordOwnPhotoOrder(m)) { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push({ id: ph.id, own: true }); } }
     for (const id of linkedPhotoIdsFor(m && m.id)) { if (id && !seen.has(id)) { seen.add(id); out.push({ id, own: false, ref: true }); } }
     return out;
   }
@@ -3000,7 +3096,7 @@
     if (isPlace) {
       const p = placeParse(m); const co = placeRecordCoords(m);
       const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
-      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: p.pin });
+      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: p.pin, coverId: p.coverId || '' });
       return {
         rec: m, prevMemo: m.memo, prevStart: m.start_date, prevEnd: m.end_date,
         payload: { id: m.id, title: m.title || '', start_date: targetDate, end_date: m.end_date || null, sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null, tag: PLACE_TAG, author_label: m.author_label || null, memo: memoField || null, lat: co ? co.lat : null, lng: co ? co.lng : null },
@@ -3160,7 +3256,7 @@
       put(s.date, { type: 'sub', id: x.m.id, date: s.date, time: s.time || '', title: s.title || '세부 기록', icon: subKindIcon(s.kind), memo: s.memo || '', place: s.place || '', done: !!s.done, photos, stars: '', status: '' });
     }
     for (const pl of parentPlacesFor(kind, id)) {
-      const p = placeParse(pl), sum = placeRateSummary(pl.id), photos = pl.photos || [];
+      const p = placeParse(pl), sum = placeRateSummary(pl.id), photos = recordOwnPhotoOrder(pl);
       const ds0 = String(pl.start_date || (pl.created_at ? dateKey(pl.created_at) : ''));
       put(ds0, { type: 'place', id: pl.id, date: ds0, time: '', title: pl.title || '맛집', icon: placeCatIcon(p.cat), memo: p.memo || '', place: p.address || '', done: true, photos, stars: placeRateAvgLabel(sum), status: (PLACE_STATUS[p.status] || '') });
     }
@@ -4020,6 +4116,7 @@
       trips: all.filter(isTrip),
       subs: all.filter(isSub),
       trashes: all.filter(isTrash),
+      themes: all.filter(isTheme), // v78 — 🎨 두 사람 공용 테마 색(__theme__ · 내부 레코드 · 어디에도 표시 안 함)
     };
     const yrs = timelineFilterYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
@@ -4036,6 +4133,7 @@
     const v = await rpc('ledger_date_view', { p_token: S.token });
     if (!v || !v.ok) throw new AuthError('auth');
     setData(v);
+    syncAccentFromServer(); // v78 — 두 사람 공용 테마 색(__theme__)을 읽어 data-accent 에 적용
   }
 
   /* ledger_date_memory_save 래퍼 —
@@ -4064,6 +4162,7 @@
   /* ═══════════════ boot ═══════════════ */
   async function boot() {
     applyTheme();
+    applyAccent(accentPref(), { noCache: true }); // v78 — 캐시된 테마 색을 첫 페인트에 먼저 적용(서버 값은 loadData 뒤)
     try { render(); } catch (e) { } // v72 — 첫 화면부터 「불러오는 중…」 스피너 표시(분홍 빈 화면 방지)
     try {
       if (window.matchMedia) {
@@ -4835,7 +4934,8 @@
 
   function memoryCardHTML(m) {
     const photos = m.photos || [];
-    const first = photos.length ? photos[0].id : null;
+    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 */
+    const first = recordCoverPhotoId(m) || null;
     const isTravel = isTravelMemory(m);
     /* v67 — 통합 기록 공통 칩: 유형(일상/맛집/카페/커스텀) · 별점 · 한줄평 · 재방문 */
     const x = memExtra(m);
@@ -5595,8 +5695,7 @@
         <div class="d-ly-list">
           ${ly.slice(0, 3).map(m => {
             const d = memoryDate(m), ago = y0 - Number(d.slice(0, 4));
-            const photos = m.photos || [];
-            const first = photos.length ? photos[0].id : null;
+            const first = recordCoverPhotoId(m) || null;
             return `<button type="button" class="d-ly-item" data-act="mem-open" data-id="${m.id}" aria-label="${esc(m.title)} 상세 보기">
               <span class="d-ly-thumb">${first ? `<img data-photo="${first}" data-thumb="1" alt="" loading="lazy" decoding="async">` : `<span class="ph">${tagEmoji(m.tag)}</span>`}</span>
               <span class="d-ly-body"><span class="d-ly-title">${esc(m.title)}</span><span class="d-ly-meta">${ago}년 전 · ${esc(fullDateLabel(d))}</span></span>
@@ -6726,6 +6825,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const key = S.activeUserKey || 'seungmin';
     const nick = myNickname();
     const curY = todayKST().slice(0, 4);
+    const curAccent = accentPref();
     return `<div class="d-settings" id="settings-view">
       <div class="d-sec-head"><h2>⚙️ 설정</h2></div>
       <section class="card d-set-card" id="set-theme-card">
@@ -6736,6 +6836,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           <button type="button" class="d-usertoggle-btn${themePref() === 'dark' ? ' on' : ''}" data-act="theme-set" data-val="dark" id="set-theme-dark" aria-pressed="${themePref() === 'dark'}"><b>🌙 다크</b><small>어두운 화면</small></button>
           <button type="button" class="d-usertoggle-btn${themePref() === 'auto' ? ' on' : ''}" data-act="theme-set" data-val="auto" id="set-theme-auto" aria-pressed="${themePref() === 'auto'}"><b>🖥️ 시스템</b><small>설정 따름</small></button>
         </div>
+      </section>
+      <section class="card d-set-card" id="set-accent-card">
+        <div class="d-set-head"><h3>🎨 테마 색 <small class="d-accent-shared">두 사람 공용</small></h3><span class="d-set-status on" id="set-accent-badge">${esc(accentLabelOf(curAccent))}${curAccent === 'rose' ? ' (기본)' : ''}</span></div>
+        <p class="d-set-desc">승민·교영이 함께 쓰는 강조 색이에요. 여기서 고른 색은 저장돼서 어느 기기에서 열어도 둘 다 같은 색으로 보여요. (라이트/다크 화면은 기기별로 따로 저장돼요)</p>
+        <div class="d-accent-grid" id="set-accent-grid" role="group" aria-label="테마 색 선택">
+          ${ACCENT_PRESETS.map(a => { const on = curAccent === a.v; return `<button type="button" class="d-accent-chip${on ? ' on' : ''}" data-act="accent-set" data-val="${a.v}" id="set-accent-${a.v}" aria-pressed="${on}" aria-label="테마 색 ${esc(a.label)}${on ? ' (사용 중)' : ''}"><span class="d-accent-dot" style="background:${a.swatch}" aria-hidden="true"></span><b class="d-accent-lbl">${esc(a.label)}</b>${on ? '<span class="d-accent-check" aria-hidden="true">✓</span>' : ''}</button>`; }).join('')}
+        </div>
+        <p class="d-set-desc d-accent-note" id="set-accent-note">지금 테마 색은 <b id="set-accent-cur">${esc(accentLabelOf(curAccent))}</b> 이에요 · 바꾸면 바로 두 사람 모두에게 적용돼요</p>
       </section>
       <section class="card d-set-card" id="set-user-card">
         <div class="d-set-head"><h3>👥 사용자 선택</h3><span class="d-set-status on" id="active-user-badge">👤 ${esc(myDisplayName())}</span></div>
@@ -6800,6 +6908,41 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <button class="btn btn-danger btn-sm" type="button" data-act="logout" id="settings-logout-btn">로그아웃</button>
       </section>
     </div>`;
+  }
+
+  let accentSaving = false;
+  /* v78 — 🎨 두 사람 공용 테마 색 변경: 낙관적 즉시 적용 → __theme__ 레코드 저장 → 실패 시 이전 색 롤백 + 오류 토스트 */
+  async function setAccentFromSettings(next) {
+    const a = validAccent(next);
+    if (!a || accentSaving) return;
+    const prev = accentPref();
+    if (prev === a) { toast('이미 이 테마 색이에요'); return; }
+    accentSaving = true;
+    applyAccent(a);
+    rerenderPreserving();
+    try {
+      const rec = themeRecordOf();
+      const payload = {
+        title: '테마 색', start_date: todayKST(), end_date: null,
+        location: 'theme:accent', tag: THEME_TAG, author_label: currentAuthor(),
+        memo: JSON.stringify({ _thm: 1, accent: a, updated_by: currentAuthor(), updated_at: new Date().toISOString() }),
+        sido: null, sigungu: null,
+      };
+      if (rec && rec.id) payload.id = rec.id;
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '저장할 내용이 너무 길어요' : '테마 색을 저장하지 못했어요');
+      await loadData();
+      accentSaving = false;
+      rerenderPreserving();
+      toast(`🎨 테마 색을 ${accentLabelOf(a)}로 바꿨어요 · 두 사람 모두에게 적용돼요`);
+    } catch (e) {
+      if (e instanceof AuthError) { accentSaving = false; authLost(); return; }
+      accentSaving = false;
+      applyAccent(prev);
+      try { await loadData(); } catch (e2) { }
+      rerenderPreserving();
+      toast(e && e.message ? e.message : '테마 색을 저장하지 못했어요', true);
+    }
   }
 
   let pinChanging = false;
@@ -7106,7 +7249,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         const p = placeParse(m);
         const co = placeRecordCoords(m);
         const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
-        const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: nextTripId, tripEx: nextEx, pin: p.pin });
+        const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: nextTripId, tripEx: nextEx, pin: p.pin, coverId: p.coverId || '' });
         payload = {
           id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
           sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
@@ -7406,6 +7549,63 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (e instanceof AuthError) { tripCoverBusy = false; authLost(); return; }
       tripCoverBusy = false;
       try { await loadData(); } catch (e2) { }
+      toast(e && e.message ? e.message : '대표 사진을 저장하지 못했어요', true);
+    }
+  }
+  let recordCoverBusy = false;
+  /* v78 — ⭐ 대표 사진(cover_id) 지정 — 일반 기록(__mem__)·맛집(__place__) 봉투의 cover_id 만 바꿔 저장
+     · 다른 필드(여행 연결·pin·별점·한줄평 등)와 사진은 그대로 보존
+     · 저장 뒤 대표가 사진 목록 맨 앞으로 오므로, 열린 라이트박스는 같은 사진을 계속 보도록 photoIdx 를 맞춘다 */
+  async function setRecordCover(kind, id, photoId) {
+    if (recordCoverBusy || !id || !photoId) return;
+    const isPlace = kind === 'place';
+    const list = isPlace ? (S.data.places || []) : (S.data.memories || []);
+    const m = list.find(x => x.id === id); if (!m) return;
+    if (!(m.photos || []).some(p => p && p.id === photoId)) return;
+    const curCover = recordCoverPhotoId(m);
+    if (curCover === photoId) { toast('이미 대표 사진이에요'); return; }
+    const co = placeRecordCoords(m);
+    let payload;
+    if (isPlace) {
+      const p = placeParse(m);
+      const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
+      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: p.tripId || '', tripEx: p.tripEx || [], pin: p.pin, coverId: photoId });
+      payload = {
+        id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
+        sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
+        tag: PLACE_TAG, author_label: m.author_label || null, memo: memoField || null,
+        lat: co ? co.lat : null, lng: co ? co.lng : null,
+      };
+    } else {
+      const mm = memMemoParts(m.memo);
+      const memoField = memMemoEncode(mm.memo, mm.tripId, mm.tripEx, mm.pin, mm.placeAddr, Object.assign({}, memExtraOfParts(mm), { coverId: photoId }));
+      payload = {
+        id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
+        sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
+        tag: m.tag || null, author_label: m.author_label || null, memo: memoField || null,
+        lat: co ? co.lat : null, lng: co ? co.lng : null,
+      };
+    }
+    if (String(payload.memo || '').length > 5000) { toast('저장할 내용이 너무 길어요', true); return; }
+    recordCoverBusy = true;
+    try {
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '대표 사진을 저장하지 못했어요');
+      await loadData();
+      recordCoverBusy = false;
+      if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) {
+        const rec2 = (isPlace ? (S.data.places || []) : (S.data.memories || [])).find(x => x.id === id);
+        const list2 = rec2 ? recordPhotoList(rec2) : [];
+        const ni = list2.findIndex(ph => ph.id === photoId);
+        S.modal.photoIdx = ni >= 0 ? ni : 0;
+      }
+      rerenderPreserving();
+      toast('⭐ 대표 사진으로 지정했어요');
+    } catch (e) {
+      if (e instanceof AuthError) { recordCoverBusy = false; authLost(); return; }
+      recordCoverBusy = false;
+      try { await loadData(); } catch (e2) { }
+      rerenderPreserving();
       toast(e && e.message ? e.message : '대표 사진을 저장하지 못했어요', true);
     }
   }
@@ -8260,7 +8460,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       data: S.data, today: todayKST(),
       h: {
         memoryDate, memoryYear, placeParse, placeRateSummary, placeCatLabel, placeCatIcon,
-        tripParse, tripCoverPhotoId, tripCostTotal, isTravelMemory, recordTypeOf, memExtra, subParse,
+        tripParse, tripCoverPhotoId, tripCostTotal, isTravelMemory, recordTypeOf, memExtra, subParse, recordCoverPhotoId,
         mainDday, diffDaysDs, addDaysDs, fmtWon, parseWon, SIDO_SET, ALL_SIGUNGU_KEYS,
       },
     };
@@ -9253,7 +9453,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function placeCardHTML(x) {
     const m = x.m, p = x.p;
     const photos = m.photos || [];
-    const first = photos.length ? photos[0].id : null;
+    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 */
+    const first = recordCoverPhotoId(m) || null;
     const region = placeRegionText(m);
     const want = p.status === 'want';
     const kakaoHref = placeKakaoOpenUrl(m, p);
@@ -9297,7 +9498,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function placeTimelineCardHTML(m) { // 🕒 타임라인 통합 맛집 카드 (v41 → v42 → v45 → v46) — 1줄 [맛집] [가볼 곳/다녀옴] + 가게 이름(배지를 이름 왼쪽에), 2줄 [✍️ 작성자] + 날짜(작성자 배지를 날짜 왼쪽에), 3줄 위치, 4줄 ♥·💬·별점·카카오맵
     const p = placeParse(m);
     const photos = m.photos || [];
-    const first = photos.length ? photos[0].id : null;
+    /* v78 — ⭐ 대표 사진(cover_id) 우선 · 없거나 삭제됐으면 첫 사진 폴백 */
+    const first = recordCoverPhotoId(m) || null;
     const region = placeRegionText(m);
     const locText = p.address || region; // 상세주소가 있으면 빨간 핀 자리에 주소, 없을 때만 시·도/시·군·구
     const want = p.status === 'want';
@@ -10443,7 +10645,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const o = opts || {};
     let m = null;
     if (id) { m = S.data.places.find(x => x.id === id); if (!m) return; }
-    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '', memo: '', address: '', tripId: '', tripEx: [] };
+    const p = m ? placeParse(m) : { cat: '맛집', rating: 0, status: 'want', revisit: '', url: '', memo: '', address: '', tripId: '', tripEx: [], coverId: '' };
     const prev = S.modal;
     S.placeRateOpen = false;
     // v38: 수정은 직전 맛집 상세(place-view)로 복귀 — 그 상세가 어디서 왔는지(from·tripId)도 그대로 기억한다
@@ -10464,6 +10666,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       lat: m ? (placeRecordCoords(m) ? placeRecordCoords(m).lat : null) : null,
       lng: m ? (placeRecordCoords(m) ? placeRecordCoords(m).lng : null) : null,
       memo: m ? placeMemoText(m, p) : '',
+      coverId: m ? (p.coverId || '') : '', // v78 — ⭐ 대표 사진(cover_id · 보존)
       tripId: m ? (p.tripId || '') : (o.tripId || ''), // v46: 여행 연결(선택)
       tripEx: m ? (p.tripEx || []).slice() : [],
       start_date: m ? (m.start_date || todayKST()) : (o.start_date || todayKST()),
@@ -10516,7 +10719,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     // v34: memo 컬럼에는 한 줄 평·추천 메뉴와 주소를 호환 JSON 봉투로 함께 보관(주소·긴 링크가 없으면 예전처럼 평문)
     // v46: 여행 연결(tripId·tripEx)도 같은 봉투에 옵셔널 키로 함께 보관한다
-    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [], pin: d.pin });
+    // v78 — ⭐ 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존 (삭제했으면 첫 사진으로 폴백)
+    const visiblePhotoIds = (d.existingPhotos || []).filter(p => !d.removedPhotoIds.has(p.id)).map(p => p.id);
+    const coverId = (d.coverId && visiblePhotoIds.includes(d.coverId)) ? d.coverId : '';
+    const memoField = placeMemoEncode(memoText, addrText, urlInMemo ? url : '', { tripId: d.tripId || '', tripEx: d.tripEx || [], pin: d.pin, coverId });
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     // v58 — 「여행 연결」에서 고른 일반 여행 기록은 저장 전에 제자리 __trip__ 으로 전환해 연결한다
     if (d.tripId) {
@@ -10759,7 +10965,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
      v34: 우리의 평가(__place_rate__) 섹션 추가 — 승민/교영 각자 별점·재방문 의사를 여기서 바로 남긴다. */
   function placeDetailModalHTML(m) {
     const p = placeParse(m);
-    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진
+    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진 · v78 — ⭐ 대표 사진(cover_id) 우선 순서
+    const coverId = recordCoverPhotoId(m); // v78 — ⭐ 대표 사진(지정 없으면 첫 번째 사진)
     const zoomIdx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
     const zoomPhoto = photos[zoomIdx] || null;
     const region = placeRegionText(m);
@@ -10783,12 +10990,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       hasMap ? '' : dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'place-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`),
     ];
     // v45: 저장된 사진 갤러리 + 기존 라이트박스(일반 기록과 같은 DOM) — 사진이 있을 때만
+    const zoomCover = !!(zoomPhoto && zoomPhoto.own && zoomPhoto.id === coverId);
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
       ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
           <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+          ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="place" data-id="${esc(m.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
         </div>`
       : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal" id="place-view-modal" role="dialog" aria-modal="true" aria-labelledby="place-view-title">
@@ -10818,7 +11027,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         ${photos.length ? `<section class="d-pv-photos" id="place-view-photos" aria-label="${esc(m.title)} 사진">
           <div class="d-pv-photos-head"><span>📷 사진</span><span class="cnt">${photos.length}장</span></div>
           <div class="d-pv-photo-grid">
-            ${photos.map((ph, i) => `<button type="button" class="d-pv-photo" data-act="photo-zoom" data-idx="${i}" id="place-photo-${esc(ph.id)}" aria-label="${esc(m.title)} 사진 ${i + 1} 크게 보기"><img data-photo="${ph.id}" data-thumb="1" alt="${esc(m.title)} 사진 ${i + 1}" loading="lazy" decoding="async"></button>`).join('')}
+            ${photos.map((ph, i) => { const isCover = !!(ph.own && ph.id === coverId); return `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}" data-act="photo-zoom" data-idx="${i}" id="place-photo-${esc(ph.id)}" aria-label="${esc(m.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''} 크게 보기"><img data-photo="${ph.id}" data-thumb="1" alt="${esc(m.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}</button>`; }).join('')}
           </div>
         </section>` : ''}
         ${hasMap ? `<div class="d-pv-map-wrap" id="place-view-map-wrap">
@@ -10878,7 +11087,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
      같은 .d-pv-* 구조·순서: hero(배지+제목 왼쪽 · 📍위치 · ✍️작성자 · 🗓️날짜 · 🧳여행 배지) → 사진 그리드 → 미니 지도(+↗) → 액션(지도에서 보기·카카오맵 폴백)
      → 본문(.d-view-memo) → 🧩 세부 기록 섹션 → 💌 코멘트 → 푸터(♥ 슬림 하트 배지 왼쪽 · 닫기/수정 오른쪽 · 삭제 버튼 없음) */
   function memViewModalHTML(m) {
-    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진
+    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진 · v78 — ⭐ 대표 사진(cover_id) 우선 순서
+    const coverId = recordCoverPhotoId(m); // v78 — ⭐ 대표 사진(지정 없으면 첫 번째 사진)
     const zoomIdx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
     const zoomPhoto = photos[zoomIdx] || null;
     const tag = String(m.tag || '').trim();
@@ -10919,12 +11129,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       memDupEligible(m) ? dvMenuItem('📋', '복제해서 새 여행', `data-act="trip-dup-open" data-kind="mem" data-id="${esc(m.id)}"`, 'mem-view-dup-btn') : '',
       !canMap ? dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'mem-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`) : '',
     ];
+    const zoomCover = !!(zoomPhoto && zoomPhoto.own && zoomPhoto.id === coverId);
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
       ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
           <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+          ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="mem" data-id="${esc(m.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
         </div>`
       : '';
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-place-view-modal d-mem-view-modal" id="mem-view-modal" role="dialog" aria-modal="true" aria-labelledby="mem-view-title">
@@ -10958,7 +11170,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         ${photos.length ? `<section class="d-pv-photos" id="mem-view-photos" aria-label="${esc(m.title)} 사진">
           <div class="d-pv-photos-head"><span>📷 사진</span><span class="cnt">${photos.length}장</span></div>
           <div class="d-pv-photo-grid">
-            ${photos.map((ph, i) => `<button type="button" class="d-pv-photo" data-act="photo-zoom" data-idx="${i}" id="mem-photo-${esc(ph.id)}" aria-label="${esc(m.title)} 사진 ${i + 1} 크게 보기"><img data-photo="${ph.id}" data-thumb="1" alt="${esc(m.title)} 사진 ${i + 1}" loading="lazy" decoding="async"></button>`).join('')}
+            ${photos.map((ph, i) => { const isCover = !!(ph.own && ph.id === coverId); return `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}" data-act="photo-zoom" data-idx="${i}" id="mem-photo-${esc(ph.id)}" aria-label="${esc(m.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''} 크게 보기"><img data-photo="${ph.id}" data-thumb="1" alt="${esc(m.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}</button>`; }).join('')}
           </div>
         </section>` : ''}
         ${canMap ? `<div class="d-pv-map-wrap" id="mem-view-map-wrap">
@@ -12030,7 +12242,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const p = placeParse(m);
       const co = placeRecordCoords(m);
       const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
-      memo = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: nextTripId, tripEx: nextEx, pin: p.pin });
+      memo = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: nextTripId, tripEx: nextEx, pin: p.pin, coverId: p.coverId || '' });
       payload = {
         id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
         sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
@@ -12763,7 +12975,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (st === 'explicit' || st === 'auto') return false;
     const p = placeParse(pl);
     const mp = placeMemoParts(pl.memo);
-    const memoField = placeMemoEncode(mp.memo, mp.address, mp.url || '', { tripId, tripEx: (p.tripEx || []).filter(x => x !== tripId), pin: mp.pin });
+    const memoField = placeMemoEncode(mp.memo, mp.address, mp.url || '', { tripId, tripEx: (p.tripEx || []).filter(x => x !== tripId), pin: mp.pin, coverId: p.coverId || mp.coverId || '' });
     const payload = {
       id: pl.id, title: pl.title || '', start_date: pl.start_date || todayKST(), end_date: pl.end_date || null,
       sido: pl.sido || null, sigungu: pl.sigungu || null, location: pl.location || null, tag: PLACE_TAG,
@@ -13825,6 +14037,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       tripId: mem ? mm.tripId : (o.tripId || ''), // v46: 여행 연결(선택)
       tripEx: mem ? mm.tripEx.slice() : [],
       pin: mem ? !!mm.pin : false, // v50 — ⭐ 즐겨찾기 고정(보존)
+      coverId: mem ? (mm.coverId || '') : '', // v78 — ⭐ 대표 사진(cover_id · 보존)
       fromTripId: o.fromTripId || null, // v46: 여행 상세에서 연 새 기록이면 저장·취소 후 그 여행으로 복귀
       wishId: mem ? null : (o.wishId || null),
       existingPhotos: mem ? (mem.photos || []).slice() : [],
@@ -14522,7 +14735,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (d.location !== locClean) d.location = locClean;
     if (d.placeAddr !== placeAddrClean) d.placeAddr = placeAddrClean;
     // v46: 여행 연결이 있으면 memo 를 호환 JSON 봉투로 저장(없으면 예전처럼 평문) · v67: 통합 기록 키 함께
-    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time });
+    // v78 — ⭐ 대표 사진(cover_id): 남아 있는 기존 사진일 때만 보존 (삭제했으면 첫 사진으로 폴백)
+    const visiblePhotoIds = (d.existingPhotos || []).filter(p => !d.removedPhotoIds.has(p.id)).map(p => p.id);
+    const coverId = (d.coverId && visiblePhotoIds.includes(d.coverId)) ? d.coverId : '';
+    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId });
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     /* v76 — 💡 중복 장소 저장 1회 확인 (카카오 ID · 50m · 정규화 이름 · 수정 모드 자기 자신은 제외) */
     if (!dupConfirmIfNeeded('mem')) return;
@@ -15349,7 +15565,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const co = placeRecordCoords(m);
       const meta = itemTripMeta(m);
       const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
-      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId, tripEx: (meta.tripEx || []).filter(x => x !== tripId), pin: p.pin });
+      const memoField = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId, tripEx: (meta.tripEx || []).filter(x => x !== tripId), pin: p.pin, coverId: p.coverId || '' });
       payload = {
         id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
         sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
@@ -16516,6 +16732,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
       case 'trip-photo-delete': { acting = true; try { await deleteTripPhoto(el.dataset.id); } finally { acting = false; } break; }
       case 'trip-cover-set': { acting = true; try { await setTripCover(el.dataset.id, el.dataset.photoId); } finally { acting = false; } break; }
+      case 'record-cover-set': { acting = true; try { await setRecordCover(el.dataset.kind === 'place' ? 'place' : 'mem', el.dataset.id, el.dataset.photoId); } finally { acting = false; } break; }
       case 'trip-cover-draft': {
         if (S.tripDraft && !S.tripDraft.busy) {
           const cpid = el.dataset.id || '';
@@ -16611,6 +16828,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         toast(p === 'auto' ? `화면 테마: 시스템 설정 따름 (${themeResolved() === 'dark' ? '다크' : '라이트'})` : `화면 테마: ${themeLabel(p)}`);
         break;
       }
+      case 'accent-set': { acting = true; try { await setAccentFromSettings(el.dataset.val); } finally { acting = false; } break; }
       case 'theme-quick': {
         const next = themeResolved() === 'dark' ? 'light' : 'dark';
         setThemePref(next);
@@ -17822,6 +18040,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       shortRegionText, subKindLabel, cardPlaceMeta, cardMetaJoin, cardPhotosHTML,
       subPhotosOf, recordPhotoList, stayDayOnly,
     };
+    /* v78 — ⭐ 대표 사진(cover_id) · 🎨 테마 색 동기화 단위 검증용 훅(동작·저장 없음) */
+    window.__ourlogV78 = {
+      recordCoverIdOf, recordCoverPhotoId, recordOwnPhotoOrder, recordPhotoList,
+      placeParse, placeMemoParts, placeMemoEncode, memMemoParts, memMemoEncode, THEME_TAG,
+      ACCENT_PRESETS, accentPref, validAccent, applyAccent, themeParse, themeRecordOf, syncAccentFromServer,
+      accentLabel: v => { const a = ACCENT_PRESETS.find(x => x.v === v); return a ? a.label : ''; },
+    };
     /* v74 — 6대 UX 개선 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV74 = {
       entryDoneKey, entryIsDone, timelineDoneEntries, timelineEntryResolvedCoords,
@@ -17861,6 +18086,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       getData: () => S.data,
       today: () => todayKST(),
       memoryDate, recordTypeOf, tripParse, subParse, subPhotosOf,
+      recordCoverId: recordCoverPhotoId, // v78 — 앨범에서도 ⭐ 대표 사진(cover_id) 우선
       shortDate, fullDateLabel,
     });
   }

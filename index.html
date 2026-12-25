@@ -16,7 +16,8 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <script>
-/* v48 — 다크 모드 깜빡임 방지: CSS/본문 그리기 전에 저장된 화면 테마를 먼저 적용한다 (localStorage: ledger.date_theme.v1 = light|dark|auto) */
+/* v48 — 다크 모드 깜빡임 방지: CSS/본문 그리기 전에 저장된 화면 테마를 먼저 적용한다 (localStorage: ledger.date_theme.v1 = light|dark|auto)
+   v78 — 🎨 테마 색(data-accent)도 캐시(our_log_accent_v1)로 먼저 적용해 첫 페인트 깜빡임을 막는다 (서버 __theme__ 값은 loadData 뒤 맞춘다) */
 (function () {
   try {
     var pref = localStorage.getItem('ledger.date_theme.v1');
@@ -24,13 +25,17 @@
     var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme-pref', pref);
+    var acc = localStorage.getItem('our_log_accent_v1');
+    var accMeta = { rose: '#ff6b81', blue: '#2f7cf6', mint: '#0f9d8a', lavender: '#7c5cf0', peach: '#e8712f' };
+    if (!acc || !accMeta[acc]) acc = 'rose';
+    document.documentElement.setAttribute('data-accent', acc);
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', dark ? '#0f1419' : '#ff6b81');
+    if (m) m.setAttribute('content', dark ? '#0f1419' : accMeta[acc]);
   } catch (e) { }
 })();
 </script>
 <link rel="stylesheet" href="styles.css?v=10">
-<link rel="stylesheet" href="date.css?v=70">
+<link rel="stylesheet" href="date.css?v=71">
 </head>
 <body class="date-body">
 <div id="app" aria-live="polite"><div class="d-boot-load" id="boot-loading" role="status" aria-label="불러오는 중"><div class="spinner" aria-hidden="true"></div><span>불러오는 중…</span></div></div>
@@ -38,15 +43,15 @@
 <div id="toast-root" aria-live="assertive"></div>
 <script src="config.js?v=9"></script>
 <script src="korea-map-data.js?v=2"></script>
-<script src="recap.js?v=1"></script>
+<script src="recap.js?v=2"></script>
 <script src="pins.js?v=2"></script>
-<script src="album.js?v=1"></script>
-<script src="date.js?v=77"></script>
+<script src="album.js?v=2"></script>
+<script src="date.js?v=78"></script>
 <script>
 /* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=7', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
+    navigator.serviceWorker.register('./sw.js?v=8', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
   });
 }
 </script>

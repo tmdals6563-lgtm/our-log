@@ -150,6 +150,10 @@
     const byDesc = (a, b) => String(dateOf(b)).localeCompare(String(dateOf(a))) || String(b.created_at || '').localeCompare(String(a.created_at || ''));
     const photoIdOf = ph => ph && (typeof ph === 'string' ? ph : ph.id);
     trips.slice().sort(byDesc).forEach(m => { const t = h.tripParse(m); let cid = ''; try { cid = h.tripCoverPhotoId(m, t) || ''; } catch (e) { cid = ''; } pushId(cid); });
+    /* v78 — ⭐ 일반 기록·맛집 대표 사진(cover_id) 도 연말 결산 대표 콜라주에 우선 노출 */
+    const recCover = m => { try { return (h.recordCoverPhotoId ? h.recordCoverPhotoId(m) : '') || ''; } catch (e) { return ''; } };
+    memories.slice().sort(byDesc).forEach(m => pushId(recCover(m)));
+    places.slice().sort(byDesc).forEach(m => pushId(recCover(m)));
     trips.slice().sort(byDesc).forEach(m => (m.photos || []).forEach(ph => pushId(photoIdOf(ph))));
     memories.slice().sort(byDesc).forEach(m => (m.photos || []).forEach(ph => pushId(photoIdOf(ph))));
     places.slice().sort(byDesc).forEach(m => (m.photos || []).forEach(ph => pushId(photoIdOf(ph))));
