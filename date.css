@@ -4147,3 +4147,49 @@ html[data-theme="dark"] .d-uni-foot .btn.btn-primary{background:#b02e48;color:#f
 /* v79 — 사진 추가 타일 문구가 92px 칸 안에 온전히 보이게 (통일 폼) */
 .d-uni-modal .d-photo-grid .d-add-photo{padding:0 4px}
 .d-uni-modal .d-photo-grid .d-add-photo span{font-size:11.5px;line-height:1.25;letter-spacing:-.02em;white-space:normal;text-align:center}
+
+/* ═══════════ v80 — 📋 여행 상세 카드 「통합 상세 보기」(uni-view) ═══════════ */
+.d-uni-view-modal .d-pv-name{color:var(--text)}
+.d-uni-view-modal .d-place-badge.cat{color:#9b2338}
+.d-uni-view-modal .d-pv-photos-head .cnt{color:#9b2338}
+.d-uni-view-modal .d-mem-review-stars{color:#8a5a00}
+.d-uni-view-modal .d-mem-review-box .d-place-badge.revisit{background:var(--surface);color:#5a6573}
+.d-uni-view-modal .d-pv-foot .btn-primary{background:#c92a4c;color:#fff}
+.d-uni-view-modal .d-pv-foot .btn-primary:hover{background:#b3264a}
+.d-uv-done{flex:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:#5a6573;font-family:inherit;font-size:11px;font-weight:800;letter-spacing:-.01em;line-height:1.2;white-space:nowrap;cursor:pointer}
+.d-uv-done.on{background:#e9f7ef;border-color:#bfe6d2;color:#1d7a4b}
+.d-uv-done:active{transform:scale(.96)}
+.d-uv-when.d-pv-meta-item{display:inline-flex;align-items:center;gap:3px;max-width:100%;white-space:normal;overflow:visible;text-overflow:clip;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;padding:4px 9px;font-family:inherit;font-size:12px;font-weight:700;line-height:1.4;letter-spacing:-.01em;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.d-uv-when.d-pv-meta-item:hover{background:var(--gray)}
+.d-uv-when.d-pv-meta-item:active{transform:scale(.98)}
+.d-uv-time{font-weight:800}
+.d-uv-place{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;background:var(--gray);border-radius:14px;padding:10px 12px}
+.d-uv-place-txt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 170px}
+.d-uv-placename{font-size:13.5px;font-weight:800;color:var(--text);line-height:1.4;letter-spacing:-.01em;overflow-wrap:anywhere}
+.d-uv-addr{font-size:12px;font-weight:700;color:#5a6573;line-height:1.45;overflow-wrap:anywhere}
+.d-uv-kakao{flex:none}
+.d-uni-view-modal .d-pv-kakao-fb.d-uv-kakao{color:#6b5200}
+html[data-theme="dark"] .d-uni-view-modal .d-pv-kakao-fb.d-uv-kakao{color:#f0d78a}
+.d-uv-facts{margin-top:10px;display:flex;flex-direction:column;gap:6px;background:var(--gray);border-radius:14px;padding:9px 12px}
+.d-uv-fact{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:13px;line-height:1.45}
+.d-uv-k{flex:none;font-size:12px;font-weight:800;color:#5a6573;letter-spacing:-.01em}
+.d-uv-v{font-size:13.5px;font-weight:800;color:var(--text);overflow-wrap:anywhere}
+.d-uv-bookingno{font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.d-uv-copy{flex:none;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
+.d-uv-copy:hover{background:var(--gray2)}
+.d-uv-copy:active{transform:scale(.97)}
+.d-uv-link{font-size:12.5px;font-weight:800;color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.d-uv-link:hover{color:var(--rose-d)}
+.d-uv-editbtn{min-width:92px}
+html[data-theme="dark"] .d-uni-view-modal .d-pv-foot .btn-primary{background:#b02e48;color:#fff}
+html[data-theme="dark"] .d-uni-view-modal .d-pv-foot .btn-primary:hover{background:#9d2740}
+html[data-theme="dark"] .d-uni-view-modal .d-place-badge.cat,
+html[data-theme="dark"] .d-uni-view-modal .d-pv-photos-head .cnt{color:var(--rose-d)}
+html[data-theme="dark"] .d-uni-view-modal .d-mem-review-box .d-place-badge.revisit{background:var(--surface);color:var(--sub)}
+html[data-theme="dark"] .d-uv-done{background:var(--surface);border-color:var(--line);color:var(--sub)}
+html[data-theme="dark"] .d-uv-done.on{background:#12302a;border-color:#1d5a4a;color:#5fe0b4}
+html[data-theme="dark"] .d-uv-when.d-pv-meta-item{background:var(--surface);border-color:var(--line);color:var(--text)}
+html[data-theme="dark"] .d-uv-when.d-pv-meta-item:hover{background:var(--gray)}
+html[data-theme="dark"] .d-uv-addr,
+html[data-theme="dark"] .d-uv-k{color:var(--sub)}
+html[data-theme="dark"] .d-uv-copy{background:var(--surface);border-color:var(--line);color:var(--text)}
