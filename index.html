@@ -41,7 +41,7 @@
 <div id="app" aria-live="polite"><div class="d-boot-load" id="boot-loading" role="status" aria-label="불러오는 중"><div class="spinner" aria-hidden="true"></div><span>불러오는 중…</span></div></div>
 <div id="modal-root"></div>
 <div id="toast-root" aria-live="assertive"></div>
-<script src="config.js?v=10"></script>
+<script src="config.js?v=11"></script>
 <script src="korea-map-data.js?v=2"></script>
 <script src="recap.js?v=2"></script>
 <script src="pins.js?v=2"></script>
@@ -52,7 +52,7 @@
 /* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=14', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
+    navigator.serviceWorker.register('./sw.js?v=15', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
   });
 }
 </script>

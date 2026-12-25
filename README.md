@@ -28,4 +28,4 @@
 
 - ⚙️ 설정 → 🔔 알림 설정: 전체·방식 / 상대방 활동별 10종 / 다가오는 일정 사전 알림(기념일·여행·일정·상대 근무표) / 리마인더·키워드 필터 / 방해금지·묶음 규칙. 작성자별 `localStorage` 에 즉시 저장됩니다.
 - 알림함 모달 상단 `전체 | 안 읽음` 필터 칩 · `⚙️ 알림 설정` 바로가기 · 계산형 알림은 `자동` 배지.
-- 백그라운드 웹 푸시는 `config.js` 의 `PUSH_VAPID_PUBLIC_KEY` · `PUSH_EDGE_URL` 을 채우고 `work_our_log/push-setup/` 의 SQL·Edge Function 을 배포한 뒤 켤 수 있습니다(비밀키는 Supabase secrets 에만).
+- 백그라운드 웹 푸시는 2026-12-25 서버 연결 완료(v85): `config.js` 에 공개 VAPID 키·Edge Function 주소가 들어 있고, `ledger_push_subscriptions` 표 · RPC 3종 · Edge Function `send-push` 가 Supabase에 배포됐습니다(비밀키는 Supabase secrets 에만). 각 기기의 ⚙️ 설정 → 🔔 알림 설정 → 알림 권한 요청 → **백그라운드 웹 푸시** 스위치 ON 으로 켭니다.
