@@ -4206,3 +4206,12 @@ html[data-theme="dark"] .d-uv-copy{background:var(--surface);border-color:var(--
 html[data-theme="dark"] .d-trip-selbar-btn.release{background:#26161b;border-color:#7a4050;color:#ffb3c1}
 html[data-theme="dark"] .d-trip-selbar-btn.release:disabled{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
 #toast-root .d-rel-undo-toast{pointer-events:auto}
+
+/* ═══════════════ v83 — 📷 여행 상세 사진 줄: 정사각 크롭(78×78 cover) → 원본 비율 유지 ═══════════════ */
+/* 칸: 높이 84px 고정 · 가로 폭은 원본 비율에 따라 date.js(fitTripPhotoCells)가 78~168px 로 맞춘다(초기 84px 정사각).
+   사진은 object-fit:contain 으로 원본 100% 표시(잘림 0) — 세로 사진·초파노라마처럼 칸 범위를 벗어나면 남는 자리는 차분한 회색 여백. */
+.d-trip-photo-cell{width:84px;height:84px;background:var(--gray)}
+.d-trip-photo-cell .d-trip-photo{width:100%;height:100%;background:var(--gray)}
+.d-trip-photo-cell .d-trip-photo img{object-fit:contain;object-position:center}
+html[data-theme="dark"] .d-trip-photo-cell{background:#1a222c}
+html[data-theme="dark"] .d-trip-photo-cell .d-trip-photo{background:#1a222c}

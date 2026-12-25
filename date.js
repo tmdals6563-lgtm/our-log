@@ -1829,6 +1829,41 @@
     if (!syncTripGalBar(trip.id)) okAll = false;
     return okAll;
   }
+  /* ═══════════════ v83 — 📷 여행 상세 사진 줄: 정사각 크롭(78×78 cover) 대신 원본 비율 유지
+     · 높이 84px 고정 · 가로 폭 = 84 × (원본 너비/높이) 를 78~168px 로 제한 → 정사각·가로 사진은 칸에 꼭 맞게,
+       세로 사진(폭 < 78px)·초파노라마(폭 > 168px)는 object-fit:contain 으로 여백만 생기고 원본 100% 보인다(잘림 0)
+     · 사진 로드 뒤 img.naturalWidth/naturalHeight 로 칸 폭을 맞추고, 그 비율을 tripPhotoRatioCache 에 기억해
+       다시 그릴 때(선택 모드 진입·해제 등)는 HTML 생성 시점에 이미 맞는 폭으로 그려 가로 스크롤·위치가 튀지 않는다 */
+  const TRIP_PHOTO_H = 84, TRIP_PHOTO_MIN_W = 78, TRIP_PHOTO_MAX_W = 168;
+  const tripPhotoRatioCache = new Map(); // 사진 id → 원본 너비/높이 비율
+  function tripPhotoFitWidth(ratio) {
+    if (!(ratio > 0)) return TRIP_PHOTO_H;
+    return Math.max(TRIP_PHOTO_MIN_W, Math.min(TRIP_PHOTO_MAX_W, Math.round(TRIP_PHOTO_H * ratio)));
+  }
+  function fitTripPhotoCells(root) {
+    const scope = root || document;
+    scope.querySelectorAll('.d-trip-photo-cell').forEach(cell => {
+      const st = cell.dataset.v83fit;
+      if (st === 'done' || st === 'wait') return;
+      const img = cell.querySelector('img[data-photo]'); if (!img) return;
+      const pid = cell.dataset.photoCell || '';
+      const apply = () => {
+        const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+        if (!nw || !nh) return;
+        const ratio = nw / nh;
+        if (pid) tripPhotoRatioCache.set(pid, ratio);
+        const w = tripPhotoFitWidth(ratio);
+        cell.style.width = w + 'px';
+        cell.classList.toggle('fit-contain', Math.abs(w - TRIP_PHOTO_H * ratio) >= 0.5);
+        cell.dataset.v83fit = 'done';
+        cell.dataset.v83w = String(w);
+        cell.dataset.v83ratio = ratio.toFixed(4);
+      };
+      if (img.complete && img.naturalWidth) { apply(); return; }
+      cell.dataset.v83fit = 'wait';
+      img.addEventListener('load', () => { cell.dataset.v83fit = ''; apply(); }, { once: true });
+    });
+  }
   /* v72 — 라이트박스·스와이프·저장 버튼이 함께 보는 '지금 모달의 사진 목록' */
   function modalPhotoList() {
     if (!S.modal) return [];
@@ -4175,6 +4210,8 @@
         }
       });
     });
+    /* v83 — 여행 상세 사진 줄(#trip-photo-strip .d-trip-photo-cell)은 사진이 로드되면 원본 비율로 칸 폭을 맞춘다 */
+    try { fitTripPhotoCells(root || document); } catch (e) { }
   }
 
   /* ═══════════════ state ═══════════════ */
@@ -7859,7 +7896,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
             const cutPos = rep.indexOf(' · ');
             const bL1 = cutPos > 0 ? (rep.slice(0, cutPos) + ' ·' + (exN ? ` <b class="d-trip-src-extra">+${exN}</b>` : '')) : esc(rep);
             const bL2 = cutPos > 0 ? esc(rep.slice(cutPos + 3)) : (exN ? `<b class="d-trip-src-extra">+${exN}</b>` : '');
-            return `<div class="d-trip-photo-cell${isCover ? ' is-cover' : ''}${srcCls}${selOn ? ' sel-mode' : ''}${picked ? ' sel-on' : ''}" id="trip-photo-cell-${esc(x.id)}" data-photo-cell="${esc(x.id)}" data-src="${esc(x.src)}" data-own="${own ? '1' : '0'}" data-label="${esc(label)}">
+            /* v83 — 이미 한 번 비율을 잰 사진은 처음부터 맞는 가로 폭으로 그린다(재렌더 시 위치 튐 0) */
+            const fitR = tripPhotoRatioCache.get(x.id) || 0;
+            const fitW = fitR ? tripPhotoFitWidth(fitR) : 0;
+            const fitC = fitR ? Math.abs(fitW - TRIP_PHOTO_H * fitR) >= 0.5 : false;
+            return `<div class="d-trip-photo-cell${isCover ? ' is-cover' : ''}${srcCls}${selOn ? ' sel-mode' : ''}${picked ? ' sel-on' : ''}${fitC ? ' fit-contain' : ''}" id="trip-photo-cell-${esc(x.id)}" data-photo-cell="${esc(x.id)}" data-src="${esc(x.src)}" data-own="${own ? '1' : '0'}" data-label="${esc(label)}"${fitW ? ` style="width:${fitW}px" data-v83fit="done" data-v83w="${fitW}" data-v83ratio="${fitR.toFixed(4)}"` : ''}>
             <button type="button" class="d-trip-photo" data-act="photo-zoom" data-idx="${idx}" id="trip-photo-${esc(x.id)}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기${selOn ? ' · 선택 토글' : ''} · 출처 ${esc(fullLabel)}"><img data-photo="${esc(x.id)}" data-thumb="1" alt="${esc(m.title || '여행')} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>
             ${own ? `<button type="button" class="d-trip-cover-btn${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(x.id)}" id="trip-cover-btn-${esc(x.id)}" aria-pressed="${isCover}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${isCover ? '대표 사진' : '대표 사진으로 지정'}" title="${isCover ? '대표 사진' : '대표 사진으로 지정'}">${isCover ? '⭐ 대표' : '⭐'}</button>` : ''}
             ${selOn ? `<button type="button" class="d-trip-selbox${picked ? ' on' : ''}" data-act="trip-photo-check" data-photo-id="${esc(x.id)}" id="trip-photo-check-${esc(x.id)}" role="checkbox" aria-checked="${picked}" aria-label="${esc(m.title || '여행')} 사진 ${idx + 1} ${picked ? '선택 해제' : '선택'}">${picked ? '✓' : ''}</button>` : ''}
@@ -19046,6 +19087,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     window.__ourlogV82 = {
       tripGalleryOf, tripParse, tripGalState, captureModalHScroll, restoreModalHScroll,
       paintTripPhotoCell, tripPhotoSelectToggle, tripPhotoSelectAll, syncTripGalBar,
+    };
+    /* v83 — 여행 상세 사진 줄 원본 비율 유지 단위 검증용 훅(동작·저장 없음) */
+    window.__ourlogV83 = {
+      TRIP_PHOTO_H, TRIP_PHOTO_MIN_W, TRIP_PHOTO_MAX_W, tripPhotoFitWidth, tripPhotoRatioCache, fitTripPhotoCells,
+      tripPhotosSectionHTML, tripPhotoSelectToggle, captureModalHScroll, restoreModalHScroll,
     };
     /* v74 — 6대 UX 개선 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV74 = {
