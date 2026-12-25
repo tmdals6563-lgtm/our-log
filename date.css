@@ -3898,3 +3898,34 @@ html[data-theme="dark"] .d-filter-badge{background:#b02e48;color:#fff}
 .d-sub-donebox.on,html[data-theme="dark"] .d-sub-donebox.on{border-color:#157a4a;background:#157a4a;color:#fff}
 .d-sub-donebox:hover{border-color:#157a4a}
 html[data-theme="dark"] .d-sub-donebox:hover{border-color:#157a4a;background:#123a28}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v75 — ✂️ 여행 카드 관리 메뉴(이 여행에서만 빼기 · 수정 · 삭제) + 5초 되돌리기
+   · 카드 우측 슬림 ⋯ 버튼(24×26) · 다른 터치 영역(다녀옴 체크·⠿ 핸들·본문)과 겹치지 않게 side 끝에 배치
+   · 팝오버는 body 에 붙는 fixed 레이어(카드 overflow:hidden 에 잘리지 않음 · z-index 150 < toast 200)
+   · 라이트/다크 대비 ≥4.5 (라이트 기본 #5c6773/#f7f8fa 5.5 · 활성 #b8324d/#fff6f8 5.5 · 삭제 #b3261e/#ffffff 6.5)
+   ═══════════════════════════════════════════════════════════════════════ */
+.d-tl-manage-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:26px;padding:0;border:1px solid var(--gray2);border-radius:8px;background:var(--surface-2);color:#5c6773;font-family:inherit;font-size:15px;font-weight:800;line-height:1;letter-spacing:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tl-manage-btn:hover,.d-tl-manage-btn[aria-expanded="true"]{border-color:#f0b8c4;background:var(--rose-bg);color:#b8324d}
+.d-tl-manage-btn:active{transform:scale(.94)}
+html[data-theme="dark"] .d-tl-manage-btn{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-tl-manage-btn:hover,html[data-theme="dark"] .d-tl-manage-btn[aria-expanded="true"]{background:var(--rose-bg);border-color:var(--rose);color:var(--rose-d)}
+.d-tl-pop{position:fixed;z-index:150;display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:14px;border:1px solid var(--line);background:var(--surface);box-shadow:0 12px 32px rgba(25,31,40,.2);box-sizing:border-box}
+.d-tl-pop-item{display:flex;align-items:flex-start;gap:8px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:transparent;font-family:inherit;text-align:left;color:var(--text);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tl-pop-item:hover,.d-tl-pop-item:active{background:var(--gray)}
+.d-tl-pop-ico{flex:none;font-size:14px;line-height:1.3}
+.d-tl-pop-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.d-tl-pop-txt{display:block;font-size:13px;font-weight:800;line-height:1.35;letter-spacing:-.02em;color:var(--text)}
+.d-tl-pop-sub{display:block;font-size:10.5px;font-weight:600;line-height:1.35;color:#5c6773}
+.d-tl-pop-item.danger .d-tl-pop-txt{color:#b3261e}
+html[data-theme="dark"] .d-tl-pop{box-shadow:0 12px 32px rgba(0,0,0,.55)}
+html[data-theme="dark"] .d-tl-pop-item:hover,html[data-theme="dark"] .d-tl-pop-item:active{background:var(--gray)}
+html[data-theme="dark"] .d-tl-pop-txt{color:var(--text)}
+html[data-theme="dark"] .d-tl-pop-sub{color:var(--sub)}
+html[data-theme="dark"] .d-tl-pop-item.danger .d-tl-pop-txt{color:#ff8a94}
+#toast-root .d-link-undo-toast{pointer-events:auto}
+@media (max-width:360px){
+  .d-tl-manage-btn{width:22px;height:24px;font-size:14px}
+}
+/* v75 — 연결 카드 제목 가독성: 제목 줄의 「맛집/기록」 중복 태그는 접는다(부제가 이미 맛집·지역, 제목에 아이콘 · ⋯ 관리 버튼 자리 확보) */
+#trip-view-sub-sec .d-tl-card-link .d-sub-linktag{display:none}

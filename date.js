@@ -1791,7 +1791,7 @@
         <span class="d-tl-side">
           <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="sub-done" data-id="${esc(id)}" id="sub-done-${esc(id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(stayLabel)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
           ${mapHref ? `<a class="d-tl-mapicon d-stay-mini" id="stay-map-${esc(id)}" href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(s.title || '숙소')} 카카오맵에서 열기" title="카카오맵에서 보기">📍</a>` : ''}
-          <span class="d-sub-editarr" aria-hidden="true">›</span>
+          ${o.manage ? `<button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="sub" data-trip-id="${esc(o.tripId || '')}" data-id="${esc(id)}" id="sub-manage-${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(stayLabel)} 관리 메뉴 (수정·삭제)" title="수정·삭제"><span aria-hidden="true">⋯</span></button>` : `<span class="d-sub-editarr" aria-hidden="true">›</span>`}
         </span>
       </div>`;
   }
@@ -1907,7 +1907,7 @@
         <span class="d-tl-side">
           <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="link-done" data-trip-id="${esc(tripId)}" data-kind="${esc(it.kind)}" data-id="${esc(it.id)}" id="link-done-${it.kind}-${esc(it.id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(it.title)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
           ${mapHref ? `<a class="d-tl-mapicon" id="${esc(prefix || 'sub-link-card')}-map-${it.kind}-${esc(it.id)}" href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(it.title)} 카카오맵에서 열기" title="카카오맵에서 보기">📍</a>` : ''}
-          <span class="d-sub-editarr" aria-hidden="true">›</span>
+          <button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="link" data-subkind="${esc(it.kind)}" data-trip-id="${esc(tripId)}" data-id="${esc(it.id)}" id="link-manage-${esc(it.kind)}-${esc(it.id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(it.title)} 이 여행에서만 빼기" title="이 여행에서만 빼기"><span aria-hidden="true">⋯</span></button>
         </span>
       </div>`;
   }
@@ -2153,7 +2153,7 @@
           <span class="d-tl-side">
             <button type="button" class="d-sub-donebox${done ? ' on' : ''}" data-act="sub-done" data-id="${esc(m.id)}" id="sub-done-${esc(m.id)}" role="checkbox" aria-checked="${done}" aria-label="${esc(ttl)} ${done ? '완료 체크 해제' : '다녀옴 완료 체크'}" title="${done ? '완료 체크 해제' : '다녀옴 체크'}">${done ? '✓' : ''}</button>
             ${mapHref ? `<a class="d-tl-mapicon" id="sub-nav-${esc(m.id)}" href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(ttl)} 카카오맵에서 열기 (새 탭)" title="카카오맵에서 보기">📍</a>` : ''}
-            <span class="d-sub-editarr" aria-hidden="true">›</span>
+            <button type="button" class="d-tl-manage-btn" data-act="tl-manage-toggle" data-kind="sub" data-trip-id="${esc(o.tripId || '')}" data-id="${esc(m.id)}" id="sub-manage-${esc(m.id)}" aria-haspopup="menu" aria-expanded="false" aria-controls="tl-manage-menu" aria-label="${esc(ttl)} 관리 메뉴 (수정·삭제)" title="수정·삭제"><span aria-hidden="true">⋯</span></button>
           </span>
         </div>`;
     }
@@ -2742,7 +2742,7 @@
         const counted = (e.type === 'plan' || e.type === 'link' || e.type === 'stay' || e.type === 'planText');
         if (counted) num++;
         const isNext = !!nextKey && entryDoneKey(e) === nextKey;
-        if (e.type === 'stay') { rows.push(stayRowHTML(e.x, trRec ? num : 0, { done: !!e.x.s.done, isNext })); }
+        if (e.type === 'stay') { rows.push(stayRowHTML(e.x, trRec ? num : 0, { done: !!e.x.s.done, isNext, manage: !!trRec, tripId: trRec ? parentId : '' })); }
         else if (e.type === 'checkout') { rows.push(stayCheckoutRowHTML(e.x)); }
         else if (e.type === 'link') { rows.push(tripLinkCardHTML(e.it, parentId, null, trRec ? num : 0, { done: entryIsDone(e, trParsed), isNext })); }
         else if (e.type === 'planText') {
@@ -2755,7 +2755,7 @@
         }
         else {
           const x = e.x; const c = subCoords(x.s, x.m);
-          rows.push(subCardHTML(x.m, x.s, c, isNext, { quick: !!trRec, num: trRec ? num : 0 }));
+          rows.push(subCardHTML(x.m, x.s, c, isNext, { quick: !!trRec, num: trRec ? num : 0, tripId: trRec ? parentId : '' }));
         }
         if (i < entries.length - 1) {
           const e2 = entries[i + 1];
@@ -8779,6 +8779,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
 
   function renderModal() {
     const root = $('#modal-root'); if (!root) return;
+    tlMenuClose(); // v75 — 모달을 다시 그리면 카드 관리 팝오버는 닫는다
     /* v73 — 여행 상세를 벗어나면 사진 선택 모드 상태를 버린다 */
     if (S.tripGal && !(S.modal && S.modal.type === 'trip-view' && S.tripGal.tripId === S.modal.id)) S.tripGal = null;
     let html = '';
@@ -10656,7 +10657,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const cmts = commentsFor(m.id);
     const dateTxt = m.start_date ? fullDateLabel(m.start_date) : (m.created_at ? fullDateLabel(dateKey(m.created_at)) : '');
     /* v56 — 흩어졌던 6~8개 버튼을 「본문 핵심 1개(다녀옴/가볼 곳) + 우상단 ⋯ 더보기 메뉴 + 하단 ♥·수정」으로 압축 */
+    /* v75 — 여행 상세(trip-view)에서 연 맛집 상세엔 「✂️ 이 여행에서 빼기」를 추가(원본 유지) */
+    const fromTripId = (S.modal && S.modal.type === 'place-view' && S.modal.from === 'trip-view' && S.modal.tripId) ? S.modal.tripId : '';
     const placeMenu = [
+      fromTripId ? dvMenuItem('✂️', '이 여행에서 빼기', `data-act="link-unlink" data-trip-id="${esc(fromTripId)}" data-kind="place" data-id="${esc(m.id)}" data-from-detail="1" data-label="${esc(m.title || '맛집')}"`, 'place-view-unlink-btn') : '',
       dvMenuItem('📤', '공유하기', `data-act="share-open" data-kind="place" data-id="${esc(m.id)}"`, 'place-view-share-btn'),
       dvMenuItem('🧳', '여행에 넣기', `data-act="trip-pick-open" data-kind="place" data-id="${esc(m.id)}" aria-label="${esc(m.title)}을(를) 여행에 넣기"`, 'place-view-trip-add-btn'),
       hasMap ? '' : dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'place-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`),
@@ -10782,7 +10786,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
        v57 — 여행 기록(isTravelMemory)은 「여행에 넣기」를 숨기고 빈 본문 액션 줄도 그리지 않는다(🗓️ 일정표로 전환은 ⋯ 메뉴로) */
     /* v59 — mem-view 본문 도구 줄(코스·사진 묶음·동선 지도·요약)을 우상단 ⋯ 더보기 메뉴로 통합 */
     const memSortOk = memSubEnabled(m) && sortCandidatesFor(m.id).groups.length > 0;
+    /* v75 — 여행 상세(trip-view)에서 연 기록 상세엔 「✂️ 이 여행에서 빼기」를 추가(원본 유지) */
+    const fromTripId = (S.modal && S.modal.type === 'mem-view' && S.modal.from === 'trip-view' && S.modal.tripId) ? S.modal.tripId : '';
     const memMenu = [
+      fromTripId ? dvMenuItem('✂️', '이 여행에서 빼기', `data-act="link-unlink" data-trip-id="${esc(fromTripId)}" data-kind="mem" data-id="${esc(m.id)}" data-from-detail="1" data-label="${esc(m.title || '기록')}"`, 'mem-view-unlink-btn') : '',
       dvMenuItem('📤', '공유하기', `data-act="share-open" data-kind="mem" data-id="${esc(m.id)}"`, 'mem-view-share-btn'),
       regionLabel(m) ? dvMenuItem('🗺️', '지도에서 보기', `data-act="mem-show-map" data-id="${esc(m.id)}" aria-label="색칠 지도에서 보기"`, 'mem-show-map-btn') : '',
       dvMenuItem('🗓️', '일정표로 전환', `data-act="mem-to-trip-open" data-id="${esc(m.id)}"`, 'mem-view-conv-btn'),
@@ -11778,6 +11785,245 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       try { await loadData(); } catch (e2) { }
       toast(e && e.message ? e.message : '다녀옴 체크를 저장하지 못했어요', true);
     } finally { linkDoneBusy = false; }
+  }
+
+  /* ═══════════════ ✂️ v75 — 여행 카드 관리 메뉴 · 「이 여행에서만 빼기」(원본 유지) · 세부 일정 빠른 삭제(5초 되돌리기)
+     · DB 스키마·RPC 변경 0: 기존 여행 연결 메커니즘(tripId 해제 / tripEx 제외 기억)과 __trash__ 휴지통·restoreTrashItem 을 그대로 쓴다.
+     · 카드 우측 ⋯ 관리 버튼 → 화면(body)에 붙는 작은 팝오버 메뉴(카드 overflow:hidden 에 잘리지 않는다) */
+  let tlMenuEl = null, tlMenuOpenedAt = 0;
+  function tlMenuClose() {
+    if (tlMenuEl) { try { tlMenuEl.remove(); } catch (e) { } tlMenuEl = null; }
+    try { document.querySelectorAll('.d-tl-manage-btn[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false')); } catch (e) { }
+  }
+  function tlMenuOpen(btn, items, ariaLabel) {
+    tlMenuClose();
+    if (!btn) return;
+    const el = document.createElement('div');
+    el.className = 'd-tl-pop';
+    el.id = 'tl-manage-menu';
+    el.setAttribute('role', 'menu');
+    el.setAttribute('aria-label', ariaLabel || '관리 메뉴');
+    el.innerHTML = items.map(x => `<button type="button" class="d-tl-pop-item${x.danger ? ' danger' : ''}" role="menuitem" data-act="${esc(x.act)}" ${x.attrs || ''} id="${esc(x.id)}"><span class="d-tl-pop-ico" aria-hidden="true">${x.icon}</span><span class="d-tl-pop-body"><b class="d-tl-pop-txt">${esc(x.label)}</b>${x.sub ? `<small class="d-tl-pop-sub">${esc(x.sub)}</small>` : ''}</span></button>`).join('');
+    document.body.appendChild(el);
+    const r = btn.getBoundingClientRect();
+    const vw = window.innerWidth || 390, vh = window.innerHeight || 844;
+    const w = Math.min(236, Math.max(160, vw - 16));
+    el.style.width = w + 'px';
+    const right = Math.min(Math.max(8, vw - r.right), Math.max(8, vw - w - 8));
+    el.style.right = right + 'px';
+    const h = el.offsetHeight || 84;
+    let top = r.bottom + 6;
+    if (top + h > vh - 12) top = Math.max(8, r.top - h - 6);
+    el.style.top = top + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+    tlMenuEl = el;
+    tlMenuOpenedAt = Date.now();
+  }
+  function tlManageOpenForBtn(btn) {
+    if (!btn) return;
+    const kind = btn.dataset.kind === 'link' ? 'link' : 'sub';
+    const tripId = btn.dataset.tripId || ((S.modal && S.modal.type === 'trip-view') ? S.modal.id : '');
+    const id = btn.dataset.id || '';
+    if (kind === 'link') {
+      const kk = btn.dataset.subkind === 'mem' ? 'mem' : 'place';
+      const rec = tripLinkedRecord({ kind: kk, id });
+      const title = (rec && rec.title) || '항목';
+      tlMenuOpen(btn, [{
+        act: 'link-unlink', id: 'link-unlink-btn', icon: '✂️', label: '이 여행에서만 빼기',
+        sub: '원본 ' + (kk === 'place' ? '맛집' : '기록') + '은(는) 그대로 남아요',
+        attrs: `data-trip-id="${esc(tripId)}" data-kind="${kk}" data-id="${esc(id)}" data-label="${esc(title)}"`,
+      }], `${title} 이 여행에서만 빼기`);
+    } else {
+      const rec = (S.data.subs || []).find(x => x.id === id);
+      const s = rec ? subParse(rec) : null;
+      const ttl = s ? (s.title || rec.title || (isStaySub(s) ? '숙소' : '세부 기록')) : '세부 기록';
+      tlMenuOpen(btn, [
+        { act: 'sub-edit', id: 'sub-manage-edit-btn', icon: '✏️', label: '수정', attrs: `data-id="${esc(id)}"` },
+        { act: 'sub-quick-delete', id: 'sub-manage-del-btn', icon: '🗑️', label: '삭제', danger: true, sub: '휴지통으로 옮겨요 · 5초 되돌리기', attrs: `data-trip-id="${esc(tripId)}" data-id="${esc(id)}" data-label="${esc(ttl)}"` },
+      ], `${ttl} 관리 메뉴`);
+    }
+  }
+  /* v75 — 이 여행에서만 빼기 계획(순수 계산 · 저장 없음): 명시 연결은 tripId 해제, 날짜가 겹치면 tripEx 에 여행 id 를 넣어 자동 연결도 막는다 */
+  function tripUnlinkPlan(tripId, kind, id) {
+    if (!tripId || !id) return null;
+    const kk = kind === 'mem' ? 'mem' : 'place';
+    const tr = (S.data.trips || []).find(x => x.id === tripId);
+    if (!tr) return null;
+    const t = tripParse(tr);
+    const list = kk === 'place' ? (S.data.places || []) : (S.data.memories || []);
+    const m = list.find(x => x.id === id);
+    if (!m) return null;
+    const meta = itemTripMeta(m);
+    const st = tripLinkState(m, tripId, t);
+    if (st !== 'explicit' && st !== 'auto') return null;
+    let nextTripId = meta.tripId || '';
+    let nextEx = (meta.tripEx || []).slice();
+    if (st === 'explicit' && meta.tripId === tripId) nextTripId = '';
+    const sp = itemTripDateSpan(m);
+    const ts = t.start, te = (t.end && t.end >= ts) ? t.end : ts;
+    if (TRIP_YMD_RE.test(ts) && sp.s && sp.s <= te && sp.e >= ts) {
+      if (!nextEx.includes(tripId)) nextEx.push(tripId); // 날짜 겹침 자동 연결로 다시 붙지 않게 제외 기억
+    }
+    let memo, payload;
+    if (kk === 'place') {
+      const p = placeParse(m);
+      const co = placeRecordCoords(m);
+      const urlInLoc = /(?:^|;)url=/.test(String(m.location || ''));
+      memo = placeMemoEncode(p.memo, p.address, (!urlInLoc && p.url) ? p.url : '', { tripId: nextTripId, tripEx: nextEx, pin: p.pin });
+      payload = {
+        id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
+        sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
+        tag: PLACE_TAG, author_label: m.author_label || null, memo: memo || null,
+        lat: co ? co.lat : null, lng: co ? co.lng : null,
+      };
+    } else {
+      const mm = memMemoParts(m.memo);
+      memo = memMemoEncode(mm.memo, nextTripId, nextEx, mm.pin, mm.placeAddr, memExtraOfParts(mm)) || null;
+      payload = {
+        id: m.id, title: m.title || '', start_date: m.start_date || null, end_date: m.end_date || null,
+        sido: m.sido || null, sigungu: m.sigungu || null, location: m.location || null,
+        tag: m.tag || null, author_label: m.author_label || null, memo,
+      };
+    }
+    return { tripId, kind: kk, id: m.id, state: st, title: m.title || (kk === 'place' ? '맛집' : '기록'), prevMemo: m.memo, nextMemo: memo, nextTripId, nextEx, payload };
+  }
+  /* v75 — 여행 상세 타임라인 섹션(#trip-view-sub-sec)만 제자리 교체 — 헤더·사진·준비물 등 모달 나머지는 그대로(깜빡임 0 · 스크롤 보존) */
+  function refreshTripSubSection(pid) {
+    const sec = document.getElementById('trip-view-sub-sec');
+    const tr = tripRecOfId(pid);
+    if (!sec || !tr) return false;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = tripSubSectionHTML(tr);
+    const next = tmp.firstElementChild;
+    if (!next) return false;
+    const bg = document.querySelector('.modal-backdrop'); const st = bg ? bg.scrollTop : 0;
+    const mb = document.querySelector('.modal-backdrop .modal-body'); const mst = mb ? mb.scrollTop : 0;
+    tlMenuClose();
+    try { clearTripDayMap(); } catch (e) { }
+    sec.replaceWith(next);
+    if (bg) bg.scrollTop = st;
+    if (mb) mb.scrollTop = mst;
+    try { hydratePhotos(next); } catch (e) { }
+    try { mountTripDayMap(); } catch (e) { }
+    try { applyTripDayWxChips(); } catch (e) { }
+    return true;
+  }
+  function refreshTripLinkUI(tripId) {
+    if (S.modal && S.modal.type === 'trip-view' && S.modal.id === tripId) {
+      if (refreshTripSubSection(tripId)) return;
+      renderModalKeepScroll(); return;
+    }
+    rerenderPreserving();
+  }
+  let linkUnlinkBusy = false, linkUndo = null, linkUndoTimer = null, linkUndoEl = null;
+  function hideLinkUndoToast() {
+    if (linkUndoTimer) { clearTimeout(linkUndoTimer); linkUndoTimer = null; }
+    if (linkUndoEl) { try { linkUndoEl.remove(); } catch (e) { } linkUndoEl = null; }
+  }
+  function showLinkUndoToast() {
+    const root = document.getElementById('toast-root'); if (!root) return;
+    hideLinkUndoToast();
+    const el = document.createElement('div');
+    el.className = 'toast d-undo-toast d-link-undo-toast';
+    el.id = 'unlink-undo-toast';
+    el.setAttribute('role', 'status');
+    const txt = document.createElement('span'); txt.className = 'd-undo-txt'; txt.textContent = '이 여행에서 뺐어요';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'd-undo-btn'; btn.id = 'unlink-undo-btn';
+    btn.setAttribute('data-act', 'undo-unlink'); btn.textContent = '되돌리기';
+    el.appendChild(txt); el.appendChild(btn);
+    root.appendChild(el);
+    linkUndoEl = el;
+    linkUndoTimer = setTimeout(() => { if (linkUndoEl === el) hideLinkUndoToast(); }, 5000);
+  }
+  /* ✂️ 이 여행에서만 빼기 — 원본 맛집/기록은 절대 삭제하지 않는다(__trash__ 안 보냄) · 낙관적 UI + 백그라운드 저장 */
+  async function unlinkTripLink(tripId, kind, id, opts) {
+    if (linkUnlinkBusy || !tripId || !id) return;
+    const o = opts || {};
+    const plan = tripUnlinkPlan(tripId, kind, id);
+    tlMenuClose();
+    if (!plan) { toast('이 여행에 연결된 항목을 찾을 수 없어요', true); return; }
+    const rec = tripLinkedRecord({ kind: plan.kind, id: plan.id });
+    if (!rec) return;
+    linkUnlinkBusy = true;
+    rec.memo = plan.nextMemo; // 낙관적 반영(S.data) → 타임라인·진행률·이동 배지·지도 핀이 즉시 갱신
+    if (o.fromDetail) {
+      // 상세 모달(맛집/기록)을 여행에서 열었으면 이제 이 여행엔 없는 항목이라 여행 상세로 돌아간다(기존 closeModal 경로 재사용)
+      closeModal();
+    } else {
+      refreshTripLinkUI(tripId);
+    }
+    linkUndo = { tripId, kind: plan.kind, id: plan.id, title: plan.title, prevMemo: plan.prevMemo, payload: plan.payload, state: plan.state };
+    showLinkUndoToast();
+    try {
+      const r = await saveDateMemory(plan.payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '이 여행에서 빼지 못했어요');
+      await loadData(); // 데이터만 조용히 동기화(화면은 이미 낙관적으로 갱신됨)
+    } catch (e) {
+      if (e instanceof AuthError) { linkUnlinkBusy = false; authLost(); return; }
+      hideLinkUndoToast(); linkUndo = null;
+      const rec2 = tripLinkedRecord({ kind: plan.kind, id: plan.id });
+      if (rec2) rec2.memo = plan.prevMemo; // 롤백
+      refreshTripLinkUI(tripId);
+      try { await loadData(); } catch (e2) { }
+      toast(e && e.message ? e.message : '이 여행에서 빼지 못했어요', true);
+    } finally { linkUnlinkBusy = false; }
+  }
+  /* ↩️ 5초 되돌리기 — 즉시 원상 복구 + 저장 */
+  async function restoreUnlinkedItem() {
+    const u = linkUndo;
+    if (!u || linkUnlinkBusy) return;
+    hideLinkUndoToast(); linkUndo = null;
+    const rec = tripLinkedRecord({ kind: u.kind, id: u.id });
+    if (!rec) { toast('되돌릴 항목을 찾을 수 없어요', true); return; }
+    const curMemo = rec.memo;
+    linkUnlinkBusy = true;
+    rec.memo = u.prevMemo;
+    refreshTripLinkUI(u.tripId); // 낙관적 복구
+    try {
+      const r = await saveDateMemory(Object.assign({}, u.payload, { memo: u.prevMemo }));
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '되돌리지 못했어요');
+      await loadData();
+      toast(`🗓️ ‘${u.title}’을(를) 여행에 다시 넣었어요`);
+    } catch (e) {
+      if (e instanceof AuthError) { linkUnlinkBusy = false; authLost(); return; }
+      const rec2 = tripLinkedRecord({ kind: u.kind, id: u.id });
+      if (rec2) rec2.memo = curMemo;
+      refreshTripLinkUI(u.tripId);
+      try { await loadData(); } catch (e2) { }
+      toast(e && e.message ? e.message : '되돌리지 못했어요', true);
+    } finally { linkUnlinkBusy = false; }
+  }
+  /* 🗑️ v75 — 여행 상세 일정·숙소 카드 ⋯ → 삭제: 확인 1회 → 휴지통(__trash__) + 기존 5초 되돌리기 토스트(restoreTrashItem) 재사용 */
+  let quickDelBusy = false;
+  async function quickDeleteTripSub(tripId, id) {
+    if (quickDelBusy || !id) return;
+    const sub = (S.data.subs || []).find(x => x.id === id);
+    if (!sub) return;
+    const s = subParse(sub);
+    const stay = isStaySub(s);
+    const ttl = s.title || sub.title || (stay ? '숙소' : '세부 일정');
+    const pid = tripId || s.parentId || '';
+    tlMenuClose();
+    if (!confirm(`「${ttl}」 ${stay ? '숙소' : '일정'}을 휴지통으로 옮길까요?\n(설정 → 휴지통에서 되살릴 수 있어요 · 아래 「되돌리기」로 5초 안에 복구돼요)`)) return;
+    const env = trashEnvelope('sub', SUB_TAG, sub.memo || '', { origParent: s.parentId || pid });
+    const trashed = Object.assign({}, sub, { tag: TRASH_TAG, memo: env });
+    const prevSubs = S.data.subs, prevTrashes = S.data.trashes;
+    quickDelBusy = true;
+    S.data.subs = (S.data.subs || []).filter(x => x.id !== id);
+    S.data.trashes = (S.data.trashes || []).concat([trashed]);
+    refreshTripLinkUI(pid); // 낙관적 제거 — 카드·이동 배지·진행률·지도 즉시 갱신
+    try {
+      const r = await saveDateMemory(trashRecordPayload(sub, env));
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '일정을 휴지통으로 옮기지 못했어요');
+      await loadData();
+      showUndoToast(id);
+    } catch (e) {
+      if (e instanceof AuthError) { quickDelBusy = false; authLost(); return; }
+      S.data.subs = prevSubs; S.data.trashes = prevTrashes;
+      refreshTripLinkUI(pid);
+      try { await loadData(); } catch (e2) { }
+      toast(e && e.message ? e.message : '일정을 휴지통으로 옮기지 못했어요', true);
+    } finally { quickDelBusy = false; }
   }
 
   /* ═══════════════ v48 — 🧳 여행 5대 기능 (📝 코스 일괄 등록 · 📸 사진 묶음 등록 · 🗺️ 동선 지도 · 🎬 요약 포토카드/슬라이드쇼)
@@ -14703,7 +14949,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
 
   /* ═══════════════ events ═══════════════ */
   let acting = false;
-  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save', 'place-save', 'trip-save', 'trip-delete', 'trip-end-toggle', 'sub-save', 'sub-delete', 'sub-move', 'trash-restore', 'trash-purge', 'trash-empty', 'trip-dup-save', 'stay-save', 'stay-delete', 'cand-save', 'cand-delete', 'cand-place', 'sub-to-cand', 'sub-done', 'sub-sort-apply', 'trip-convert-save', 'trip-pick-save', 'sub-quick-save', 'outlink-day-set']);
+  const GUARDED = new Set(['draft-save', 'mem-delete', 'logout', 'dday-save', 'dday-delete', 'sched-save', 'sched-delete', 'shift-save', 'shift-delete', 'shift-bulk-save', 'place-save', 'trip-save', 'trip-delete', 'trip-end-toggle', 'sub-save', 'sub-delete', 'sub-move', 'trash-restore', 'trash-purge', 'trash-empty', 'trip-dup-save', 'stay-save', 'stay-delete', 'cand-save', 'cand-delete', 'cand-place', 'sub-to-cand', 'sub-done', 'sub-sort-apply', 'trip-convert-save', 'trip-pick-save', 'sub-quick-save', 'outlink-day-set', 'link-unlink', 'sub-quick-delete', 'undo-unlink']);
 
   async function handleAct(act, el) {
     if (acting && GUARDED.has(act)) return;
@@ -15734,6 +15980,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'sub-done': { acting = true; try { await toggleSubDone(el.dataset.id); } finally { acting = false; } break; }
       /* v74 — 연결 맛집·기록 다녀옴 체크 토글(여행 봉투 done_links) */
       case 'link-done': { acting = true; try { await toggleLinkDone(el.dataset.tripId, el.dataset.kind, el.dataset.id); } finally { acting = false; } break; }
+      /* v75 — 카드 우측 ⋯ 관리 메뉴(이 여행에서만 빼기 · 수정 · 삭제) · 5초 되돌리기 */
+      case 'tl-manage-toggle': {
+        const openNow = el.getAttribute('aria-expanded') === 'true' && !!tlMenuEl;
+        if (openNow) { tlMenuClose(); } else { tlManageOpenForBtn(el); }
+        break;
+      }
+      case 'link-unlink': { acting = true; try { await unlinkTripLink(el.dataset.tripId, el.dataset.kind === 'mem' ? 'mem' : 'place', el.dataset.id, { fromDetail: el.dataset.fromDetail === '1' }); } finally { acting = false; } break; }
+      case 'sub-quick-delete': { acting = true; try { await quickDeleteTripSub(el.dataset.tripId || '', el.dataset.id); } finally { acting = false; } break; }
+      case 'undo-unlink': { acting = true; try { await restoreUnlinkedItem(); } finally { acting = false; } break; }
       case 'sub-to-cand': { acting = true; try { await moveSubToCandidate(el.dataset.id); } finally { acting = false; } break; }
       case 'plan-mode': {
         const pid = el.dataset.parentId; if (!pid) break;
@@ -16079,6 +16334,23 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const inMenu = t.closest('.d-dv-menu');
     if (!inMenu || t.closest('[data-act], a')) dvMenuClose();
   }, true);
+
+  /* v75 — 카드 관리 팝오버(tl-manage-menu): 바깥 클릭 · 메뉴 항목 클릭 · 스크롤 · 창 크기 변경 시 닫힌다 (캡처 단계 → handleAct 보다 먼저) */
+  document.addEventListener('click', ev => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.d-tl-manage-btn')) return; // 토글 버튼은 tl-manage-toggle 이 처리
+    if (!tlMenuEl) return;
+    const inMenu = t.closest('.d-tl-pop');
+    if (!inMenu || t.closest('[data-act]')) tlMenuClose();
+  }, true);
+  document.addEventListener('scroll', ev => {
+    if (!tlMenuEl) return;
+    if (Date.now() - tlMenuOpenedAt < 400) return; // 방금 연 직후의 포커스·클릭 스크롤 이벤트는 무시
+    if (ev.target && ev.target.nodeType === 1 && tlMenuEl.contains(ev.target)) return;
+    tlMenuClose();
+  }, true);
+  window.addEventListener('resize', () => { if (tlMenuEl) tlMenuClose(); });
 
   document.addEventListener('click', async ev => {
     // 검색 결과 카드의 「상세」 버튼은 위 캡처 핸들러에서 처리(자동 입력과 분리) — 버블 단계 백업 가드
@@ -16523,6 +16795,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     if (ev.key === 'Escape' && dndPending) { dndFinish(false); return; } // v63 — 드래그 취소 시 원위치
     if (ev.key === 'Escape' && S.quickTime) { S.quickTime = null; renderModalKeepScroll(); return; }
+    if (ev.key === 'Escape' && tlMenuEl) { tlMenuClose(); return; } // v75 — 카드 관리 팝오버 닫기
     if (ev.key === 'Escape' && dvMenuIsOpen()) { dvMenuClose(); return; }
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
@@ -16943,6 +17216,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       albumEntries: () => (window.OurLogAlbum ? window.OurLogAlbum.entries() : []),
       albumFiltered: () => (window.OurLogAlbum ? window.OurLogAlbum.filtered() : []),
       albumState: () => (window.OurLogAlbum ? window.OurLogAlbum.getState() : null),
+    };
+    /* v75 — 여행 연결 빼기 계획·카드 관리 메뉴 단위 검증용 훅(동작·저장 없음) */
+    window.__ourlogV75 = {
+      tripUnlinkPlan, tlManageOpenForBtn, refreshTripSubSection,
+      unlinkState: () => (linkUndo ? { tripId: linkUndo.tripId, kind: linkUndo.kind, id: linkUndo.id, title: linkUndo.title } : null),
     };
     /* v74 — 6대 UX 개선 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV74 = {
