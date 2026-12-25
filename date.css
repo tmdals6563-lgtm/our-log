@@ -4577,3 +4577,41 @@ html[data-theme="dark"] .d-photo-order-hint{color:var(--sub)}
   .d-photo-coverbadge{font-size:9.5px;padding:0 5px}
   .d-photo-order-hint{font-size:11px}
 }
+
+/* ═══════════════ v93 — 📅 캘린더 일정 목록 작은 사진 미리보기 ═══════════════ */
+.d-calev-cover{position:relative;flex:none;width:36px;height:36px;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,#ffe0e6,#ffefe2);display:inline-flex;align-items:center;justify-content:center}
+.d-calev-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.d-calev-cover img.loaded{opacity:1}
+.d-calev-pcnt{display:inline-block;margin-left:5px;font-size:10.5px;font-weight:800;color:#4a5560;background:var(--gray);border-radius:6px;padding:1px 5px;vertical-align:1px;white-space:nowrap;line-height:1.4}
+html[data-theme="dark"] .d-calev-cover{background:linear-gradient(135deg,#33222a,#33281f)}
+html[data-theme="dark"] .d-calev-pcnt{color:var(--sub);background:#1a222c}
+.d-calev-sub .d-calev-ico{background:var(--blue-weak,#e8f1ff)}
+html[data-theme="dark"] .d-calev-sub .d-calev-ico{background:#16283f}
+@media (max-width:400px){
+  .d-calev-cover{width:32px;height:32px;border-radius:9px}
+  .d-calev-pcnt{font-size:10px;padding:0 4px;margin-left:4px}
+}
+
+/* ═══════════════ v95 — 📅 타임라인 날짜 검색 (시작일~종료일 + 빠른 칩) ═══════════════ */
+.d-tldate{display:flex;flex-direction:column;gap:6px;min-width:0}
+.d-tldate-row{display:flex;align-items:center;gap:5px;min-width:0}
+.d-tldate-ico{flex:none;font-size:13px;line-height:1}
+.d-tldate-in{flex:1 1 0;min-width:0;width:100%;height:34px;border:1.5px solid var(--gray2);border-radius:10px;background:var(--surface);color:var(--text);font-family:inherit;font-size:12px;font-weight:700;padding:0 6px;line-height:1.2}
+.d-tldate-in:focus{outline:none;border-color:var(--rose);box-shadow:0 0 0 3px var(--rose-weak)}
+.d-tldate-tilde{flex:none;color:#4a5560;font-weight:800;font-size:12px}
+.d-tldate-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.d-tldate-chip{flex:none;height:28px;padding:0 9px;border:1px solid var(--gray2);border-radius:9px;background:var(--surface);color:#4a5560;font-family:inherit;font-size:11.5px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-tldate-chip:hover{background:var(--gray)}
+.d-tldate-chip:active{transform:scale(.97)}
+.d-tldate-chip.on{border-color:#f0a9b8;background:var(--rose-bg);color:#a3203f}
+.d-tldate-chip-reset{margin-left:auto}
+html[data-theme="dark"] .d-tldate-in{background:#101820;border-color:var(--gray2);color:var(--text);color-scheme:dark}
+html[data-theme="dark"] .d-tldate-tilde{color:var(--sub)}
+html[data-theme="dark"] .d-tldate-chip{background:var(--surface);border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-tldate-chip.on{background:var(--rose-bg);border-color:#5c303a;color:var(--rose-d)}
+html[data-theme="light"] .d-tldate-chip{color:#4a5560}
+html[data-theme="light"] .d-tldate-chip.on{color:#a3203f;border-color:#f0a9b8;background:var(--rose-bg)}
+@media (max-width:360px){
+  .d-tldate-in{font-size:11px;padding:0 4px}
+  .d-tldate-chip{padding:0 7px;font-size:11px}
+}
