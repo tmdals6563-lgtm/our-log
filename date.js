@@ -1698,8 +1698,12 @@
     };
     const dayLbl = ds => {
       const s0 = tt.start || '';
-      if (TRIP_YMD_RE.test(String(ds || '')) && TRIP_YMD_RE.test(s0)) return subDayLabel(s0, ds);
-      return '';
+      if (!TRIP_YMD_RE.test(String(ds || '')) || !TRIP_YMD_RE.test(s0)) return '';
+      /* v82 — 여행 기간(start_date~end_date) 밖이면 「기간 외」 · 안이면 DAY N (세부 일정·연결 맛집·기록·photo_links 공통) */
+      const e0 = (tt.end && TRIP_YMD_RE.test(String(tt.end)) && String(tt.end) >= s0) ? String(tt.end) : s0;
+      const d = String(ds);
+      if (d < s0 || d > e0) return '기간 외';
+      return subDayLabel(s0, d);
     };
     const own = (m && m.photos) || [];
     const coverId = tripCoverPhotoId(m, tt);
@@ -1723,7 +1727,10 @@
     for (const rid of Object.keys(tt.photoLinks || {})) {
       const rec = (S.data.memories || []).find(x => x.id === rid) || (S.data.places || []).find(x => x.id === rid);
       const nm = rec ? (rec.title || '기록') : '';
-      for (const pid of (tt.photoLinks[rid] || [])) push(pid, 'link', nm || '연결', false);
+      /* v82 — photo_links 로 묶인 사진도 연결 항목의 start_date 기준 「DAY N · 이름」(기간 밖이면 「기간 외 · 이름」) — 세부 일정·연결 맛집과 같은 배지 */
+      const rds = rec ? itemTripDateSpan(rec).s : '';
+      const lbl = [dayLbl(rds), nm || '연결'].filter(Boolean).join(' · ');
+      for (const pid of (tt.photoLinks[rid] || [])) push(pid, 'link', lbl, false);
     }
     return order.map(id => {
       const e = byId.get(id);
@@ -1746,6 +1753,81 @@
     if (!g.on) return;
     const i = g.ids.indexOf(photoId);
     if (i >= 0) g.ids.splice(i, 1); else g.ids.push(photoId);
+  }
+  /* ═══════════════ v82 — ☑️ 사진 선택 시 깜빡임(재렌더)·가로 스크롤 초기화 0
+     · 체크/해제는 전체 재렌더 대신 클릭한 타일만 제자리 갱신(.sel-on · .d-trip-selbox · 선택 바 카운트/버튼)
+     · 불가피한 재렌더(선택 모드 진입/해제 · 일괄 일정에 넣기 · 여행 전체로 · 사진 추가 등)에서는
+       #trip-photo-strip 등 가로 스크롤 위치를 저장했다가 교체 직후 + RAF 1프레임에 복원한다 */
+  function captureModalHScroll() {
+    const out = {};
+    try { document.querySelectorAll('#modal-root [id]').forEach(el => { if (el.scrollLeft > 0.5) out[el.id] = Math.round(el.scrollLeft); }); } catch (e) { }
+    return out;
+  }
+  function restoreModalHScroll(map) {
+    if (!map) return false;
+    const ids = Object.keys(map); if (!ids.length) return false;
+    const apply = () => { ids.forEach(id => { const el = document.getElementById(id); if (el && Math.abs(el.scrollLeft - map[id]) > 0.5) { try { el.scrollLeft = map[id]; } catch (e) { } } }); };
+    apply();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+    try { setTimeout(apply, 90); } catch (e) { }
+    return true;
+  }
+  /* 선택 타일 1개 제자리 칠하기 — 셀 .sel-on · 체크박스 .on/aria-checked/✓/이름 */
+  function paintTripPhotoCell(photoId, picked) {
+    const cell = document.getElementById('trip-photo-cell-' + photoId);
+    const box = document.getElementById('trip-photo-check-' + photoId);
+    if (!cell || !box) return false;
+    cell.classList.toggle('sel-on', !!picked);
+    box.classList.toggle('on', !!picked);
+    box.setAttribute('aria-checked', picked ? 'true' : 'false');
+    box.textContent = picked ? '✓' : '';
+    const mainBtn = document.getElementById('trip-photo-' + photoId);
+    const al = mainBtn ? (mainBtn.getAttribute('aria-label') || '') : '';
+    const mm = al.match(/^(.*?)\s*크게 보기/);
+    box.setAttribute('aria-label', (mm ? mm[1] : '사진') + (picked ? ' 선택 해제' : ' 선택'));
+    return true;
+  }
+  /* 선택 바(#trip-photo-selbar)를 제자리에서 다시 계산 — 카운트 · 전체 선택/해제 · 버튼 활성 · 안내 title (tripGalBarHTML 과 같은 규칙) */
+  function syncTripGalBar(tripId) {
+    const trip = (S.data.trips || []).find(x => x.id === tripId); if (!trip) return false;
+    const bar = document.getElementById('trip-photo-selbar'); if (!bar) return false;
+    const g = tripGalState(tripId);
+    const gal = tripGalleryOf(trip, tripParse(trip));
+    const n = g.ids.length;
+    const allOn = gal.length > 0 && gal.every(x => g.ids.includes(x.id));
+    const dis = !!(g.busy || !n);
+    const relN = gal.filter(x => g.ids.includes(x.id) && tripPhotoReleaseInfo(trip, x.id).can).length;
+    const relDis = !!(g.busy || !n || !relN);
+    const cnt = document.getElementById('trip-selbar-count'); if (cnt) cnt.textContent = n + '장 선택';
+    const allBtn = document.getElementById('trip-photo-selectall-btn'); if (allBtn) { allBtn.setAttribute('aria-pressed', allOn ? 'true' : 'false'); allBtn.textContent = allOn ? '전체 해제' : '전체 선택'; }
+    const pickBtn = document.getElementById('trip-photo-bulk-pick-btn'); if (pickBtn) pickBtn.disabled = dis;
+    const relBtn = document.getElementById('trip-photo-bulk-release-btn'); if (relBtn) { relBtn.disabled = relDis; relBtn.setAttribute('title', (!n || !relN) ? '선택한 사진은 이미 여행 전체 사진이에요' : `선택한 사진 중 ${relN}장을 여행 전체 사진으로 옮기기`); }
+    const saveBtn = document.getElementById('trip-photo-bulk-save-btn'); if (saveBtn) saveBtn.disabled = dis;
+    return true;
+  }
+  /* ☑️ 선택 체크/해제 — 제자리 토글(전체 재렌더 0 · 가로 스크롤 유지). DOM 을 못 찾으면 false → 호출측 재렌더 폴백 */
+  function tripPhotoSelectToggle(photoId) {
+    if (!S.modal || S.modal.type !== 'trip-view' || !photoId) return false;
+    const g = tripGalState(S.modal.id);
+    if (!g.on) return false;
+    tripGalToggle(photoId);
+    const picked = g.ids.includes(photoId);
+    if (!paintTripPhotoCell(photoId, picked)) return false;
+    syncTripGalBar(S.modal.id);
+    return true;
+  }
+  /* 전체 선택/해제 — 모든 타일 제자리 칠하기(재렌더 0) */
+  function tripPhotoSelectAll() {
+    if (!S.modal || S.modal.type !== 'trip-view') return false;
+    const trip = (S.data.trips || []).find(x => x.id === S.modal.id); if (!trip) return false;
+    const g = tripGalState(trip.id);
+    const ids = tripGalleryOf(trip, tripParse(trip)).map(x => x.id);
+    if (!ids.length) return false;
+    g.ids = ids.every(id => g.ids.includes(id)) ? [] : ids.slice();
+    let okAll = true;
+    ids.forEach(id => { if (!paintTripPhotoCell(id, g.ids.includes(id))) okAll = false; });
+    if (!syncTripGalBar(trip.id)) okAll = false;
+    return okAll;
   }
   /* v72 — 라이트박스·스와이프·저장 버튼이 함께 보는 '지금 모달의 사진 목록' */
   function modalPhotoList() {
@@ -8104,6 +8186,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const t = tripParse(rec);
     const bg = document.querySelector('.modal-backdrop'); const st = bg ? bg.scrollTop : 0;
     const mb = document.querySelector('.modal-backdrop .modal-body'); const mst = mb ? mb.scrollTop : 0;
+    const hsc = captureModalHScroll(); // v82 — 사진 스트립 가로 스크롤 위치 저장
     const sec = document.getElementById('trip-view-photos-sec'); if (!sec) return false;
     const tmp = document.createElement('div'); tmp.innerHTML = tripPhotosSectionHTML(rec, t);
     const next = tmp.firstElementChild; if (!next) return false;
@@ -8133,6 +8216,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     if (bg) bg.scrollTop = st;
     if (mb) mb.scrollTop = mst;
+    restoreModalHScroll(hsc); // v82 — 교체 직후 + RAF 1프레임 복원(가로 스크롤 0 튐 방지)
     return true;
   }
   let photoReleaseBusy = false;
@@ -9784,6 +9868,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const v76PrevKey = lastRenderedModalKey;
     const v76PrevBg = document.querySelector('.modal-backdrop');
     const v76PrevST = v76PrevBg ? v76PrevBg.scrollTop : 0;
+    /* v82 — 같은 여행 상세(trip-view)를 다시 그릴 때 가로 스크롤(사진 스트립 #trip-photo-strip · DAY 칩) 위치를 저장해 두었다가 되돌린다 */
+    const v82NextKey = S.modal ? (S.modal.type + ':' + String(S.modal.id || '')) : '';
+    const v82HScroll = (v76PrevKey && v76PrevKey === v82NextKey && /^trip-view:/.test(v82NextKey)) ? captureModalHScroll() : null;
     tlMenuClose(); // v75 — 모달을 다시 그리면 카드 관리 팝오버는 닫는다
     /* v73 — 여행 상세를 벗어나면 사진 선택 모드 상태를 버린다 */
     if (S.tripGal && !(S.modal && S.modal.type === 'trip-view' && S.tripGal.tripId === S.modal.id)) S.tripGal = null;
@@ -9888,6 +9975,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       document.body.classList.toggle('d-detail-modal', !!(html && !exitConfirmOpen && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && /id="(?:mem-view-modal|place-view-modal|trip-view-modal|uni-view-modal)"/.test(html)));
     } catch (e) { }
     if (html && !exitConfirmOpen) hydratePhotos(root);
+    if (v82HScroll) restoreModalHScroll(v82HScroll); // v82 — 교체 직후 + RAF 1프레임 복원(가로 스크롤 0 튐 방지)
     if (S.modal && S.modal.type === 'place-kdetail' && root.querySelector('#place-kdetail-modal')) mountPlaceKdetailMap();
     if (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view') && root.querySelector('#place-view-modal, #mem-view-modal')) mountPlaceDetailMap();
     if (S.modal && S.modal.type === 'route-map' && root.querySelector('#route-map-modal')) mountRouteMap();
@@ -13079,11 +13167,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!next) return false;
     const bg = document.querySelector('.modal-backdrop'); const st = bg ? bg.scrollTop : 0;
     const mb = document.querySelector('.modal-backdrop .modal-body'); const mst = mb ? mb.scrollTop : 0;
+    const hsc = captureModalHScroll(); // v82 — DAY 칩 등 가로 스크롤 위치 저장
     tlMenuClose();
     try { clearTripDayMap(); } catch (e) { }
     sec.replaceWith(next);
     if (bg) bg.scrollTop = st;
     if (mb) mb.scrollTop = mst;
+    restoreModalHScroll(hsc); // v82 — 교체 직후 + RAF 1프레임 복원
     try { hydratePhotos(next); } catch (e) { }
     try { mountTripDayMap(); } catch (e) { }
     try { applyTripDayWxChips(); } catch (e) { }
@@ -17788,7 +17878,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
             const trp = (S.data.trips || []).find(x => x.id === S.modal.id);
             const gl = trp ? tripGalleryOf(trp, tripParse(trp)) : [];
             const px = gl[Math.max(0, Math.min(Number(el.dataset.idx) || 0, gl.length - 1))];
-            if (px) { tripGalToggle(px.id); renderModalKeepScroll(); }
+            if (px) { if (!tripPhotoSelectToggle(px.id)) renderModalKeepScroll(); } // v82 — 제자리 토글(재렌더·스크롤 초기화 0)
             break;
           }
         }
@@ -17805,16 +17895,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         break;
       }
       case 'trip-photo-check': {
-        if (S.modal && S.modal.type === 'trip-view') { tripGalToggle(el.dataset.photoId || ''); renderModalKeepScroll(); }
+        /* v82 — ☑️ 선택 체크를 제자리 토글(타일 1개만 갱신 → 깜빡임·가로 스크롤 초기화 0) · DOM 이 없으면 재렌더 폴백 */
+        if (S.modal && S.modal.type === 'trip-view') { if (!tripPhotoSelectToggle(el.dataset.photoId || '')) renderModalKeepScroll(); }
         break;
       }
       case 'trip-photo-select-all': {
+        /* v82 — 전체 선택/해제도 모든 타일 제자리 칠하기(재렌더 0) */
         if (!S.modal || S.modal.type !== 'trip-view') break;
-        const trip = (S.data.trips || []).find(x => x.id === S.modal.id); if (!trip) break;
-        const g = tripGalState(trip.id);
-        const ids = tripGalleryOf(trip, tripParse(trip)).map(x => x.id);
-        g.ids = (ids.length && ids.every(id => g.ids.includes(id))) ? [] : ids.slice();
-        renderModalKeepScroll();
+        if (!tripPhotoSelectAll()) renderModalKeepScroll();
         break;
       }
       case 'trip-photo-bulk-cancel': {
@@ -18953,6 +19041,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       subReleasedToTrip, tripReleasedPhotoIdSet, tripPhotoReleaseInfo, uniViewPhotosOf, refreshTripPhotoSection,
       release: releaseTripPhotos, undoRelease: undoReleaseTripPhotos,
       photoReleaseUndo: () => undoStack.filter(x => x.kind === 'photo-release').map(x => ({ uid: x.uid, tripId: x.tripId, label: x.label, txt: x.txt })),
+    };
+    /* v82 — 사진 DAY 배지 · ☑️ 선택 시 가로 스크롤 보존 단위 검증용 훅(동작·저장 없음) */
+    window.__ourlogV82 = {
+      tripGalleryOf, tripParse, tripGalState, captureModalHScroll, restoreModalHScroll,
+      paintTripPhotoCell, tripPhotoSelectToggle, tripPhotoSelectAll, syncTripGalBar,
     };
     /* v74 — 6대 UX 개선 단위 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV74 = {
