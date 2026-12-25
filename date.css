@@ -4143,3 +4143,7 @@ html[data-theme="dark"] .d-uni-modal .d-hint{color:var(--sub)}
 html[data-theme="dark"] .d-uni-modal .d-pp-btn{background:#2e2614;border-color:#6b5520;color:#f0d78a}
 html[data-theme="dark"] .d-uni-modal .d-sub-opbtn{color:var(--sub)}
 html[data-theme="dark"] .d-uni-foot .btn.btn-primary{background:#b02e48;color:#fff}
+
+/* v79 — 사진 추가 타일 문구가 92px 칸 안에 온전히 보이게 (통일 폼) */
+.d-uni-modal .d-photo-grid .d-add-photo{padding:0 4px}
+.d-uni-modal .d-photo-grid .d-add-photo span{font-size:11.5px;line-height:1.25;letter-spacing:-.02em;white-space:normal;text-align:center}
