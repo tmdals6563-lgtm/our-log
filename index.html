@@ -30,7 +30,7 @@
 })();
 </script>
 <link rel="stylesheet" href="styles.css?v=10">
-<link rel="stylesheet" href="date.css?v=68">
+<link rel="stylesheet" href="date.css?v=69">
 </head>
 <body class="date-body">
 <div id="app" aria-live="polite"><div class="d-boot-load" id="boot-loading" role="status" aria-label="불러오는 중"><div class="spinner" aria-hidden="true"></div><span>불러오는 중…</span></div></div>
@@ -41,12 +41,12 @@
 <script src="recap.js?v=1"></script>
 <script src="pins.js?v=2"></script>
 <script src="album.js?v=1"></script>
-<script src="date.js?v=75"></script>
+<script src="date.js?v=76"></script>
 <script>
 /* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=5', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
+    navigator.serviceWorker.register('./sw.js?v=6', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
   });
 }
 </script>
