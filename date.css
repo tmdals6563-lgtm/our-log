@@ -3755,16 +3755,7 @@ html[data-theme="dark"] .d-album-empty,html[data-theme="dark"] .d-album-empty di
 html[data-theme="dark"] .date-body #set-album-card .btn-primary{background:#b02e48}
 html[data-theme="dark"] .date-body #set-album-card .btn-primary:hover{background:#9c2740}
 
-/* 📅 캘린더 날짜 칸 사진 썸네일 (은은한 작은 정사각형 · 일정명·점 가리지 않음) */
-.d-calcell{position:relative}
-.d-cal-thumb{position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:5px;overflow:hidden;background:var(--gray);box-shadow:0 0 0 1.5px var(--surface),0 1px 3px rgba(25,31,40,.2);pointer-events:none;z-index:1}
-.d-cal-thumb img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s}
-.d-cal-thumb img.loaded{opacity:1}
-.d-calcell.has-thumb .d-calnum{margin-right:14px}
-@media (min-width:761px){
-  .d-cal-thumb{top:6px;right:6px;width:20px;height:20px;border-radius:6px}
-  .d-calcell.has-thumb .d-calnum{margin-right:0}
-}
+/* v74 — 캘린더 날짜 칸 미니 사진 썸네일 제거(v72 이전의 깔끔한 숫자+점+일정명 표시로 복귀) */
 
 /* ☑️ v73 — 여행 사진 갤러리 출처 배지 · 선택 체크박스 · 일괄 액션 바 */
 .d-trip-photos-selbtn{flex:none;height:28px;padding:0 9px;border-radius:999px;border:1.5px solid var(--gray2);background:var(--surface);color:#3d4854;font-family:inherit;font-size:11px;font-weight:800;white-space:nowrap;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -3830,3 +3821,80 @@ html[data-theme="dark"] .d-calev-tomem{color:#ffb3c1;border-color:#7a4050;backgr
 .d-trip-photo-cell .d-trip-photo-src{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;left:3px;right:3px;bottom:3px;max-height:32px;padding:1px 3px;font-size:8.5px;line-height:1.25;white-space:normal;word-break:keep-all;overflow:hidden;text-align:center}
 .d-trip-photo-cell .d-trip-photo-src .d-trip-src-l1,.d-trip-photo-cell .d-trip-photo-src .d-trip-src-l2{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
 .d-trip-photo-cell .d-trip-photo-src .d-trip-src-extra{color:#ffd27a;font-weight:900}
+
+/* ═══════════════ v74 — 6대 UX 개선 ═══════════════ */
+/* 1) 상단 슬림 툴바(🔍 검색 · 🖼️ 앨범 · 🎛️ 필터 · ☑️ 선택) + 활성 칩 1개 */
+.d-slimbar-tl .d-slimrow{min-width:0}
+.d-slim-btn-album{padding:0 9px}
+.d-filter-active{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:27px;padding:0 9px;border:1.5px solid #f0a9b8;border-radius:999px;background:#fff6f8;color:#a3203f;font-family:inherit;font-size:11.5px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;overflow:hidden}
+.d-filter-active:hover{background:#fde8ed}
+.d-filter-active-txt{overflow:hidden;text-overflow:ellipsis}
+.d-filter-active-x{flex:none;font-size:13px;font-weight:900;line-height:1}
+html[data-theme="dark"] .d-filter-active{background:#26161b;border-color:#7a4050;color:#ffb3c1}
+html[data-theme="dark"] .d-filter-active:hover{background:#321a22}
+@media (max-width:420px){ #tl-album-btn .d-slim-btn-txt{display:none} }
+
+/* 2) 🎛️ 필터 시트(모달) */
+.d-filtersheet{max-width:520px}
+.d-fs-head{padding-bottom:6px}
+.d-fs-body{display:flex;flex-direction:column;gap:12px;padding-top:4px}
+.d-fs-sec{display:flex;flex-direction:column;gap:6px;min-width:0}
+.d-fs-title{margin:0;font-size:12px;font-weight:800;color:#3d4854;letter-spacing:-.01em}
+.d-fs-chips.d-typechips,.d-fs-chips.d-sortchips{flex-wrap:wrap;overflow:visible;padding:0;margin:0;gap:6px}
+.d-fs-hint{font-size:11px;font-weight:600;color:#5a6573;line-height:1.45}
+.d-fs-viewchips{display:flex;flex-wrap:wrap;gap:6px}
+.d-fs-place{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 10px;border:1px solid #f0a9b8;border-radius:10px;background:#fff6f8;font-size:12px;font-weight:800;color:#a3203f}
+.d-fs-place-x{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:#fde8ed;color:#a3203f;font-family:inherit;font-size:12px;font-weight:900;line-height:1;cursor:pointer}
+.d-fs-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.d-fs-count{flex:1 1 auto;min-width:0;font-size:12px;font-weight:700;color:#5a6573}
+.d-fs-count b{color:#a3203f;font-weight:800}
+.d-fs-reset{flex:none;height:34px;padding:0 11px;border:1.5px solid var(--gray2);border-radius:10px;background:var(--surface);color:#3d4854;font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;cursor:pointer}
+.d-fs-apply{flex:none;min-width:64px}
+.d-filtersheet .d-filter-selects{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.d-filtersheet .d-filter-selects select{height:38px!important;min-width:0!important;width:100%!important;border-radius:11px!important;font-size:12.5px!important;padding:0 24px 0 9px!important;background-position:right 9px center!important;font-weight:700}
+.d-sortchip:disabled{opacity:.55;cursor:default}
+html[data-theme="dark"] .d-fs-title{color:var(--sub)}
+html[data-theme="dark"] .d-fs-hint,html[data-theme="dark"] .d-fs-count{color:var(--sub)}
+html[data-theme="dark"] .d-fs-count b{color:#ff9aae}
+html[data-theme="dark"] .d-fs-reset{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+html[data-theme="dark"] .d-fs-place{background:#26161b;border-color:#7a4050;color:#ffb3c1}
+html[data-theme="dark"] .d-fs-place-x{background:#3b2028;color:#ffb3c1}
+html[data-theme="dark"] .d-fs-foot{border-color:var(--line)}
+html[data-theme="dark"] .d-filtersheet .d-fs-apply{background:#b02e48;border-color:#b02e48;color:#fff}
+html[data-theme="light"] .d-filtersheet .d-fs-apply{background:#c92a4c;border-color:#c92a4c;color:#fff}
+
+/* 3) 일정 사이 이동 타임라인 — 세로 점선 연결 + 이동 구간 배지(🚗 약 20분 · 12.3km) */
+.d-sub-tl.d-sub-tl-triple:not(.d-sub-tl-days){position:relative}
+.d-sub-tl.d-sub-tl-triple:not(.d-sub-tl-days)::before{content:"";position:absolute;left:18px;top:16px;bottom:16px;width:2px;border-radius:2px;background:repeating-linear-gradient(to bottom,var(--gray2) 0 4px,transparent 4px 9px);z-index:0;pointer-events:none}
+.d-sub-tl.d-sub-tl-triple:not(.d-sub-tl-days) > .d-tl-card{position:relative;z-index:1}
+.d-sub-seg.d-sub-seg-move{position:relative;min-height:30px;padding-left:32px;gap:6px;margin:0;align-items:center}
+.d-sub-seg.d-sub-seg-move .d-sub-segline{position:absolute;left:17px;top:2px;bottom:2px;width:0;border-left:2px dotted #c7d0dc;margin:0;height:auto}
+.d-seg-quiet.d-seg-move{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 9px;border:1px solid #f0c6cf;border-radius:999px;background:#fff6f8;color:#a3203f;font-size:11px;font-weight:800;line-height:1.2;letter-spacing:-.01em;white-space:nowrap;text-decoration:none;font-variant-numeric:tabular-nums}
+.d-seg-quiet.d-seg-move:hover{background:#fde8ed;color:#7d1730}
+.d-seg-move .d-seg-txt{color:inherit}
+.d-seg-move .d-seg-go{font-size:10px;font-weight:800;opacity:.8;color:inherit}
+html[data-theme="dark"] .d-sub-seg.d-sub-seg-move .d-sub-segline{border-left-color:#3b4959}
+html[data-theme="dark"] .d-seg-quiet.d-seg-move{background:#2a1a20;border-color:#5c303a;color:#ffb3c1}
+html[data-theme="dark"] .d-seg-quiet.d-seg-move:hover{background:#3b2028;color:#ffd4dd}
+html[data-theme="light"] .d-seg-quiet.d-seg-move .d-seg-go{color:#a3203f}
+
+/* 4) 지도 우상단 줌(＋/−) · 전체 보기 버튼 */
+.d-daymap-wrap,.d-route-mapwrap{position:relative;min-width:0}
+.d-mapzoom{position:absolute;right:8px;top:8px;z-index:5;display:flex;flex-direction:column;gap:4px}
+.d-mapzoom[hidden]{display:none}
+.d-mapzoom-btn{width:32px;height:32px;padding:0;border:1px solid #c9d3df;border-radius:10px;background:rgba(255,255,255,.95);color:#1f2937;font-family:inherit;font-size:16px;font-weight:900;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 4px rgba(25,31,40,.22);-webkit-tap-highlight-color:transparent}
+.d-mapzoom-btn:active{transform:scale(.94)}
+.d-mapzoom-fit{font-size:14px;border-radius:50%}
+html[data-theme="dark"] .d-mapzoom-btn{background:rgba(26,34,44,.95);border-color:#3b4959;color:#fff}
+@media (max-width:480px){
+  .d-mapzoom-btn{width:30px;height:30px;font-size:15px}
+  .d-seg-quiet.d-seg-move{font-size:10.5px;height:22px;padding:0 8px}
+}
+/* v74 보정 — 라이트/다크 대비 ≥4.5 (활성 필터 버튼·배지 · 다녀옴 체크 ✓) */
+html[data-theme="light"] .d-slim-btn.has,html[data-theme="light"] .d-slim-btn.open{color:#a3203f}
+html[data-theme="light"] .d-slim-btn.has:hover,html[data-theme="light"] .d-slim-btn.open:hover{color:#7d1730}
+html[data-theme="light"] .d-filter-badge{background:#c92a4c;color:#fff}
+html[data-theme="dark"] .d-filter-badge{background:#b02e48;color:#fff}
+.d-sub-donebox.on,html[data-theme="dark"] .d-sub-donebox.on{border-color:#157a4a;background:#157a4a;color:#fff}
+.d-sub-donebox:hover{border-color:#157a4a}
+html[data-theme="dark"] .d-sub-donebox:hover{border-color:#157a4a;background:#123a28}
