@@ -84,7 +84,10 @@
       const t = HOST.tripParse(m);
       tripMap.set(m.id, { m, t });
       const dt = t.start || HOST.memoryDate(m);
-      for (const pid of photoIdsOf(m)) push(pid, 'trip', m.id, m.title || '여행', dt, '여행');
+      /* v81 — 여행 자체 사진 + 세부 일정에서 여행 전체로 돌린 사진(released_photos) */
+      let ownIds = [];
+      try { ownIds = (typeof HOST.tripOwnPhotoIds === 'function') ? HOST.tripOwnPhotoIds(m, t) : photoIdsOf(m); } catch (e) { ownIds = photoIdsOf(m); }
+      for (const pid of ownIds) push(pid, 'trip', m.id, m.title || '여행', dt, '여행');
     }
     /* 4) 세부 일정(__sub__) — 소유 사진 + 여행 사진 참조(photo_ids). 부모(여행/기록) 상세를 연다 */
     for (const m of (d.subs || [])) {

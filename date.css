@@ -4193,3 +4193,16 @@ html[data-theme="dark"] .d-uv-when.d-pv-meta-item:hover{background:var(--gray)}
 html[data-theme="dark"] .d-uv-addr,
 html[data-theme="dark"] .d-uv-k{color:var(--sub)}
 html[data-theme="dark"] .d-uv-copy{background:var(--surface);border-color:var(--line);color:var(--text)}
+
+/* ═══════════════ ↩️ v81 — 세부 일정 사진을 여행 전체 사진으로 돌리기 ═══════════════ */
+.lb-tool.lb-tool-release{background:rgba(20,26,34,.78);color:#fff}
+.d-pv-photo-wrap{position:relative;min-width:0}
+.d-pv-photo-wrap .d-pv-photo{width:100%}
+.d-pv-photo-rel{position:absolute;right:4px;top:4px;width:24px;height:24px;padding:0;border-radius:999px;border:0;background:rgba(25,31,40,.8);color:#fff;font-family:inherit;font-size:12px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;z-index:2;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.d-pv-photo-rel:active{transform:scale(.94)}
+.d-photo-item .d-photo-relbtn{left:4px;right:auto;top:4px;background:rgba(25,31,40,.78);color:#fff;font-size:12px}
+.d-trip-selbar-btn.release{border-color:#f0a9b8;background:#fff6f8;color:#a3203f}
+.d-trip-selbar-btn.release:disabled{background:var(--surface);border-color:var(--gray2);color:#5a6573}
+html[data-theme="dark"] .d-trip-selbar-btn.release{background:#26161b;border-color:#7a4050;color:#ffb3c1}
+html[data-theme="dark"] .d-trip-selbar-btn.release:disabled{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+#toast-root .d-rel-undo-toast{pointer-events:auto}
