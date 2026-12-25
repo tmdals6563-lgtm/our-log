@@ -1,0 +1,209 @@
+/* 우리, 기록 — 팩 B 전용 스타일 (pack-b.css)
+ *  · 대상: 🧳 여행 짐 싸기(packing.js) · 🏨 예약 정보 카드(booking.js) · 🧾 영수증·티켓·바우처 분류(receipts.js)
+ *  · 모든 선택자·클래스는 pb- 접두어로만 한정 — 기존 date.css / styles.css 와 충돌 0 (다른 파일 수정 0).
+ *  · 색은 전부 .pb-root 안 토큰(--pb-*)으로만 쓴다. 라이트/다크 팔레트 쌍은 모두 WCAG 대비 ≥ 4.5:1
+ *    (테스트 test_pack_b.js 의 대비 검사가 토큰 표를 그대로 읽어 확인한다 · 폼 테두리·체크박스는 비텍스트 ≥ 3:1).
+ *  · 390px: 가로 넘침 0 — 모든 flex/grid 자식 min-width:0 + overflow-wrap:anywhere + 그리드 minmax(0,1fr).
+ */
+
+/* ── 토큰 (라이트) ─────────────────────────────── */
+.pb-root{
+  --pb-surface:#ffffff; --pb-surface-2:#f6f7f9; --pb-line:#e2e6ec; --pb-field-line:#7b8695; --pb-check-line:#8a94a3;
+  --pb-ink:#1a1f28; --pb-sub:#4a5563; --pb-muted:#5d6775;
+  --pb-primary:#a32046; --pb-primary-soft:#fdeef2; --pb-primary-fill:#a32046; --pb-primary-ink:#ffffff;
+  --pb-ok:#17694a; --pb-ok-soft:#e6f5ee;
+  --pb-warn:#7a4a00; --pb-warn-soft:#fff3d6;
+  --pb-urgent:#9f1d24; --pb-urgent-soft:#fdeaea; --pb-urgent-fill:#b3262e; --pb-urgent-fill-ink:#ffffff;
+  --pb-info:#1d4f7c; --pb-info-soft:#e8f1fb;
+  --pb-neutral:#4a5563; --pb-neutral-soft:#eef0f3;
+  --pb-shadow:0 1px 2px rgba(25,31,40,.04), 0 4px 14px rgba(25,31,40,.05);
+  max-width:100%; box-sizing:border-box; color:var(--pb-ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;
+  font-size:14px; line-height:1.5; overflow-wrap:anywhere; word-break:break-word; text-align:left;
+}
+/* ── 토큰 (다크) ───────────────────────────────── */
+html[data-theme="dark"] .pb-root,
+[data-theme="dark"] .pb-root{
+  --pb-surface:#161d26; --pb-surface-2:#1e2733; --pb-line:#2c3847; --pb-field-line:#6b7b90; --pb-check-line:#5c6b7e;
+  --pb-ink:#e8edf3; --pb-sub:#b9c4d1; --pb-muted:#9aa7b8;
+  --pb-primary:#ff9eb4; --pb-primary-soft:#3a2029; --pb-primary-fill:#d2335c; --pb-primary-ink:#ffffff;
+  --pb-ok:#6fe3b8; --pb-ok-soft:#12302a;
+  --pb-warn:#ffd27a; --pb-warn-soft:#3a2c10;
+  --pb-urgent:#ffb3b3; --pb-urgent-soft:#3d1a1e; --pb-urgent-fill:#ffb3b3; --pb-urgent-fill-ink:#2a0d10;
+  --pb-info:#9ecbff; --pb-info-soft:#152a40;
+  --pb-neutral:#b9c4d1; --pb-neutral-soft:#222c39;
+  --pb-shadow:0 1px 2px rgba(0,0,0,.32), 0 6px 18px rgba(0,0,0,.34);
+}
+
+.pb-root, .pb-root *, .pb-root *::before, .pb-root *::after{box-sizing:border-box}
+/* :where() 로 특이성을 0으로 낮춰 — 컴포넌트 클래스(.pb-btn-primary 등)의 color·font 가 이기도록 한다 */
+.pb-root :where(button, input, select, textarea){font-family:inherit;font-size:inherit;color:inherit}
+.pb-root button{cursor:pointer}
+.pb-root [hidden]{display:none !important}
+.pb-root :focus-visible{outline:2px solid var(--pb-primary);outline-offset:2px}
+.pb-root h4{margin:0}
+
+/* ── 공통 ─────────────────────────────────────── */
+.pb-sec-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin:0 2px 8px}
+.pb-sec-title{font-size:15.5px;font-weight:800;letter-spacing:-.02em;color:var(--pb-ink);min-width:0}
+.pb-sec-sub{font-size:12px;font-weight:600;color:var(--pb-muted);min-width:0}
+.pb-spacer{flex:1 1 auto}
+.pb-hint{margin:6px 2px 0;font-size:12px;color:var(--pb-muted)}
+.pb-lbl{display:block;font-size:12px;font-weight:700;color:var(--pb-sub);margin:0 0 4px}
+.pb-lbl small{font-weight:600;color:var(--pb-muted);font-size:11px}
+.pb-req{color:var(--pb-urgent);font-weight:800}
+
+.pb-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:42px;padding:0 16px;border-radius:12px;border:1px solid var(--pb-line);background:var(--pb-surface-2);color:var(--pb-ink);font-size:13.5px;font-weight:700;line-height:1.2;white-space:nowrap;transition:background .12s, transform .05s}
+.pb-btn:active{transform:scale(.98)}
+.pb-btn-sm{min-height:40px;padding:0 12px;font-size:13px;border-radius:11px}
+.pb-btn-primary{background:var(--pb-primary-fill);border-color:var(--pb-primary-fill);color:var(--pb-primary-ink)}
+.pb-btn-danger{background:var(--pb-urgent-soft);border-color:var(--pb-urgent-soft);color:var(--pb-urgent)}
+.pb-iconbtn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border:0;border-radius:10px;background:transparent;color:var(--pb-sub);font-size:15px;line-height:1}
+.pb-iconbtn:hover{background:var(--pb-surface-2)}
+.pb-chip{display:inline-flex;align-items:center;gap:3px;min-height:36px;padding:0 11px;border-radius:999px;border:1px solid var(--pb-line);background:var(--pb-surface-2);color:var(--pb-sub);font-size:12.5px;font-weight:700;white-space:nowrap}
+.pb-chip b{font-weight:800;font-variant-numeric:tabular-nums}
+.pb-chip.is-on{background:var(--pb-primary-fill);border-color:var(--pb-primary-fill);color:var(--pb-primary-ink)}
+.pb-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+
+.pb-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 12px;border:1px dashed var(--pb-line);border-radius:14px;background:var(--pb-surface-2);text-align:center}
+.pb-empty-ico{font-size:28px;line-height:1.2}
+.pb-empty-t{font-size:14px;font-weight:700;color:var(--pb-ink)}
+.pb-empty-sub{font-size:12.5px;color:var(--pb-muted);font-weight:500;line-height:1.45}
+
+.pb-input, .pb-select{width:100%;min-width:0;min-height:42px;padding:0 11px;border-radius:11px;border:1.5px solid var(--pb-field-line);background:var(--pb-surface);color:var(--pb-ink);font-size:13.5px;outline:none}
+.pb-input::placeholder{color:var(--pb-muted);opacity:1}
+.pb-input:focus, .pb-select:focus{border-color:var(--pb-primary);box-shadow:0 0 0 3px var(--pb-primary-soft)}
+.pb-select{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%237b8695' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;text-overflow:ellipsis}
+
+/* ── 진행률 바 (짐 싸기 · 공통 .pb-prog) ─────────── */
+.pb-prog{margin:0 0 10px;padding:10px 12px;border:1px solid var(--pb-line);border-radius:14px;background:var(--pb-surface-2)}
+.pb-prog-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.pb-prog-text{font-size:13px;font-weight:800;color:var(--pb-ink)}
+.pb-prog-pct{font-size:13px;font-weight:800;color:var(--pb-sub);font-variant-numeric:tabular-nums}
+.pb-prog-bar{position:relative;height:10px;border-radius:999px;background:var(--pb-surface);border:1px solid var(--pb-line);overflow:hidden}
+.pb-prog-bar>i{display:block;height:100%;border-radius:999px;background:var(--pb-primary-fill);transition:width .25s ease}
+
+/* ── ① 🧳 여행 짐 싸기 ─────────────────────────── */
+.pb-pack{padding:0}
+.pb-pack-filter{font-size:12px}
+.pb-pack-prog{margin-bottom:10px}
+.pb-pack-filters{margin-top:8px}
+.pb-pack-body{min-width:0}
+.pb-pack-tpls{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.pb-pack-tpl{flex:1 1 auto;min-width:0}
+.pb-pack-copy{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;margin:0 0 4px}
+.pb-pack-copy .pb-lbl{flex:1 1 100%;margin-bottom:0}
+.pb-pack-copy .pb-select{flex:1 1 150px;width:auto}
+.pb-pack-copy-empty{margin-bottom:2px}
+.pb-pack-cat{margin:0 0 10px;border:1px solid var(--pb-line);border-radius:14px;background:var(--pb-surface);overflow:hidden}
+.pb-pack-cathead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:var(--pb-surface-2);border-bottom:1px solid var(--pb-line)}
+.pb-pack-cattitle{font-size:12.5px;font-weight:800;color:var(--pb-ink);min-width:0}
+.pb-pack-catmeta{font-size:11.5px;font-weight:700;color:var(--pb-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pb-pack-list{list-style:none;margin:0;padding:0}
+.pb-pack-row{display:flex;align-items:flex-start;gap:8px;padding:8px 8px 8px 10px;border-bottom:1px solid var(--pb-line);min-width:0}
+.pb-pack-row:last-child{border-bottom:0}
+.pb-check{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;margin-top:-2px;padding:0;border-radius:9px;border:2px solid var(--pb-check-line);background:var(--pb-surface);color:var(--pb-primary-ink);font-size:16px;font-weight:900;line-height:1}
+.pb-check.on{background:var(--pb-primary-fill);border-color:var(--pb-primary-fill);color:var(--pb-primary-ink)}
+.pb-pack-text{flex:1 1 auto;min-width:0;padding-top:3px;font-size:13.5px;font-weight:600;color:var(--pb-ink);line-height:1.4;overflow-wrap:anywhere}
+.pb-pack-row.is-done .pb-pack-text{color:var(--pb-sub);text-decoration:line-through}
+.pb-owner{flex:none;display:inline-flex;align-items:center;align-self:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;line-height:1.5;white-space:nowrap}
+.pb-owner-common{background:var(--pb-neutral-soft);color:var(--pb-neutral)}
+.pb-owner-seungmin{background:var(--pb-info-soft);color:var(--pb-info)}
+.pb-owner-gyoyeong{background:var(--pb-primary-soft);color:var(--pb-primary)}
+.pb-pack-del{align-self:center;width:32px;height:32px;font-size:13px}
+.pb-pack-add{margin:10px 0 0;padding:10px;border:1px solid var(--pb-line);border-radius:14px;background:var(--pb-surface-2)}
+.pb-pack-addtext{margin-bottom:6px}
+.pb-pack-addrow{display:flex;flex-wrap:wrap;gap:6px}
+.pb-pack-addrow .pb-select{flex:1 1 96px;width:auto}
+.pb-pack-addowner{flex:0 1 84px}
+.pb-pack-addbtn{flex:1 1 80px;padding:0 10px}
+
+/* ── ② 🏨 예약 정보 전용 카드 ───────────────────── */
+.pb-book{padding:0}
+.pb-book-list{display:flex;flex-direction:column;gap:8px}
+.pb-book-card{position:relative;min-width:0;padding:10px 12px 11px;border:1.5px solid var(--pb-line);border-radius:16px;background:var(--pb-surface);box-shadow:var(--pb-shadow)}
+.pb-book-card.pb-book-stay{border-left:4px solid var(--pb-info)}
+.pb-book-card.pb-book-flight{border-left:4px solid var(--pb-primary)}
+.pb-book-card.pb-book-car{border-left:4px solid var(--pb-ok)}
+.pb-book-card.pb-book-dining{border-left:4px solid var(--pb-warn)}
+.pb-book-card.pb-book-ticket{border-left:4px solid var(--pb-info)}
+.pb-book-card.pb-book-other{border-left:4px solid var(--pb-neutral)}
+.pb-book-card.is-urgent{border-color:var(--pb-urgent-fill);box-shadow:0 0 0 2px var(--pb-urgent-soft)}
+.pb-book-card.is-past{background:var(--pb-surface-2)}
+.pb-book-card.is-editing{padding:12px}
+.pb-book-editwrap{min-width:0}
+.pb-book-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.pb-book-type{display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:999px;background:var(--pb-surface-2);color:var(--pb-sub);font-size:11.5px;font-weight:800;white-space:nowrap}
+.pb-book-top .pb-iconbtn{width:34px;height:34px;font-size:14px}
+.pb-book-title{margin:4px 0 2px;font-size:15px;font-weight:800;letter-spacing:-.01em;color:var(--pb-ink);line-height:1.35;overflow-wrap:anywhere}
+.pb-book-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;font-weight:600;color:var(--pb-sub);line-height:1.45}
+.pb-book-meta>span{min-width:0;overflow-wrap:anywhere}
+.pb-book-amt{font-weight:800;color:var(--pb-ink);font-variant-numeric:tabular-nums}
+.pb-book-no{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:7px;padding:6px 8px;border-radius:11px;background:var(--pb-surface-2);border:1px solid var(--pb-line);min-width:0}
+.pb-book-nolbl{flex:none;font-size:11px;font-weight:800;color:var(--pb-muted)}
+.pb-book-nocode{flex:1 1 80px;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:700;color:var(--pb-ink);letter-spacing:.01em;overflow-wrap:anywhere;word-break:break-all;user-select:all;-webkit-user-select:all}
+.pb-copybtn{flex:none;min-height:34px;padding:0 12px;border:1px solid var(--pb-primary-soft);border-radius:10px;background:var(--pb-primary-soft);color:var(--pb-primary);font-size:12px;font-weight:800;white-space:nowrap}
+.pb-copybtn.is-copied{background:var(--pb-ok-soft);border-color:var(--pb-ok-soft);color:var(--pb-ok)}
+.pb-book-memo{margin:6px 0 0;font-size:12.5px;color:var(--pb-sub);line-height:1.45;overflow-wrap:anywhere}
+.pb-book-links{margin-top:6px}
+.pb-book-link{display:inline-flex;align-items:center;min-height:32px;font-size:12.5px;font-weight:800;color:var(--pb-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.pb-book-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;padding:8px;border-radius:11px;background:var(--pb-urgent-soft)}
+.pb-book-confirmtxt{flex:1 1 120px;min-width:0;font-size:12.5px;font-weight:700;color:var(--pb-urgent)}
+.pb-book-foot{margin-top:10px}
+.pb-book-addbtn{width:100%}
+.pb-book-addwrap{margin-bottom:8px}
+
+/* 취소 마감 D-Day 배지 — 임박(urgent)은 꽉 찬 경고색, 지남(past)은 차분한 회색 */
+.pb-dday{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800;line-height:1.5;white-space:nowrap;letter-spacing:-.01em}
+.pb-dday-txt{font-weight:800}
+.pb-dday-urgent{background:var(--pb-urgent-fill);color:var(--pb-urgent-fill-ink)}
+.pb-dday-soon{background:var(--pb-warn-soft);color:var(--pb-warn)}
+.pb-dday-normal{background:var(--pb-info-soft);color:var(--pb-info)}
+.pb-dday-past{background:var(--pb-neutral-soft);color:var(--pb-neutral)}
+
+/* 인라인 추가·수정 폼 */
+.pb-book-form{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pb-book-addwrap .pb-book-form{padding:10px;border:1px solid var(--pb-line);border-radius:14px;background:var(--pb-surface-2)}
+.pb-form-row{min-width:0}
+.pb-form-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pb-form-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.pb-form-actions .pb-btn{flex:1 1 90px}
+.pb-form-err{margin:0;padding:7px 10px;border-radius:10px;background:var(--pb-urgent-soft);color:var(--pb-urgent);font-size:12.5px;font-weight:700}
+
+/* ── ③ ⑩ 🧾 영수증 · 티켓 · 바우처 분류 ─────────── */
+.pb-rcpt{padding:0}
+.pb-rcpt-body{min-width:0}
+.pb-rcpt-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.pb-rcpt-tab{display:inline-flex;align-items:center;gap:4px;min-height:38px;padding:0 11px;border-radius:999px;border:1px solid var(--pb-line);background:var(--pb-surface-2);color:var(--pb-sub);font-size:12.5px;font-weight:800;white-space:nowrap}
+.pb-rcpt-tab b{font-weight:800;font-variant-numeric:tabular-nums}
+.pb-rcpt-tab.is-on{background:var(--pb-primary-fill);border-color:var(--pb-primary-fill);color:var(--pb-primary-ink)}
+.pb-rcpt-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pb-rcpt-card{display:flex;flex-direction:column;min-width:0;border:1.5px solid var(--pb-line);border-radius:14px;background:var(--pb-surface);overflow:hidden;box-shadow:var(--pb-shadow)}
+.pb-rcpt-thumb{display:block;width:100%;aspect-ratio:1 / 1;padding:0;border:0;border-bottom:1px solid var(--pb-line);background:var(--pb-surface-2);overflow:hidden}
+.pb-rcpt-img{display:block;width:100%;height:100%;object-fit:cover}
+.pb-rcpt-noimg{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:30px;color:var(--pb-muted)}
+.pb-rcpt-info{display:flex;flex-direction:column;gap:4px;min-width:0;padding:8px 9px 9px}
+.pb-rcpt-badge{display:inline-flex;align-items:center;gap:3px;align-self:flex-start;max-width:100%;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:800;line-height:1.5;white-space:nowrap}
+.pb-rcpt-badge-receipt{background:var(--pb-ok-soft);color:var(--pb-ok)}
+.pb-rcpt-badge-ticket{background:var(--pb-info-soft);color:var(--pb-info)}
+.pb-rcpt-badge-voucher{background:var(--pb-primary-soft);color:var(--pb-primary)}
+.pb-rcpt-badge-none{background:var(--pb-neutral-soft);color:var(--pb-neutral)}
+.pb-rcpt-manual{display:inline-block;margin-left:3px;padding:0 5px;border-radius:6px;background:var(--pb-surface);color:var(--pb-ink);font-style:normal;font-size:10.5px;font-weight:800}
+.pb-rcpt-name{font-size:12.5px;font-weight:700;color:var(--pb-ink);line-height:1.35;overflow-wrap:anywhere;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pb-rcpt-meta{font-size:11px;font-weight:500;color:var(--pb-muted);line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pb-rcpt-acts{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.pb-rcpt-toggle{flex:1 1 auto;min-width:0;min-height:36px;padding:0 8px;border:1px solid var(--pb-line);border-radius:10px;background:var(--pb-surface-2);color:var(--pb-primary);font-size:11.5px;font-weight:800;white-space:nowrap}
+.pb-rcpt-reset{flex:none;min-height:36px;padding:0 9px;border:1px solid var(--pb-primary-soft);border-radius:10px;background:var(--pb-primary-soft);color:var(--pb-primary);font-size:11.5px;font-weight:800;white-space:nowrap}
+
+/* ── 반응형 (390px 우선 · 넓으면 여유 있게) ───────── */
+@media (min-width:600px){
+  .pb-rcpt-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+}
+@media (max-width:480px){
+  .pb-form-grid3{grid-template-columns:1fr}
+  .pb-pack-addowner{flex:0 1 78px}
+  .pb-sec-title{font-size:15px}
+}
+@media (prefers-reduced-motion:reduce){
+  .pb-prog-bar>i, .pb-btn{transition:none}
+}

@@ -4615,3 +4615,26 @@ html[data-theme="light"] .d-tldate-chip.on{color:#a3203f;border-color:#f0a9b8;ba
   .d-tldate-in{font-size:11px;padding:0 4px}
   .d-tldate-chip{padding:0 7px;font-size:11px}
 }
+
+/* ═══════════════ v96 — 팩 A·B·C 9개 기능 통합 (features/pack-*.css 와 함께) ═══════════════ */
+.pa-wx-slot{margin:0 0 10px}
+.pa-nb-slot{margin:0 0 10px}
+.pa-nb-slot:empty{display:none}
+#pa-rv-slot{margin:0 0 10px}
+#pa-rv-slot:empty{display:none}
+.pb-mount-slot{margin:14px 0 0}
+#trip-pack-mount:empty,#trip-booking-mount:empty,#receipts-mount:empty{display:none}
+.d-pinssubtabs{margin-top:2px}
+.d-photomapview .d-pins-mapwrap{margin-top:2px}
+.d-trip-route-summary{margin:0 0 12px}
+.d-trip-route-summary[hidden]{display:none}
+.d-route-summary{margin:0 0 10px}
+.d-route-summary:empty{display:none}
+.d-receipts-modal{max-width:560px}
+.d-receipts-modal .pb-mount-slot{margin-top:0}
+.d-receipts-modal .d-hint{margin-top:12px}
+@media (max-width:400px){
+  .d-pinssubtabs button{padding:8px 11px;font-size:12px}
+}
+.d-receipts-hint{margin:12px 0 0;font-size:11.5px;font-weight:600;line-height:1.5;color:#4e5968}
+html[data-theme="dark"] .d-receipts-hint{color:var(--sub)}

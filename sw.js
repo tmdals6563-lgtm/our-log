@@ -12,7 +12,7 @@
  *   - 응답 본문이 JSON API(application/json)인 응답·no-store 응답·리다이렉트 응답은 캐시에 저장하지 않는다.
  *   - 기록·사진은 Supabase RPC(외부 호스트)로만 오가므로 이 캐시에는 절대 들어오지 않는다.
  */
-const SW_VERSION = 'v22';
+const SW_VERSION = 'v23';
 const CACHE_PREFIX = 'our-log-shell-';
 const CACHE_NAME = CACHE_PREFIX + SW_VERSION;
 
@@ -129,6 +129,19 @@ const PRECACHE_URLS = [
   './album.js',
   './notif.js',
   './date.js',
+  // v96 — 팩 A·B·C 9개 기능 모듈 (features/*.js · pack-*.css)
+  './features/pack-a.css',
+  './features/pack-b.css',
+  './features/pack-c.css',
+  './features/weather.js',
+  './features/revisit.js',
+  './features/nearby.js',
+  './features/packing.js',
+  './features/booking.js',
+  './features/receipts.js',
+  './features/photomap.js',
+  './features/triproute.js',
+  './features/wrapped.js',
 ];
 
 // 이 종류의 요청만 캐시 대상으로 삼는다(fetch() 로 만든 임의 요청·XHR 등은 건드리지 않음)

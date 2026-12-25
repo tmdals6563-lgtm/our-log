@@ -3260,11 +3260,12 @@
     /* v67 — 트리플식 날짜별 미니 지도: 선택한 DAY(또는 단일 날짜 여행)의 좌표가 1개 이상일 때 타임라인 위에 콤팩트 카드로 */
     /* v68 — 실제 카카오 지도 + 전체 탭도 표시(전체는 날짜순 연속 번호 ①→②) */
     const dayMap = trRec ? tripDayMapHTML(parentId, multiDay ? (dayVal !== 'all' ? dayVal : 'all') : (dates[0] || parentStart)) : '';
+    const routeSummary = trRec ? `<div class="d-trip-route-summary" id="trip-route-summary" data-parent-kind="trip" data-parent-id="${esc(parentId)}"></div>` : ''; // v96 — 🧭 동선·이동 거리 요약(features/triproute.js)
     if (!multiDay) {
       const rowsHtml = renderRows(timelineEntriesAll(parentId));
       const ovAll = overlapOf(dates[0] || parentStart);
       const ovHtml = ovAll.total > 0 ? `<div class="d-sub-daywarnrow" id="sub-daywarn-single" role="status"><span class="d-sub-daywarn" id="sub-daywarn">⚠️ 시간 겹침 약 ${ovAll.total}분</span></div>` : '';
-      return { pills, sortBar: '', preview, list, gaps, nextId, html: `${dayMap}${ovHtml}<div class="d-sub-tl${trRec ? ' d-sub-tl-triple' : ''}" id="sub-timeline-${esc(parentId)}">${rowsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
+      return { pills, sortBar: '', preview, list, gaps, nextId, html: `${dayMap}${routeSummary}${ovHtml}<div class="d-sub-tl${trRec ? ' d-sub-tl-triple' : ''}" id="sub-timeline-${esc(parentId)}">${rowsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
     }
     /* v57 — 여러 날 여행: 날짜(DAY)별 섹션 헤더 + 오른쪽 컴팩트 「＋ 추가」.
        v59 — 숙소(kind:stay)도 체크인 날 타임라인 안에, 체크아웃 날엔 작은 체크아웃 표기로 합쳐 보여 준다. */
@@ -3288,7 +3289,7 @@
           ${entries.length ? `<div class="d-sub-dayitems">${rowsHtml}</div>` : rowsHtml}
         </section>`;
     }).join('');
-    return { pills, sortBar: '', preview, list, gaps, nextId, html: `${dayMap}<div class="d-sub-tl d-sub-tl-days${trRec ? ' d-sub-tl-triple' : ''}" id="sub-timeline-${esc(parentId)}">${groupsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
+    return { pills, sortBar: '', preview, list, gaps, nextId, html: `${dayMap}${routeSummary}<div class="d-sub-tl d-sub-tl-days${trRec ? ' d-sub-tl-triple' : ''}" id="sub-timeline-${esc(parentId)}">${groupsHtml}</div>${outHtml}${hasSeg ? `<div class="d-trip-note" id="sub-trip-note">${esc(TRIP_SEG_NOTE)}</div>` : ''}` };
   }
   function planModeBodyHTML(kind, pid) {
     const all = planSubsFor(pid);
@@ -3536,9 +3537,11 @@
             </div>
           </div>
         </div>
+        <div class="pa-wx-slot" id="pa-wx-slot" hidden></div>
         ${photosHtml}
         ${placeHtml}
         ${rateHtml}
+        <div id="pa-rv-slot"></div>
         ${factsHtml}
         ${memoHtml}
         <div class="modal-foot d-pv-foot">
@@ -4283,6 +4286,9 @@
     mapMode: 'color',             // v70 — 지도 보기 전환: 'color'(🎨 색칠 지도) | 'pins'(📍 다녀온 핀)
     pinsFilter: 'all',            // v70 — 📍 다녀온 핀 유형 필터: 'all'|'trip'|'food'|'cafe'|'daily'
     pinsSelected: null,           // v70 — 📍 다녀온 핀에서 고른 핀 id (하단 미니 카드)
+    pinsSub: 'pins',              // v96 — 📍 다녀온 핀 안 보기: 'pins'(핀 지도) | 'photomap'(📷 포토맵)
+    wrapped: null,                // v96 — 🎁 결산 카드 미리보기 상태 { period, year, month, dark }
+    receiptsTab: 'all',           // v96 — 🧾 영수증·티켓·바우처 분류 필터 탭
     tripDraft: null,              // 🧳 여행 만들기·수정 초안
     placeBack: null,              // v38 — 🍽️ 맛집 수정 폼을 닫을 때 돌아갈 맛집 상세 {type:'view', id, from, tripId} · 새 추가면 null(맛집 탭)
     memBack: null,                // v47 — 기록 수정 폼을 닫을 때 돌아갈 기록 상세(mem-view) 또는 여행 상세(trip-view)
@@ -5057,10 +5063,15 @@
     try { document.body.classList.toggle('d-selmode', !!S.selMode); } catch (e) { }
     hydratePhotos(app);
     // v70 — 📍 다녀온 핀 모드면 지도 탭 렌더 뒤 카카오 지도 핀을 붙인다(다른 화면으로 가면 정리)
-    if (mapActive() && S.mapMode === 'pins') mountPinsMap(); else clearPinsMap();
+    /* v96 — 📍 다녀온 핀 | 📷 포토맵 전환 (features/photomap.js) */
+    if (mapActive() && S.mapMode === 'pins') {
+      if ((S.pinsSub || 'pins') === 'photomap') { clearPinsMap(); mountPhotoMap(); }
+      else { clearPhotoMap(); mountPinsMap(); }
+    } else { clearPinsMap(); clearPhotoMap(); }
     if (mapActive()) scheduleDetailLabels();
     // 공유 비밀번호로 처음 열었는데 이 기기에서 고른 사용자가 없으면 ‘누구로 기록할까요?’ 선택 화면
     if (!S.activeUserKey && !S.modal) S.modal = { type: 'user-select' };
+    try { packANearbyRefresh(); } catch (e) { }   // v96 팩 A 📍 — 타임라인일 때만 현재 위치 기준 반경 500m 배너
     renderModal();
   }
 
@@ -6524,10 +6535,11 @@
     const c = mapCounts();
     const step = (S.mapStep === 2 && S.mapSido && S.mapSido !== OVERSEAS && SIDO_SET.has(S.mapSido)) ? 2 : 1;
     const mode = S.mapMode === 'pins' ? 'pins' : 'color';
+    const pinsSub = (S.pinsSub === 'photomap') ? 'photomap' : 'pins'; // v96 — 핀 지도 | 📷 포토맵
     /* v91 — 1↔2단계 들어오는 페이드·스케일(한 번만 소비) · 보기 탭 전환 페이드 */
     mapStepAnimCls = S.mapAnim === 'fwd' ? ' d-mapstep-fwd' : S.mapAnim === 'back' ? ' d-mapstep-back' : '';
     S.mapAnim = '';
-    const body = mode === 'pins' ? pinsViewHTML() : `${mapStatsHTML(c)}${step === 2 ? detailMapCardHTML(c) : mapStep1HTML(c)}${wishListHTML(c)}`;
+    const body = mode === 'pins' ? `${pinsSubTabsHTML(pinsSub)}${pinsSub === 'photomap' ? photomapViewHTML() : pinsViewHTML()}` : `${mapStatsHTML(c)}${step === 2 ? detailMapCardHTML(c) : mapStep1HTML(c)}${wishListHTML(c)}`;
     mapStepAnimCls = '';
     const paneAnim = S.mapModeAnim ? ' d-mappane-anim' : '';
     S.mapModeAnim = false;
@@ -8107,6 +8119,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <p class="d-set-desc">모든 기록·맛집·카페·여행·세부 일정의 사진을 최신순 3열 격자로 모아 봐요. 유형·연도·월로 골라 보고 사진을 누르면 그 기록이 바로 열려요.</p>
         <button class="btn btn-primary btn-sm" type="button" data-act="album-open" id="set-album-open-btn">🖼️ 사진 앨범 열기</button>
       </section>
+      <section class="card d-set-card" id="set-receipts-card">
+        <div class="d-set-head"><h3>🧾 영수증 · 티켓 · 바우처 분류</h3></div>
+        <p class="d-set-desc">사진 앨범의 사진을 기록 제목·메모·유형으로 자동 분류해 골라 봐요. 영수증·티켓·바우처 탭으로 나뉘고, 잘못 분류된 사진은 「분류 바꾸기」로 직접 바꿀 수 있어요(직접 지정은 이 기기에만 저장).</p>
+        <button class="btn btn-primary btn-sm" type="button" data-act="receipts-open" id="set-receipts-open-btn">🧾 영수증·티켓·바우처 보기</button>
+      </section>
+      <section class="card d-set-card" id="set-wrapped-card">
+        <div class="d-set-head"><h3>🎁 결산 카드 (올해의 우리 · 월간)</h3></div>
+        <p class="d-set-desc">한 해 또는 한 달 동안 함께한 날·여행·맛집·사진을 인스타 스토리(1080×1920) 카드 한 장으로 모아 PNG로 저장하거나 공유해요. 라이트/다크 테마를 골라 미리 볼 수 있어요.</p>
+        <button class="btn btn-primary btn-sm" type="button" data-act="wrapped-open" id="set-wrapped-open-btn">🎁 결산 카드 보기</button>
+      </section>
       <section class="card d-set-card" id="set-stats-card">
         <div class="d-set-head"><h3>📊 우리의 한 해 통계</h3></div>
         <p class="d-set-desc">그동안 남긴 기록·사진·다녀온 시·도와 월별 기록을 한눈에 모아 봐요.</p>
@@ -9275,6 +9297,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </details>
           ${tripSubSectionHTML(m)}
           ${chkSecHtml}
+          <div class="pb-mount-slot" id="trip-pack-mount" data-pb-mount="packing"></div>
+          <div class="pb-mount-slot" id="trip-booking-mount" data-pb-mount="booking"></div>
           ${tripAddSheetHTML(m, t)}
           ${tripGalBarHTML(m)}
           ${tripBulkPickHTML(m)}
@@ -9773,6 +9797,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (S.memView === 'trip' || S.memView === 'map') return tripViewHTML();
     const banners = homeBannersHTML();
     const shiftBanner = shiftBannerHTML();
+    const nearbySlot = `<div id="pa-nb-slot" class="pa-nb-slot"></div>`; // v96 팩 A 📍 — 반경 500m 추억 배너 슬롯
 
     let body;
     if (!timelineTotal) {
@@ -9799,7 +9824,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     // v35: 숨은 사진·카메라 input 은 shellHTML() 로 이동(어느 탭에서도 FAB 메뉴가 동작)
     // v66 — 여행 배너도 homeBannersHTML() 안으로 들어가 우선순위 1개 + 접기 토글로 함께 묶인다
-    return `${heroHTML()}${shiftBanner}${banners}${body}`;
+    return `${heroHTML()}${shiftBanner}${banners}${nearbySlot}${body}`;
   }
 
   /* ═══════════════ 📊 우리의 한 해 통계 ═══════════════
@@ -10563,6 +10588,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     S.quickDraft = null; S.sortPreview = null; S.pp = {}; // v52
     S.tripConvert = null; S.tripPick = null; // v53
     if (S.modal && S.modal.type === 'trip-view') tripScrollClear(S.modal.id); // v76
+    wrappedCardSeq++; // v96 — 결산 카드 미리보기 비동기 그리기 무효화
     S.modal = null;
     histLastKey = '';
     renderModal();
@@ -10594,6 +10620,343 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <button type="button" class="d-userselect-btn" data-act="pick-active-user" data-val="gyoyeong" id="pick-user-gyoyeong"><span class="ico" aria-hidden="true">💗</span><b>교영</b><small>교영으로 기록하기</small></button>
       </div>
     </div></div>`;
+  }
+
+  /* ═══════════════ v96 — 팩 A·B·C 9개 기능(features/*.js) 연결 헬퍼 ═══════════════
+     · window.OurLog* 모듈이 있을 때만 동작하고, 없거나 실패하면 기존 화면을 그대로 둔다.
+     · DB 스키마·RPC 변경 0 · 쓰기 0 (짐 싸기·예약·영수증 수동 분류만 이 기기 localStorage). */
+
+  /* ── 팩 A ⑥ 방문 이력 — 장소 목록 (맛집 탭 + 통합 기록의 맛집·카페 유형) ── */
+  function packAVisitPlaces() {
+    if (!window.OurLogRevisit) return [];
+    const out = [];
+    (S.data.places || []).forEach(m => {
+      const p = placeParse(m);
+      const rs = placeRateSummary(m.id);
+      out.push({
+        id: m.id, title: m.title, date: memoryDate(m),
+        rating: rs && rs.count ? rs.avg : (p.rating || 0),
+        memo: p.review || p.memo || '', author: m.author_label || '',
+        lat: m.lat, lng: m.lng, cat: p.cat,
+      });
+    });
+    (S.data.memories || []).forEach(m => {
+      const rt = recordTypeOf(m);
+      if (rt !== '맛집' && rt !== '카페') return;
+      const x = memExtra(m);
+      out.push({
+        id: m.id, title: m.title, date: memoryDate(m), rating: x.rating || 0,
+        memo: x.review || memMemoText(m) || '', author: m.author_label || '',
+        lat: m.lat, lng: m.lng, cat: x.cat,
+      });
+    });
+    return out;
+  }
+  /* 방문 이력 행 클릭 → 그 방문 기록(맛집 place-view · 기록 mem-view) 열기 */
+  function openByAnyId(id) {
+    const pid = String(id || ''); if (!pid) return;
+    if ((S.data.places || []).some(x => x.id === pid)) {
+      S.modal = { type: 'place-view', id: pid, photoIdx: 0, zoom: false, from: 'revisit', tripId: null }; pushHist('modal:revisit-view'); renderModal();
+    } else if ((S.data.memories || []).some(x => x.id === pid)) {
+      S.modal = { type: 'mem-view', id: pid, photoIdx: 0, zoom: false, from: 'revisit' }; pushHist('modal:revisit-view'); renderModal();
+    }
+  }
+
+  /* ── 팩 A 📍 반경 500m 추억 찾기 (위치는 저장·전송하지 않는다) ── */
+  let packANearbyBusy = false;
+  function packANearbyRecords() {
+    const all = (window.OurLogPins && window.OurLogPins.entries) ? window.OurLogPins.entries() : [];
+    return all.filter(e => e && e.coords && e.coords.lat != null && e.coords.lng != null)
+      .map(e => ({ id: e.id, kind: e.kind, type: e.type, title: e.title, date: e.date, rating: e.rating, parentId: e.parentId || '', coords: e.coords }));
+  }
+  async function packANearbyRefresh() {
+    if (!window.OurLogNearby || packANearbyBusy || S.memView !== 'timeline') return;
+    const slot = document.getElementById('pa-nb-slot'); if (!slot) return;
+    const recs = packANearbyRecords();
+    if (!recs.length) { slot.innerHTML = ''; return; }
+    packANearbyBusy = true;
+    try {
+      const res = await window.OurLogNearby.nearbyAtCurrentPosition(recs, { radiusM: 500 });
+      const s2 = document.getElementById('pa-nb-slot'); if (!s2) return;
+      if (!res.ok || !res.items.length) { s2.innerHTML = ''; return; }
+      s2.innerHTML = window.OurLogNearby.bannerHTML(res.items, (items) => window.OurLogNearby.showModal(items, packAOpenNearbyItem));
+    } catch (e) { } finally { packANearbyBusy = false; }
+  }
+  function packAOpenNearbyItem(it) {
+    if (!it || !it.id) return;
+    const id = String(it.id);
+    if ((S.data.places || []).some(x => x.id === id)) {
+      S.modal = { type: 'place-view', id, photoIdx: 0, zoom: false, from: 'nearby', tripId: null }; pushHist('modal:nearby-view'); renderModal(); return;
+    }
+    if ((S.data.memories || []).some(x => x.id === id)) {
+      S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false, from: 'nearby' }; pushHist('modal:nearby-view'); renderModal(); return;
+    }
+    if ((S.data.subs || []).some(x => x.id === id)) {
+      const rec = (S.data.subs || []).find(x => x.id === id);
+      const pid = subParse(rec).parentId || it.parentId || '';
+      if (pid) { S.modal = { type: 'trip-view', id: pid, from: 'nearby' }; pushHist('modal:nearby-view'); renderModal(); }
+      return;
+    }
+    if ((S.data.trips || []).some(x => x.id === id)) {
+      S.modal = { type: 'trip-view', id, from: 'nearby' }; pushHist('modal:nearby-view'); renderModal();
+    }
+  }
+
+  /* ── 팩 C ⑦ 포토맵 — 다녀온 핀 안에서 📍 핀 지도 ↔ 📷 포토맵 전환 ── */
+  function pinsSubTabsHTML(sub) {
+    const s = sub === 'photomap' ? 'photomap' : 'pins';
+    return `<div class="d-mapmode d-viewtoggle d-pinssubtabs" id="pins-sub-tabs" role="group" aria-label="핀 지도 보기 전환">
+        <button type="button" class="${s === 'pins' ? 'on' : ''}" data-act="pins-sub" data-val="pins" id="pins-sub-pins" aria-pressed="${s === 'pins'}">📍 핀 지도</button>
+        <button type="button" class="${s === 'photomap' ? 'on' : ''}" data-act="pins-sub" data-val="photomap" id="pins-sub-photomap" aria-pressed="${s === 'photomap'}">📷 포토맵</button>
+      </div>`;
+  }
+  function photomapPoints() {
+    const out = [];
+    (S.data.memories || []).forEach(m => {
+      const c = placeRecordCoords(m); if (!c) return;
+      const rt = recordTypeOf(m);
+      out.push({ id: m.id, lat: c.lat, lng: c.lng, kind: rt === '맛집' ? 'food' : rt === '카페' ? 'cafe' : rt === '여행' ? 'trip' : 'daily', title: m.title || '기록', date: memoryDate(m), photos: recordPhotoList(m).map(p => p.id) });
+    });
+    (S.data.places || []).forEach(m => {
+      const c = placeRecordCoords(m); if (!c) return;
+      const p = placeParse(m);
+      out.push({ id: m.id, lat: c.lat, lng: c.lng, kind: p.cat === '카페' ? 'cafe' : 'food', title: m.title || '맛집', date: m.start_date || '', photos: recordPhotoList(m).map(ph => ph.id) });
+    });
+    (S.data.subs || []).forEach(m => {
+      const s = subParse(m); if (isCandSub(s)) return;
+      const c = subCoords(s, m); if (!c) return;
+      out.push({ id: m.id, lat: c.lat, lng: c.lng, kind: 'trip', title: s.title || m.title || '일정', date: s.date || '', photos: subPhotosOf(m, s).map(ph => ph.id) });
+    });
+    return out;
+  }
+  function photomapViewHTML() {
+    const n = photomapPoints().length;
+    return `<section class="d-pinsview d-photomapview" id="d-photomapview">
+        <div class="d-pins-head">
+          <div class="d-pins-headl"><h3 class="d-pins-title" id="photomap-title">📷 포토맵</h3><span class="d-pins-cnt" id="photomap-cnt">사진 마커 ${n}곳</span></div>
+        </div>
+        <div class="d-pins-mapwrap"><div class="d-pins-canvas" id="photomap-canvas" role="application" aria-label="사진 마커 지도 (포토맵)"><div class="d-pins-loading" id="photomap-loading"><span aria-hidden="true">🗺️</span> 지도를 불러오는 중…</div></div></div>
+        <div class="d-pins-hint" id="photomap-hint">사진이 있는 기록은 사진 썸네일 마커로, 사진이 없는 곳은 점 핀으로 보여요 · 마커를 누르면 그 기록이 열려요</div>
+      </section>`;
+  }
+  async function mountPhotoMap() {
+    const el = document.getElementById('photomap-canvas');
+    if (!el || !window.OurLogPhotoMap) return;
+    try { if (typeof loadKakaoMaps === 'function') await loadKakaoMaps().catch(() => false); } catch (e) { }
+    if (!document.body.contains(el)) return;
+    /* 카카오맵이 준비되면 「지도를 불러오는 중…」 자리표시자를 지우고 그린다(pins.js 와 같은 방식) */
+    try {
+      const km = window.kakao && window.kakao.maps;
+      if (km && typeof km.Map === 'function' && typeof km.LatLng === 'function' && typeof km.CustomOverlay === 'function') el.innerHTML = '';
+    } catch (e) { }
+    const pts = photomapPoints();
+    window.OurLogPhotoMap.mount(el, pts, {
+      level: 8,
+      dark: themeResolved() === 'dark',
+      photoUrl: (id, thumb) => photoUrl(id, thumb),
+      onTap: (c) => { const p0 = (c && c.points && c.points[0]) || null; if (p0 && p0.id) openAnyRecordById(p0.id); },
+    });
+    el.dataset.points = String(pts.length);
+  }
+  function clearPhotoMap() { if (window.OurLogPhotoMap) { try { window.OurLogPhotoMap.clear(); } catch (e) { } } }
+  function openAnyRecordById(id) {
+    const pid = String(id || ''); if (!pid) return false;
+    if ((S.data.places || []).some(x => x.id === pid)) {
+      S.modal = { type: 'place-view', id: pid, photoIdx: 0, zoom: false, from: 'photomap', tripId: null }; pushHist('modal:photomap-view'); renderModal(); return true;
+    }
+    if ((S.data.memories || []).some(x => x.id === pid)) {
+      S.modal = { type: 'mem-view', id: pid, photoIdx: 0, zoom: false, from: 'photomap' }; pushHist('modal:photomap-view'); renderModal(); return true;
+    }
+    if ((S.data.subs || []).some(x => x.id === pid)) {
+      const s = subParse((S.data.subs || []).find(x => x.id === pid));
+      const tid = s.parentId || '';
+      if (tid && (S.data.trips || []).some(x => x.id === tid)) openUniView('sub', pid, tid);
+      else { toast('이 일정이 속한 여행을 찾을 수 없어요', true); }
+      return true;
+    }
+    if ((S.data.trips || []).some(x => x.id === pid)) {
+      S.modal = { type: 'trip-view', id: pid, from: 'photomap' }; pushHist('modal:photomap-view'); renderModal(); return true;
+    }
+    return false;
+  }
+
+  /* ── 팩 C ② 여행 동선 지도 & 이동 거리 (features/triproute.js) ── */
+  function tripRouteInput(kind, id) {
+    const data = routeSpotsData(kind, id); if (!data) return [];
+    return data.spots.map(s => ({
+      id: s.id, day: s.date || '', order: s.order != null ? s.order : 0,
+      date: s.date || '', title: s.title, time: s.time || '',
+      lat: s.coords ? s.coords.lat : null, lng: s.coords ? s.coords.lng : null,
+    })).sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.order - b.order));
+  }
+  function tripRouteFilteredInput(kind, id, day) {
+    const list = tripRouteInput(kind, id);
+    if (!day || day === 'all') return list;
+    return list.filter(s => String(s.date || '') === String(day));
+  }
+  function fillTripRouteSummary() {
+    const trs = document.getElementById('trip-route-summary'); if (!trs) return;
+    const W = window.OurLogTripRoute; if (!W) return;
+    const pk = trs.dataset.parentKind || 'trip', pid = trs.dataset.parentId || '';
+    const input = pid ? tripRouteInput(pk, pid) : [];
+    if (!input.length) { trs.hidden = true; trs.innerHTML = ''; return; }
+    trs.hidden = false;
+    trs.innerHTML = W.cardHTML(W.computeDayRoutes(input), { title: '동선 요약 · 이동 거리' });
+  }
+  function fillRouteModalSummary() {
+    const rms = document.getElementById('route-map-summary'); if (!rms) return;
+    const W = window.OurLogTripRoute; if (!W || !S.routeDraft) return;
+    const input = tripRouteFilteredInput(S.routeDraft.parentKind, S.routeDraft.parentId, S.routeDraft.day);
+    if (!input.length) { rms.innerHTML = ''; return; }
+    rms.innerHTML = W.cardHTML(W.computeDayRoutes(input), { title: (S.routeDraft.parentTitle ? S.routeDraft.parentTitle + ' · ' : '') + '동선 요약' });
+  }
+  /* 여행 상세 모달(trip-view)의 짐 싸기·예약 카드 + 동선 요약, 동선 지도 모달(route-map)의 요약 */
+  function mountTripExtras() {
+    if (!S.modal) return;
+    if (S.modal.type === 'trip-view' && document.getElementById('trip-view-modal')) {
+      const trRec = (S.data.trips || []).find(x => x.id === S.modal.id);
+      if (trRec) {
+        const packEl = document.getElementById('trip-pack-mount');
+        if (packEl && window.OurLogPacking) {
+          window.OurLogPacking.mount(packEl, trRec.id, {
+            trips: (S.data.trips || []).map(t => ({ id: t.id, title: t.title })),
+            toast: (msg, isErr) => toast(msg, isErr),
+            onChange: () => { },
+          });
+        }
+        const bookEl = document.getElementById('trip-booking-mount');
+        if (bookEl && window.OurLogBooking) {
+          window.OurLogBooking.mount(bookEl, trRec.id, {
+            today: todayKST(),
+            toast: (msg, isErr) => toast(msg, isErr),
+            onCopy: () => { },
+            onChange: () => { },
+          });
+        }
+      }
+    }
+    fillTripRouteSummary();
+    if (S.modal.type === 'route-map') fillRouteModalSummary();
+  }
+
+  /* ── 팩 C ① 올해의 우리 · 월간 결산 카드 (features/wrapped.js) ── */
+  function wrappedInput() {
+    const d = S.data || {};
+    const placeRating = m => { try { const rs = placeRateSummary(m.id); return (rs && rs.count) ? rs.avg : (Number(placeParse(m).rating) || 0); } catch (e) { return 0; } };
+    const main = mainDday ? mainDday() : null;
+    return {
+      today: todayKST(), ddayStart: (main && main.start_date) || '',
+      memories: (d.memories || []).map(m => ({ date: memoryDate(m), title: m.title, photos: recordPhotoList(m).map(p => p.id), rating: (memExtra(m) || {}).rating || 0, sido: m.sido, sigungu: m.sigungu, region: m.location })),
+      trips: (d.trips || []).map(m => { const t = tripParse(m); let c = 0; try { c = (tripCostTotal(m.id) || {}).total || 0; } catch (e) { } return { date: t.start || m.start_date || (m.created_at ? dateKey(m.created_at) : ''), title: m.title, photos: (m.photos || []).map(p => p && p.id).filter(Boolean), coverId: tripCoverPhotoId(m, t) || '', cost: c, sido: m.sido, sigungu: m.sigungu, region: t.region }; }),
+      places: (d.places || []).map(m => { const p = placeParse(m); return { date: m.start_date || (m.created_at ? dateKey(m.created_at) : ''), title: m.title, photos: recordPhotoList(m).map(x => x.id), rating: placeRating(m), want: p.status === 'want', sido: m.sido, sigungu: m.sigungu }; }),
+      subs: (d.subs || []).map(m => { const s = subParse(m); return { date: s.date || '', title: s.title, photos: (m.photos || []).map(p => p && p.id).filter(Boolean), sido: s.sido, sigungu: s.sigungu }; }),
+    };
+  }
+  function wrappedCtx() {
+    const W = window.OurLogWrapped; if (!W) return null;
+    const tk = todayKST();
+    const w = S.wrapped || (S.wrapped = { period: 'year', year: tk.slice(0, 4), month: Number(tk.slice(5, 7)), dark: themeResolved() === 'dark' });
+    if (!w.period) w.period = 'year';
+    if (!w.year) w.year = tk.slice(0, 4);
+    if (!w.month) w.month = Number(tk.slice(5, 7));
+    const input = wrappedInput();
+    const stats = W.computeStats(input, { period: w.period, year: w.year, month: w.month, today: input.today, ddayStart: input.ddayStart });
+    const years = [...new Set([tk.slice(0, 4), ...(S.data.memories || []).map(memoryYear).filter(Boolean), ...(S.data.places || []).map(m => String(m.start_date || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y)), ...(S.data.trips || []).map(m => String(tripParse(m).start || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y))])].sort().reverse();
+    return { w, stats, years };
+  }
+  function wrappedModalHTML() {
+    const W = window.OurLogWrapped; if (!W) return '';
+    const c = wrappedCtx(); if (!c) return '';
+    return W.modalHTML({ stats: c.stats, period: c.w.period, year: c.w.year, month: c.w.month, years: c.years, dark: c.w.dark });
+  }
+  let wrappedCardSeq = 0;
+  async function mountWrappedCard() {
+    const W = window.OurLogWrapped; if (!W || !S.modal || S.modal.type !== 'wrapped') return;
+    const c = document.getElementById('wrapped-canvas'); if (!c) return;
+    const ctx = wrappedCtx(); if (!ctx) return;
+    const w = ctx.w, stats = ctx.stats; const seq = ++wrappedCardSeq;
+    try { W.drawStory(c, stats, [], w.dark); c.dataset.ready = '1'; c.dataset.photos = '0'; } catch (e) { }
+    if (!stats.hasAny) return;
+    try {
+      const res = await W.prepareImages(stats.photoIds, (id) => photoUrl(id, false), { timeoutMs: 8000 });
+      if (seq !== wrappedCardSeq || !S.modal || S.modal.type !== 'wrapped') return;
+      const imgs = (res && res.imgs) || [];
+      W.drawStory(c, stats, imgs, w.dark); c.dataset.ready = '1'; c.dataset.photos = String(imgs.length);
+    } catch (e) { }
+  }
+  async function openWrappedModal() {
+    if (!window.OurLogWrapped) { toast('결산 모듈을 불러오지 못했어요', true); return; }
+    const tk = todayKST();
+    S.wrapped = { period: 'year', year: tk.slice(0, 4), month: Number(tk.slice(5, 7)), dark: themeResolved() === 'dark' };
+    S.modal = { type: 'wrapped' }; pushHist('modal:wrapped'); renderModal();
+  }
+  async function wrappedSavePng() {
+    const W = window.OurLogWrapped; const c = document.getElementById('wrapped-canvas');
+    if (!W || !c) { toast('결산 카드를 만들지 못했어요', true); return; }
+    const ctx = wrappedCtx(); if (!ctx) return;
+    try {
+      const r = await W.savePNG(c, W.fileName(ctx.stats, ctx.w.dark));
+      toast(r && r.ok ? '결산 카드를 PNG로 저장했어요' : ((r && r.message) || '저장하지 못했어요'), !(r && r.ok));
+    } catch (e) { toast('저장하지 못했어요', true); }
+  }
+  async function wrappedShare() {
+    const W = window.OurLogWrapped; const c = document.getElementById('wrapped-canvas');
+    if (!W || !c) { toast('결산 카드를 만들지 못했어요', true); return; }
+    const ctx = wrappedCtx(); if (!ctx) return;
+    const r = await W.shareCard(c, ctx.stats, { dark: ctx.w.dark });
+    if (r && r.ok) toast(r.mode === 'share' ? '결산 카드를 공유했어요' : 'PNG로 저장했어요');
+    else if (!r || r.mode !== 'aborted') toast((r && r.message) || '공유할 수 없어요', true);
+  }
+
+  /* ── 팩 B ⑩ 영수증 · 티켓 · 바우처 분류 (features/receipts.js) ── */
+  function receiptsPhotos() {
+    const out = [];
+    const entries = (window.OurLogAlbum && window.OurLogAlbum.entries) ? window.OurLogAlbum.entries() : [];
+    const mems = S.data.memories || [], places = S.data.places || [], trips = S.data.trips || [];
+    entries.forEach(e => {
+      let memo = '';
+      try {
+        if (e.kind === 'mem') { const r = mems.find(x => x.id === e.id); memo = r ? (memMemoText(r) || '') : ''; }
+        else if (e.kind === 'place') { const r = places.find(x => x.id === e.id); if (r) { const p = placeParse(r); memo = [p.memo, p.review].filter(Boolean).join(' '); } }
+        else if (e.kind === 'trip') { const r = trips.find(x => x.id === e.id); memo = r ? (tripParse(r).note || '') : ''; }
+      } catch (er) { }
+      out.push({ id: e.photoId, filename: '', title: e.title || '', memo: memo, tags: [e.type || '일상'].filter(Boolean), date: e.date || '', kind: e.kind, recordId: e.id });
+    });
+    return out;
+  }
+  function receiptsModalHTML() {
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-receipts-modal" id="receipts-modal" role="dialog" aria-modal="true" aria-labelledby="receipts-modal-title">
+        <div class="modal-head"><h3 class="modal-title" id="receipts-modal-title">🧾 영수증 · 티켓 · 바우처</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="receipts-close-x">✕</button></div>
+        <div class="modal-body">
+          <div class="pb-mount-slot" id="receipts-mount"></div>
+          <p class="d-receipts-hint" id="receipts-hint">사진 파일의 글자(OCR)는 읽지 않고 기록 제목·메모·유형으로 자동 분류해요 · 「분류 바꾸기」로 직접 지정한 값은 이 기기에만 저장돼요</p>
+          <div class="modal-foot"><span class="spacer"></span><button type="button" class="btn" data-act="modal-close" id="receipts-close-btn">닫기</button></div>
+        </div>
+      </div></div>`;
+  }
+  function openReceiptsModal() {
+    if (!window.OurLogReceipts) { toast('영수증 분류 모듈을 불러오지 못했어요', true); return; }
+    S.receiptsTab = 'all';
+    S.modal = { type: 'receipts' }; pushHist('modal:receipts'); renderModal();
+  }
+  function mountReceiptsModal() {
+    const el = document.getElementById('receipts-mount'); if (!el) return;
+    const R = window.OurLogReceipts; if (!R) return;
+    const rehydrate = () => { try { hydratePhotos(el); } catch (e) { } };
+    R.mount(el, receiptsPhotos(), {
+      tab: S.receiptsTab || 'all',
+      onOpen: (ph) => { if (ph && ph.kind && ph.recordId) openRecordByKindId(ph.kind, ph.recordId); },
+      onTab: (t) => { S.receiptsTab = t || 'all'; rehydrate(); },
+      onToggle: rehydrate,
+      onReset: rehydrate,
+    });
+    rehydrate();
+  }
+  function openRecordByKindId(kind, id) {
+    if (!id) return;
+    if (kind === 'trip') { S.modal = { type: 'trip-view', id }; pushHist('modal:trip-view'); renderModal(); }
+    else if (kind === 'place') { S.modal = { type: 'place-view', id, from: 'receipts', tripId: null, photoIdx: 0, zoom: false }; pushHist('modal:place-view'); renderModal(); }
+    else if (kind === 'mem') { S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false, from: 'receipts' }; pushHist('modal:mem-view'); renderModal(); }
   }
 
   function renderModal() {
@@ -10686,6 +11049,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       } else if (S.modal.type === 'share') {
         if (S.shareDraft) html = shareModalHTML();
         else S.modal = null;
+      } else if (S.modal.type === 'wrapped') { // v96 — 🎁 올해의 우리 · 월간 결산 카드 (features/wrapped.js)
+        html = wrappedModalHTML();
+        if (!html) S.modal = null;
+      } else if (S.modal.type === 'receipts') { // v96 — 🧾 영수증·티켓·바우처 분류 (features/receipts.js)
+        html = receiptsModalHTML();
       } else if (S.modal.type === 'recap') { // v70 — 🎄 '우리의 2026' 연말 결산 카드
         html = recapModalHTML();
       } else if (S.modal.type === 'album-photo') { // v73 — 🖼️ 사진 앨범 상세(라이트박스)
@@ -10708,6 +11076,18 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       document.body.classList.toggle('d-detail-modal', !!(html && !exitConfirmOpen && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && /id="(?:mem-view-modal|place-view-modal|trip-view-modal|uni-view-modal)"/.test(html)));
     } catch (e) { }
     if (html && !exitConfirmOpen) hydratePhotos(root);
+    /* ═══ v96 — 팩 A·B·C 새 기능 연결 (모두 try/catch 로 격리 · 실패해도 기존 화면 유지) ═══ */
+    try {
+      const rvSlot = document.getElementById('pa-rv-slot');
+      if (rvSlot && window.OurLogRevisit && S.modal && (S.modal.type === 'place-view' || S.modal.type === 'uni-view' || S.modal.type === 'mem-view')) {
+        const pid = String(S.modal.id || '');
+        const sum = window.OurLogRevisit.visitSummary(pid, packAVisitPlaces());
+        window.OurLogRevisit.fillInto(rvSlot, sum, { currentId: pid });
+        window.OurLogRevisit.bindHistory(rvSlot, (rid) => openByAnyId(rid));
+      }
+    } catch (e) { }
+    try { mountTripExtras(); } catch (e) { }   // v96 팩 B·C — 여행 상세(짐 싸기·예약 카드·동선 요약) + 동선 지도 모달 요약
+    try { if (S.modal && S.modal.type === 'receipts') mountReceiptsModal(); } catch (e) { }
     if (v82HScroll) restoreModalHScroll(v82HScroll); // v82 — 교체 직후 + RAF 1프레임 복원(가로 스크롤 0 튐 방지)
     if (S.modal && S.modal.type === 'place-kdetail' && root.querySelector('#place-kdetail-modal')) mountPlaceKdetailMap();
     if (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view') && root.querySelector('#place-view-modal, #mem-view-modal')) mountPlaceDetailMap();
@@ -10727,8 +11107,37 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     // v70 — 🎄 연말 결산 카드: 캔버스 미리보기를 그리고, 대표 사진이 도착하면 다시 그린다
     if (S.modal && S.modal.type === 'recap' && root.querySelector('#recap-modal')) mountRecapCard();
+    if (S.modal && S.modal.type === 'wrapped' && root.querySelector('#wrapped-modal')) mountWrappedCard(); // v96 — 🎁 결산 카드 미리보기
     // v50 — 여행(trip-view)·여행 기록(mem-view) 상세가 열리면 날짜별 날씨 미리보기를 비동기로 채운다
     if (S.modal && (S.modal.type === 'trip-view' || S.modal.type === 'mem-view')) ensureWeather();
+    // v96 팩 A ③ — 상세 모달 그날 날씨 배지 (실패·좌표 없음이면 그냥 숨김)
+    try {
+      const wxSlot = document.getElementById('pa-wx-slot');
+      if (wxSlot && window.OurLogWeather) {
+        let wxLat = null, wxLng = null, wxDate = '';
+        if (S.modal && S.modal.type === 'place-view') {
+          const r = (S.data.places || []).find(x => x.id === S.modal.id);
+          const c = r ? placeRecordCoords(r) : null;
+          if (c) { wxLat = c.lat; wxLng = c.lng; }
+          wxDate = r ? memoryDate(r) : '';
+        } else if (S.modal && S.modal.type === 'mem-view') {
+          const r = (S.data.memories || []).find(x => x.id === S.modal.id);
+          const c = r ? placeRecordCoords(r) : null;
+          if (c) { wxLat = c.lat; wxLng = c.lng; }
+          wxDate = r ? memoryDate(r) : '';
+        } else if (S.modal && S.modal.type === 'uni-view') {
+          const info = uniViewInfo(S.modal);
+          if (info && info.coords) { wxLat = info.coords.lat; wxLng = info.coords.lng; }
+          wxDate = (info && info.date) || '';
+        }
+        if (wxLat != null && wxLng != null && wxDate) {
+          wxSlot.hidden = false;
+          window.OurLogWeather.fill(wxSlot, wxLat, wxLng, wxDate).catch(() => { });
+        } else {
+          wxSlot.hidden = true; wxSlot.innerHTML = '';
+        }
+      }
+    } catch (e) { }
     /* v76 — trip-view 로 '돌아올 때' 저장된 스크롤 위치 복원 + 방금 연 카드 하이라이트 · 같은 모달 재렌더는 직전 스크롤값 유지 */
     const v76Key = S.modal ? (S.modal.type + ':' + String(S.modal.id || '')) : '';
     lastRenderedModalKey = v76Key;
@@ -12952,6 +13361,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
             </div>
           </div>
         </div>
+        <div class="pa-wx-slot" id="pa-wx-slot" hidden></div>
         ${photos.length ? `<section class="d-pv-photos" id="place-view-photos" aria-label="${esc(m.title)} 사진">
           <div class="d-pv-photos-head"><span>📷 사진</span><span class="cnt">${photos.length}장</span></div>
           <div class="d-pv-photo-grid">
@@ -12969,6 +13379,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         </div>
         ${memoShow ? `<div class="d-view-memo" id="place-view-memo">${esc(memoShow)}</div>` : ''}
         ${placeRateSectionHTML(m)}
+        <div id="pa-rv-slot"></div>
         ${memCommentsHTML(m, cmts)}
         <div class="modal-foot d-pv-foot">
           <span class="d-heart-slot d-pv-heart-slot" id="place-view-heart-slot">
@@ -13086,6 +13497,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
             </div>
           </div>
         </div>
+        <div class="pa-wx-slot" id="pa-wx-slot" hidden></div>
         ${(mx.review || mx.rating || mx.revisit) ? `<div class="d-mem-review-box" id="mem-view-review">
           <div class="d-mem-review-top">
             ${mx.rating ? `<span class="d-mem-review-stars" id="mem-view-stars" aria-label="별점 ${mx.rating}점">${starsText(mx.rating)} <b>${mx.rating}</b></span>` : ''}
@@ -13094,6 +13506,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </div>
           ${mx.review ? `<div class="d-mem-review-text" id="mem-view-review-text">${esc(mx.review)}</div>` : ''}
         </div>` : ''}
+        <div id="pa-rv-slot"></div>
         ${memDupEligible(m) ? `<div class="d-weather" id="mem-weather" data-wx-state="loading"><div class="d-weather-inner"><span class="d-weather-note">🌤️ 날씨 불러오는 중…</span></div></div>` : ''}
         ${photos.length ? `<section class="d-pv-photos" id="mem-view-photos" aria-label="${esc(m.title)} 사진">
           <div class="d-pv-photos-head"><span>📷 사진</span><span class="cnt">${photos.length}장</span></div>
@@ -14036,6 +14449,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     restoreModalHScroll(hsc); // v82 — 교체 직후 + RAF 1프레임 복원
     try { hydratePhotos(next); } catch (e) { }
     try { mountTripDayMap(); } catch (e) { }
+    try { fillTripRouteSummary(); } catch (e) { } // v96 — 동선·이동 거리 요약 카드도 다시 채운다
     try { applyTripDayWxChips(); } catch (e) { }
     return true;
   }
@@ -15091,6 +15505,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <div class="d-hint d-sub-parent-hint" id="route-map-parent-hint">${d.parentIcon || '🧳'} <b>${esc(d.parentTitle || '')}</b> · 순서대로 <b>날짜별로 1부터</b> 다시 세는 번호 핀과 선으로 이어 보여요 (색·선은 날짜 단위 · 다른 날 사이에는 선을 긋지 않음)</div>
         ${dayPills}
         <div class="d-route-mapwrap"><div class="d-route-box${empty ? ' fallback' : ''}" id="route-map-canvas" role="application" aria-label="${esc(d.parentTitle || '여행')} 동선 지도">${empty ? '<div id="route-map-empty"><b>🗺️</b><br>좌표가 있는 스팟이 아직 없어요.<br>「코스 한 번에 등록」에서 카카오 장소 검색으로 좌표를 채워 저장하거나, 좌표가 있는 맛집을 이 여행에 연결하면 여기에 번호 핀으로 그려져요.</div>' : ''}</div>${empty ? '' : mapZoomControlsHTML('route-map', true)}</div>
+        <div class="d-route-summary" id="route-map-summary"></div>
         ${listHtml}
         ${rf.noCoord.length ? `<div class="d-route-nocoord" id="route-map-nocoord">좌표가 없어 지도에 못 올린 스팟 ${rf.noCoord.length}곳: ${rf.noCoord.map(s => esc(s.title)).join(', ')}</div>` : ''}
         <div class="modal-foot" style="margin-top:14px">
@@ -17610,6 +18025,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         S.calYm = null; S.calSel = null;
         S.tripSub = 'trip'; S.tripDraft = null; S.fabOpen = false; S.filterOpen = false; S.placeBack = null; S.memBack = null;
         S.mapMode = 'color'; S.pinsFilter = 'all'; S.pinsSelected = null; S.recapYear = null; // v70
+        S.pinsSub = 'pins'; S.wrapped = null; // v96
         pinsNearbyReset(); // v71
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
         S.tlTripOpen = {}; // v64
@@ -18171,6 +18587,21 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'recap-open': { openRecapModal(el.dataset.year || ''); break; }
       case 'recap-save-png': { recapSavePng(); break; }
       case 'recap-share': { await recapShare(); break; }
+      /* ── v96 — 🎁 결산 카드(wrapped.js) · 🧾 영수증 분류(receipts.js) · 📷 포토맵 전환 ── */
+      case 'wrapped-open': { openWrappedModal(); break; }
+      case 'wrapped-period': { if (S.modal && S.modal.type === 'wrapped') { S.wrapped = S.wrapped || {}; S.wrapped.period = el.dataset.val === 'month' ? 'month' : 'year'; renderModalKeepScroll(); } break; }
+      case 'wrapped-theme': { if (S.modal && S.modal.type === 'wrapped') { S.wrapped = S.wrapped || {}; S.wrapped.dark = !S.wrapped.dark; renderModalKeepScroll(); } break; }
+      case 'wrapped-save': { await wrappedSavePng(); break; }
+      case 'wrapped-share': { await wrappedShare(); break; }
+      case 'receipts-open': { openReceiptsModal(); break; }
+      case 'pins-sub': {
+        const pv = el.dataset.val === 'photomap' ? 'photomap' : 'pins';
+        if ((S.pinsSub || 'pins') === pv) break;
+        S.pinsSub = pv; S.pinsSelected = null;
+        keepScrollRender();
+        scrollToMap();
+        break;
+      }
       case 'backup-export': { exportDataBackup(); break; }
       case 'backup-zip': { await exportZipBackup(); break; }
       case 'trash-open': { S.modal = { type: 'trash' }; pushHist('modal:trash'); renderModal(); break; }
@@ -19236,6 +19667,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
       else if (k === 'stats-year') { S.statsYear = el.value === 'all' ? 'all' : el.value; renderModalKeepScroll(); }
       else if (k === 'recap-year') { S.recapYear = el.value; renderModalKeepScroll(); } // v70 — 🎄 연말 결산 연도 전환
+      /* v96 — 🎁 결산 카드(wrapped.js) 연도·월 선택 */
+      else if (k === 'wrapped-year') { if (S.modal && S.modal.type === 'wrapped') { S.wrapped = S.wrapped || {}; S.wrapped.year = String(el.value || ''); renderModalKeepScroll(); } }
+      else if (k === 'wrapped-month') { if (S.modal && S.modal.type === 'wrapped') { S.wrapped = S.wrapped || {}; S.wrapped.month = Math.max(1, Math.min(12, Number(el.value) || 1)); renderModalKeepScroll(); } }
       else if (k === 'random-sido') {
         if (S.random && !S.random.rolling && SIDO_SET.has(el.value)) { S.random.sido = el.value; S.random.result = null; renderModalKeepScroll(); }
       }
@@ -20140,6 +20574,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       filteredMemories, filteredPlacesForTimeline, timelineItems, timelineDisplayItems, tlTripBoxList, tlTripBoxData, tlSubDetailMatch, tlTripBaseMatch,
       tlDateBarHTML, activeFilterParts, filterSelectCount,
       dateState: () => ({ from: S.memDateFrom || '', to: S.memDateTo || '' }),
+    };
+    /* v96 — 팩 A·B·C 9개 기능 통합 검증용 읽기 전용 훅 */
+    window.__ourlogV96 = {
+      packAVisitPlaces, packANearbyRecords, openByAnyId, packAOpenNearbyItem,
+      photomapPoints, pinsSubTabsHTML, photomapViewHTML, openAnyRecordById,
+      tripRouteInput, tripRouteFilteredInput, wrappedInput, wrappedCtx, wrappedModalHTML, receiptsPhotos, receiptsModalHTML,
+      openWrappedModal, openReceiptsModal, mountPhotoMap, clearPhotoMap, mountReceiptsModal,
+      pinsSub: () => S.pinsSub || 'pins',
+      wrappedState: () => (S.wrapped ? Object.assign({}, S.wrapped) : null),
     };
     /* v91 — 🗺️ 색칠 지도 완성도·흐름 검증용 읽기 전용 훅 */
     window.__ourlogV91 = {
