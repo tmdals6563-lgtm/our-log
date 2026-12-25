@@ -12373,7 +12373,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const cut = k.indexOf(':'); if (cut < 0) return;
     const kind = k.slice(0, cut), id = k.slice(cut + 1); if (!id) return;
     tlMenuClose(); dvMenuClose();
-    const tripViewId = (S.modal && S.modal.type === 'trip-view') ? S.modal.id : '';
+    /* v76 — 여행 안(sub-edit·place-edit·mem-edit 등)에서 열었으면 여행 id를 기억해 두고, 상세를 닫으면 그 여행 상세로 돌아온다 */
+    const tripViewId = (S.modal && S.modal.type === 'trip-view') ? S.modal.id
+      : (S.subDraft && S.subDraft.parentKind === 'trip' && S.subDraft.parentId) ? S.subDraft.parentId
+        : (S.draft && (S.draft.tripId || S.draft.fromTripId)) ? (S.draft.tripId || S.draft.fromTripId)
+          : (S.placeDraft && S.placeDraft.tripId) ? S.placeDraft.tripId : '';
     if (kind === 'place') {
       if (!(S.data.places || []).some(x => x.id === id)) return;
       cleanupPlaceDraft(); closeDraftCleanup(); cleanupSubDraft();
