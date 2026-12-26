@@ -7290,23 +7290,30 @@
     }
     return subKindLabel(s) || '일정';
   }
+  /* v100 — 사진이 없어도 1열 슬롯을 같은 크기로 유지(은은한 연회색 박스 + 아주 연한 사진 아이콘)해 2열 시작 X를 고정 */
   function calTripRowThumbHTML(ph, altTitle) {
-    if (!ph || !ph.cover) return '';
+    if (!ph || !ph.cover) return `<span class="d-caltrow-thumb is-empty" aria-hidden="true"><svg class="d-caltrow-thumb-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M20.5 16.2l-4.3-4.3L7.7 20"></path></svg></span>`;
     return `<span class="d-caltrow-thumb"><img data-photo="${esc(ph.cover)}" data-thumb="1" alt="${esc(altTitle || '사진')} 사진" loading="lazy" decoding="async"></span>`;
   }
-  /* 세부 계획 압축 행 — [썸네일(사진 있을 때만)] [시간] [카테고리 칩(고정폭)] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳]
+  /* 세부 계획 압축 행 — 고정 5열 그리드: [썸네일] [시간] [카테고리 칩] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳]
+     v100 — 값이 없는 행도 빈 슬롯(썸네일·시간·상태)을 항상 그려 모든 행의 열 시작 X좌표를 픽셀 단위로 맞춘다
      · 탭 → uni-view(통합 상세) · 예전 텍스트 계획만 trip-open(여행 상세) · stopPropagation 은 따로 필요 없다:
        행은 여행 카드 헤더 버튼(trip-open) 안이 아니라 옆(형제) 이라 클릭이 서로 겹치지 않는다 */
   function calTripRowHTML(tripRec, e) {
     const tid = tripRec.id;
     const timeCell = t => `<span class="d-caltrow-time${t ? '' : ' is-none'}"${t ? '' : ' aria-hidden="true"'}>${esc(t || '')}</span>`;
+    const flagCell = (cls, txt) => cls
+      ? `<span class="d-caltrow-flag ${cls}">${txt}</span>`
+      : `<span class="d-caltrow-flag is-empty" aria-hidden="true"></span>`;
     if (e.type === 'planText') {
       const ln = e.ln || {};
       const txt = String(ln.text || '');
       return `<button type="button" class="d-caltrow d-caltrow-legacy" data-act="trip-open" data-id="${esc(tid)}" id="cal-trow-${esc(ln.id || 'legacy')}" aria-label="${esc(txt)} · 여행 상세에서 보기">
+        ${calTripRowThumbHTML(null, txt)}
         ${timeCell(ln.time || '')}
         <span class="d-caltrow-cat">일정</span>
         <span class="d-caltrow-title">${esc(txt)}</span>
+        ${flagCell('', '')}
       </button>`;
     }
     if (e.type === 'link') {
@@ -7320,7 +7327,7 @@
           ${timeCell(calTripEntryTime(e))}
           <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
           <span class="d-caltrow-title">${esc(title)}</span>
-          <span class="d-caltrow-flag ${want ? 'want' : 'done'}">${want ? '가볼 곳' : '✓ 다녀옴'}</span>
+          ${flagCell(want ? 'want' : 'done', want ? '가볼 곳' : '✓ 다녀옴')}
         </button>`;
       }
       const ph = calRowPhotoInfo('memory', rec), title = rec.title || '기록';
@@ -7329,6 +7336,7 @@
         ${timeCell(calTripEntryTime(e))}
         <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
         <span class="d-caltrow-title">${esc(title)}</span>
+        ${flagCell('', '')}
       </button>`;
     }
     const x = e.x, s = x.s, m = x.m;
@@ -7342,7 +7350,7 @@
       ${timeCell(timeTxt)}
       <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
       <span class="d-caltrow-title">${esc(title)}</span>
-      ${done ? `<span class="d-caltrow-flag done">✓ 다녀옴</span>` : ''}
+      ${flagCell(done ? 'done' : '', '✓ 다녀옴')}
     </button>`;
   }
   /* 🧳 캘린더 날짜 목록의 여행 카드 — 헤더(탭 → trip-view) + 그 날(DAY N)의 세부 계획 압축 행(없으면 가벼운 1줄) */
