@@ -4785,3 +4785,37 @@ html[data-theme="dark"] .d-v2-photos .d-pv-photo{background:#1a222c}
   .d-uni-view-modal .d-v2-when.d-uv-when.d-pv-meta-item{font-size:11px;padding:0 5px}
   .d-uni-view-modal .d-v2-meta .pa-wx-badge{padding:2px 6px;font-size:10.5px}
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   v98 — 📷 여행 상세 사진 줄: 비율 늘어남·캡션 잘림 0
+   · 모든 칸을 같은 정사각(100×100)로 통일하고 사진은 object-fit:cover · object-position:center
+     → 16:9 · 9:16 · 1:1 · 4:3 · 3:4 · 파노라마 어떤 원본이 와도 가로/세로로 늘어나거나 찌그러지지 않는다
+   · 출처 캡션(DAY N · 장소명)은 사진 위 오버레이가 아니라 사진 아래 별도 줄(1줄 말줄임) — 사진·글자 잘림 0
+   · ⭐ 대표 버튼은 사진 밖 캡션 줄 오른쪽으로 빼서 사진을 가리지 않게(대표 사진은 빨간 테두리 + 「대표」 배지)
+   · flex:0 0 auto — 가로 스크롤에서 칸이 눌리거나 줄어들지 않는다
+   ═══════════════════════════════════════════════════════════════ */
+.d-trip-photos-strip{gap:8px;padding:3px 2px 4px;align-items:flex-start;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.d-trip-photo-cell{position:relative;flex:0 0 auto;width:108px;height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:3px;row-gap:5px;align-items:center;align-content:start;border-radius:0;background:transparent}
+.d-trip-photo-cell .d-trip-photo{grid-column:1 / -1;grid-row:1;position:relative;display:block;width:100%;height:auto;aspect-ratio:1 / 1;min-width:0;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--gray);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-trip-photo-cell .d-trip-photo:active{transform:scale(.97)}
+.d-trip-photo-cell .d-trip-photo img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center;opacity:0;transition:opacity .2s}
+.d-trip-photo-cell .d-trip-photo img.loaded{opacity:1}
+.d-trip-photo-cell.is-cover .d-trip-photo{box-shadow:0 0 0 2px #c2334f}
+.d-trip-photo-cell.sel-on .d-trip-photo{box-shadow:0 0 0 2.5px #c92a4c}
+.d-trip-photo-cell.is-sub .d-trip-photo,.d-trip-photo-cell.is-link .d-trip-photo{border-radius:12px}
+.d-trip-photo-cell .d-trip-photo-src{grid-column:1;grid-row:2;position:static;left:auto;right:auto;bottom:auto;display:block;width:100%;min-width:0;max-width:none;max-height:none;min-height:20px;line-height:20px;padding:0;border-radius:0;background:none;color:var(--sub);font-size:10px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;word-break:normal;pointer-events:auto}
+.d-trip-photo-cell .d-trip-photo-src.is-own,.d-trip-photo-cell .d-trip-photo-src.is-linked{background:none}
+.d-trip-photo-cell .d-trip-photo-src .d-trip-src-extra{color:#a3203f;font-weight:900}
+.d-trip-photo-cell .d-trip-cover-btn{grid-column:2;grid-row:2;position:static;left:auto;top:auto;bottom:auto;justify-self:end;align-self:center;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-family:inherit;font-size:10px;font-weight:800;line-height:1;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;z-index:2}
+.d-trip-photo-cell .d-trip-cover-btn.on{background:#b8324d;border-color:#b8324d;color:#fff}
+.d-trip-photo-cell .d-trip-cover-btn:active{transform:scale(.94)}
+.d-trip-photo-cell .d-trip-selbox{top:5px;right:5px;width:22px;height:22px}
+html[data-theme="dark"] .d-trip-photo-cell{background:transparent}
+html[data-theme="dark"] .d-trip-photo-cell .d-trip-photo{background:#1a222c}
+html[data-theme="dark"] .d-trip-photo-cell .d-trip-photo-src{color:var(--sub)}
+html[data-theme="dark"] .d-trip-photo-cell .d-trip-photo-src .d-trip-src-extra{color:var(--rose-d)}
+html[data-theme="dark"] .d-trip-photo-cell .d-trip-cover-btn{background:#1a222c;border-color:var(--gray2);color:var(--text)}
+html[data-theme="dark"] .d-trip-photo-cell .d-trip-cover-btn.on{background:#b8324d;border-color:#b8324d;color:#fff}
+@media (max-width:360px){
+  .d-trip-photo-cell{width:100px}
+}
