@@ -4870,3 +4870,33 @@ html[data-theme="dark"] .d-caltrow-thumb.is-empty{background:#1a222c;color:#3d4a
 @media (max-width:360px){
   .d-caltrow{--ct-thumb:36px;--ct-cat:40px;--ct-flag:54px;--ct-gap:5px}
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   v102 — 📍 장소별 모아보기 = 🍽️ 맛집 페이지와 같은 골격
+   · 상단 슬림바(← 타임라인 · 📍 장소 N · 검색 · ⚙️ 필터) · 3줄 압축 카드(.d-c2) 리듬 통일
+   · 기존 맛집·타임라인 규칙은 그대로 두고 장소 화면 전용 클래스만 덧붙인다
+   ═══════════════════════════════════════════════════════════════════ */
+.d-places-slim .d-search{min-width:0}
+.d-places-slim .d-places-backbtn{flex:none}
+.d-places-slim .d-places-backbtn .d-slim-btn-txt{display:none}
+@media (min-width:601px){
+  .d-places-slim .d-places-backbtn .d-slim-btn-txt{display:inline}
+}
+.d-places-slim .d-place-filters{gap:6px}
+.d-places-list{display:block}
+.d-places-list .d-place-empty{margin-top:2px}
+.d-places-card{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-places-card:active{transform:scale(.997)}
+.d-places-card .d-cover{background:linear-gradient(135deg,#fff0d8,#ffe3e8)}
+.d-places-card .d-c2-cat{border-radius:7px}
+.d-places-card .d-c2-end{margin-left:auto}
+.d-places-card .d-places-cnt{background:#fde8ed;color:#a3203f;font-variant-numeric:tabular-nums}
+.d-places-card .d-c2-note{flex:1 1 auto}
+.d-places-card .d-c2-memo{color:var(--sub);font-weight:600}
+.d-places-arr{display:inline-flex;align-items:center;justify-content:center;min-width:12px;font-size:16px;line-height:1;font-weight:700;color:var(--sub)}
+html[data-theme="dark"] .d-places-card .d-cover{background:linear-gradient(135deg,#33281f,#30222a)}
+html[data-theme="dark"] .d-places-card .d-places-cnt{background:#3b2028;color:#ffb3c1}
+html[data-theme="dark"] .d-places-arr{color:var(--sub)}
+@media (max-width:360px){
+  .d-places-slim .d-slim-title{font-size:14px}
+}

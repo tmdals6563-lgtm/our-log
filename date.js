@@ -4286,6 +4286,7 @@
     modal: null, draft: null, ddayDraft: null, schedDraft: null, shiftDraft: null, shiftBulk: null,
     checkCat: 'all', checkAddCat: '기타',   // 📝 체크리스트: 보고 있는 분류 필터 · 밑에 추가할 분류
     placeStatus: 'all', placeCat: 'all', placeQuery: '', placeFilterOpen: false, placeDraft: null, // 🍽️ 맛집 기록 필터 · 검색어 · 작성/수정 초안 (v56: 필터 칩 접기 상태)
+    placesQuery: '', placesSort: 'count', placesType: 'all', placesFilterOpen: false, // v102 — 📍 장소별 모아보기 검색 · 정렬(count|recent|name) · 유형 · 필터 접기
     placeRateOpen: false,         // v40 — 상세 모달 「우리의 평가」 접기/펼치기(기본 접힘 · 모달을 새로 열면 초기화)
     memMonth: 'all',              // 월별 막대 클릭 시 임시 월 필터(YYYY-MM) — 기본 전체
     statsYear: null,              // 📊 통계 모달에서 보고 있는 연도('all' 또는 'YYYY')
@@ -9892,10 +9893,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     </div>`;
   }
 
-  /* ═══════════════ 📍 v72 — 장소별 모아보기 ═══════════════
+  /* ═══════════════ 📍 v72 — 장소별 모아보기 (v102: 🍽️ 맛집 페이지와 같은 슬림바·카드 리듬) ═══════════════
      · 같은 장소명(맛집=가게명, 기록=위치/제목) 기준으로 기록을 묶는다.
-     · 목록: 대표 썸네일 · 이름 · 방문/기록 횟수(N건) · 최근 날짜 · 주소.
-     · 장소를 누르면 타임라인으로 돌아가 그 장소의 기록만 보여 준다(tlPlaceGroup). */
+     · v102 — 상단 슬림바(← 타임라인 · 📍 장소 N · 검색 · ⚙️ 필터) + 맛집 카드(.d-c2)와 같은 3줄 압축 카드:
+       ① [유형] 이름 [N건] ② 최근 날짜 · 주소 ③ 한 줄 메모 + ›  (대표 사진은 cover 우선 · 없으면 썸네일 없이)
+     · 장소를 누르면 기존처럼 타임라인으로 돌아가 그 장소의 기록만 보여 준다(tlPlaceGroup). */
   function placeGroupNorm(s) { return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' '); }
   function placeGroupKey(m) {
     if (!m) return '';
@@ -9919,6 +9921,22 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const x = memExtra(m || {}); const xi = recCatInfo(x.cat || (isTravelMemory(m) ? '여행' : '일상'));
     return xi.icon || '📸';
   }
+  function placeGroupType(m) { // v102 — 그룹 유형 라벨 (맛집=맛집/카페/술집/기타 · 기록=일상/데이트…)
+    if (isPlace(m)) return placeCatLabel(placeParse(m).cat);
+    const x = memExtra(m || {});
+    return x.cat || (isTravelMemory(m) ? '여행' : '일상');
+  }
+  function placeGroupTypeIcon(m) {
+    if (isPlace(m)) return placeCatIcon(placeParse(m).cat);
+    const x = memExtra(m || {}); const xi = recCatInfo(x.cat || (isTravelMemory(m) ? '여행' : '일상'));
+    return xi.icon || '📍';
+  }
+  function placeGroupAddrLine(m) { // v102 — 카드 2줄용 주소 한 줄 (장소 이름 중복 제거 · 기록은 지역만 깔끔히)
+    if (!m) return '';
+    if (isPlace(m)) { const p = placeParse(m); return cardAddressLine({ place: p.place, addr: p.address, sido: m.sido, sigungu: m.sigungu, title: m.title, fallback: placeRegionText(p) || regionLine(m) }); }
+    const mm = memMemoParts(m && m.memo);
+    return cardAddressLine({ place: '', addr: mm.placeAddr || '', sido: m.sido, sigungu: m.sigungu, fallback: '' });
+  }
   function placeGroupsAll() {
     const map = new Map();
     const add = m => {
@@ -9936,41 +9954,130 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       g.count = g.items.length;
       g.recent = memoryDate(g.items[0]) || '';
       const top = g.items[0];
-      const p0 = (top.photos || [])[0] || [].concat(...g.items.map(x => x.photos || [])).find(Boolean);
-      g.thumb = p0 && p0.id ? p0.id : null;
-      g.addr = placeGroupAddr(top) || '';
+      /* v102 — 카드 3줄 통일: 유형·주소·대표 사진(cover 우선 → 첫 사진, 그룹 전체에서 첫 후보)·사진 수·한 줄 메모 */
+      g.type = placeGroupType(top);
+      g.typeIcon = placeGroupTypeIcon(top);
+      g.kind = isPlace(top) ? 'place' : 'mem';
+      g.addr = placeGroupAddrLine(top) || placeGroupAddr(top) || '';
+      let thumbId = null; const pids = new Set();
+      for (const it of g.items) {
+        const cid0 = recordCoverPhotoId(it);
+        if (cid0 && !thumbId) thumbId = cid0;
+        for (const ph of (it.photos || [])) if (ph && ph.id) pids.add(ph.id);
+      }
+      g.thumb = thumbId || null;
+      g.photoCount = pids.size;
+      g.memo = '';
+      for (const it of g.items) {
+        const mt = isPlace(it) ? placeMemoText(it, placeParse(it)) : memMemoText(it);
+        const s = String(mt || '').trim();
+        if (s) { g.memo = s.replace(/\s+/g, ' '); break; }
+      }
       for (const it of g.items) { if (it && it.title && isPlace(it)) { g.name = String(it.title).trim(); } }
       out.push(g);
     }
     out.sort((a, b) => (b.count - a.count) || String(b.recent).localeCompare(String(a.recent)) || a.name.localeCompare(b.name));
     return out;
   }
-  function placesViewHTML() {
-    const groups = placeGroupsAll();
-    const totalRecs = groups.reduce((n, g) => n + g.count, 0);
-    if (!groups.length) {
-      return `<div class="d-placesview" id="d-placesview">
-          <div class="d-sec-head"><h2>📍 장소별 모아보기</h2></div>
-          <div class="d-places-empty" id="places-empty"><span class="big" aria-hidden="true">📍</span>아직 장소가 있는 기록이 없어요<div>기록·맛집에 장소를 더하면 여기에 모여요</div></div>
-        </div>`;
+  function placeGroupHay(g) { // v102 — 장소 검색어 대조 문자열 (이름·유형·주소·메모·연결된 기록 제목/메모/작성자)
+    const bits = [g.name, g.type, g.addr, g.memo];
+    for (const m of g.items) {
+      if (isPlace(m)) { const p = placeParse(m); bits.push(m.title, placeCatLabel(p.cat), placeMemoText(m, p), p.address, placeRegionText(p), m.sido, m.sigungu, m.author_label); }
+      else { const x = memExtra(m); bits.push(m.title, x.cat, memMemoText(m), m.location, m.sido, m.sigungu, m.author_label); }
     }
+    return bits.filter(Boolean).join(' ').toLowerCase();
+  }
+  function placesTypeDefs(groups) { // v102 — 필터 칩용 유형 목록 (그룹이 많은 순)
+    const map = new Map();
+    for (const g of (groups || [])) {
+      const k = g.type || '기타';
+      if (!map.has(k)) map.set(k, { v: k, label: k, icon: g.typeIcon || '📍', n: 0 });
+      map.get(k).n += 1;
+    }
+    return [...map.values()].sort((a, b) => (b.n - a.n) || a.label.localeCompare(b.label));
+  }
+  function placesFilteredGroups() { // v102 — 검색 · 유형 · 정렬(기록 많은 순/최근순/이름순)
+    let list = placeGroupsAll();
+    const typeCur = S.placesType || 'all';
+    if (typeCur !== 'all') {
+      if (list.some(g => g.type === typeCur)) list = list.filter(g => g.type === typeCur);
+      else S.placesType = 'all'; // 남아 있지 않은 유형 필터는 풀어 준다
+    }
+    const q = String(S.placesQuery || '').trim().toLowerCase();
+    if (q) list = list.filter(g => placeGroupHay(g).includes(q));
+    const rc = g => String(g.recent || '');
+    const sort = S.placesSort || 'count';
+    return list.slice().sort((a, b) => {
+      if (sort === 'recent') return rc(b).localeCompare(rc(a)) || (b.count - a.count) || a.name.localeCompare(b.name);
+      if (sort === 'name') return a.name.localeCompare(b.name) || rc(b).localeCompare(rc(a));
+      return (b.count - a.count) || rc(b).localeCompare(rc(a)) || a.name.localeCompare(b.name);
+    });
+  }
+  function placesGroupCardHTML(g) { // v102 — 맛집 카드(.d-c2)와 같은 3줄 압축 리듬: ① [유형] 이름 [N건] ② 최근 날짜 · 주소 ③ 한 줄 메모 + ›
+    const dateTxt = g.recent ? cardDateText({ start_date: g.recent }) : '';
+    const gid = 'place-group-' + String(g.key).replace(/[^a-z0-9가-힣_-]/gi, '_');
+    const cover = g.thumb
+      ? `<div class="d-cover d-places-ico"><img data-photo="${esc(g.thumb)}" data-thumb="1" alt="${esc(g.name)} 대표 사진" loading="lazy" decoding="async">${g.photoCount > 1 ? `<span class="cnt" aria-label="사진 ${g.photoCount}장">${g.photoCount}장</span>` : ''}</div>`
+      : '';
+    const meta = `<span class="d-c2-date">${dateTxt ? '최근 ' + esc(dateTxt) : '날짜 없음'}</span>${g.addr ? `<span class="d-c2-dot" aria-hidden="true">·</span><span class="d-c2-loc" title="${esc(g.addr)}">${esc(g.addr)}</span>` : ''}`;
+    const note = g.memo ? `<span class="d-c2-memo">${esc(g.memo)}</span>` : '';
+    return `<div class="d-card d-card-row d-c2 d-places-card${g.thumb ? ' has-photo' : ''}" role="button" tabindex="0" data-act="places-goto" data-key="${esc(g.key)}" id="${esc(gid)}" aria-label="${esc(g.name)} 기록 ${g.count}건 타임라인으로 보기">
+      ${cover}
+      <div class="d-card-body">
+        <div class="d-c2-l1">
+          <span class="d-c2-cat">${esc(g.type)}</span>
+          <div class="d-card-title">${esc(g.name)}</div>
+          <span class="d-c2-end"><span class="d-c2-pill d-places-cnt">${g.count}건</span></span>
+        </div>
+        <div class="d-c2-l2">${meta}</div>
+        <div class="d-c2-l3">
+          <span class="d-c2-note">${note}</span>
+          <span class="d-c2-right"><span class="d-places-arr" aria-hidden="true">›</span></span>
+        </div>
+      </div>
+    </div>`;
+  }
+  function placesListInnerHTML() {
+    const list = placesFilteredGroups();
+    if (list.length) return list.map(placesGroupCardHTML).join('');
+    return `<div class="d-place-empty" id="places-empty"><span class="big" aria-hidden="true">📍</span>조건에 맞는 장소가 없어요<div>검색어나 필터를 바꿔 보세요</div></div>`;
+  }
+  function placesRefreshUI() { // v102 — 장소 페이지 검색·필터 변경 뒤 다시 그리기(스크롤 유지)
+    if (S.memView === 'places') keepScrollRender();
+  }
+  function placesViewHTML() {
+    const all = placeGroupsAll();
+    const groups = placesFilteredGroups();
+    const totalRecs = all.reduce((n, g) => n + g.count, 0);
+    const q = String(S.placesQuery || '');
+    const fOpen = !!S.placesFilterOpen;
+    const sortCur = S.placesSort || 'count';
+    const typeCur = S.placesType || 'all';
+    const fCnt = (typeCur !== 'all' ? 1 : 0) + (sortCur !== 'count' ? 1 : 0);
+    const fBadge = fCnt ? `<b class="d-filter-badge" id="places-filter-badge">${fCnt}</b>` : '';
+    const typeDefs = placesTypeDefs(all);
+    const sortDefs = [{ v: 'count', label: '기록 많은 순' }, { v: 'recent', label: '최근순' }, { v: 'name', label: '이름순' }];
+    const countTip = `장소 ${all.length}곳 · 기록 ${totalRecs}건`;
     return `<div class="d-placesview" id="d-placesview">
-        <div class="d-places-head">
-          <div><h2 id="places-title">📍 장소별 모아보기</h2><small id="places-sub">장소 ${groups.length}곳 · 기록 ${totalRecs}건</small></div>
-          <button type="button" class="d-places-back" data-act="places-back" id="places-back-btn" aria-label="타임라인으로 돌아가기">← 타임라인</button>
+      <section class="card d-slimbar d-places-slim" id="places-tab-card">
+        <div class="d-slimrow">
+          <button type="button" class="d-slim-btn d-places-backbtn" data-act="places-back" id="places-back-btn" aria-label="타임라인으로 돌아가기" title="타임라인으로"><span class="ico" aria-hidden="true">←</span><span class="d-slim-btn-txt">타임라인</span></button>
+          <h2 class="d-slim-title" id="places-title" title="${esc(countTip)}">📍 장소 <span class="d-place-count" id="places-count">${groups.length}</span></h2>
+          <div class="d-search d-place-search">
+            <input id="places-search" type="search" data-input="places-search" placeholder="장소·지역" value="${esc(q)}" autocomplete="off" aria-label="장소 검색">
+            <button type="button" class="d-search-clear" data-act="places-search-clear" id="places-search-clear" aria-label="검색어 지우기"${q.trim() ? '' : ' hidden'}>✕</button>
+          </div>
+          ${all.length ? `<button type="button" class="d-slim-btn${fCnt ? ' has' : ''}${fOpen ? ' open' : ''}" data-act="places-filter-toggle" id="places-filter-toggle" aria-expanded="${fOpen}" aria-controls="places-filters" aria-label="${fOpen ? '필터 닫기' : (fCnt ? `필터 열기 · 선택된 필터 ${fCnt}개` : '필터 열기')}" title="필터"><span class="ico" aria-hidden="true">⚙️</span><span class="d-slim-btn-txt">필터</span>${fBadge}</button>` : ''}
         </div>
-        <div class="d-places-list" id="places-list" role="list" data-count="${groups.length}">
-          ${groups.map(g => `<button type="button" class="d-placegroup" role="listitem" data-act="places-goto" data-key="${esc(g.key)}" id="place-group-${esc(g.key.replace(/[^a-z0-9가-힣_-]/gi, '_'))}" aria-label="${esc(g.name)} 기록 ${g.count}건 타임라인으로 보기">
-            <span class="d-placegroup-thumb" aria-hidden="true">${g.thumb ? `<img data-photo="${esc(g.thumb)}" data-thumb="1" alt="${esc(g.name)} 대표 사진" loading="lazy" decoding="async">` : esc(g.icon)}</span>
-            <span class="d-placegroup-body">
-              <span class="d-placegroup-name">${esc(g.name)}</span>
-              <span class="d-placegroup-meta">${g.addr ? `<span>📍 ${esc(g.addr)}</span>` : ''}<span>📅 최근 ${esc(g.recent ? (g.recent.slice(0, 4) === todayKST().slice(0, 4) ? shortDate(g.recent) : fullDateLabel(g.recent)) : '날짜 없음')}</span></span>
-            </span>
-            <span class="d-placegroup-count">${g.count}건</span>
-            <span class="d-placegroup-arr" aria-hidden="true">›</span>
-          </button>`).join('')}
-        </div>
-      </div>`;
+        ${all.length ? `<div class="d-place-filters" id="places-filters" role="group" aria-label="장소 필터"${fOpen ? '' : ' hidden'}>
+          <div class="chips d-place-frow" id="places-sort-chips" role="group" aria-label="정렬">${sortDefs.map(s => `<button type="button" class="chip${sortCur === s.v ? ' on' : ''}" data-act="places-sort" data-val="${s.v}" id="places-sort-${s.v}" aria-pressed="${sortCur === s.v}">${esc(s.label)}</button>`).join('')}</div>
+          <div class="chips d-place-frow" id="places-type-chips" role="group" aria-label="유형 필터"><button type="button" class="chip${typeCur === 'all' ? ' on' : ''}" data-act="places-type" data-val="all" id="places-type-all" aria-pressed="${typeCur === 'all'}">전체</button>${typeDefs.map(t => `<button type="button" class="chip${typeCur === t.v ? ' on' : ''}" data-act="places-type" data-val="${esc(t.v)}" id="places-type-${esc(String(t.v).replace(/[^a-z0-9가-힣_-]/gi, '_'))}" aria-pressed="${typeCur === t.v}"><span aria-hidden="true">${esc(t.icon)}</span> ${esc(t.label)}</button>`).join('')}</div>
+        </div>` : ''}
+      </section>
+      ${all.length
+        ? `<div class="d-places-list" id="places-list" data-count="${groups.length}">${placesListInnerHTML()}</div>`
+        : `<div class="d-places-empty" id="places-empty"><span class="big" aria-hidden="true">📍</span>아직 장소가 있는 기록이 없어요<div>기록·맛집에 장소를 더하면 여기에 모여요</div></div>`}
+    </div>`;
   }
   function openPlacesView() {
     if (S.selMode) selExit();
@@ -18784,6 +18891,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
       case 'places-back': { S.memView = 'timeline'; pushHist('view:timeline'); render(); window.scrollTo(0, 0); break; }
       case 'places-goto': { gotoPlaceGroup(el.dataset.key || ''); break; }
+      /* v102 — 장소 페이지 검색 · 필터(정렬/유형) */
+      case 'places-filter-toggle': { S.placesFilterOpen = !S.placesFilterOpen; placesRefreshUI(); break; }
+      case 'places-sort': { const v = String(el.dataset.val || 'count'); S.placesSort = (v === 'recent' || v === 'name') ? v : 'count'; placesRefreshUI(); break; }
+      case 'places-type': { const v = String(el.dataset.val || 'all'); S.placesType = v === 'all' ? 'all' : v; placesRefreshUI(); break; }
+      case 'places-search-clear': { S.placesQuery = ''; placesRefreshUI(); const inp = $('#places-search'); if (inp) { try { inp.focus(); } catch (e) { } } break; }
       case 'stats-open': { openStatsModal(); break; }
       /* ── v70 — 🎄 '우리의 2026' 연말 결산 카드 (recap.js 모듈) ── */
       case 'recap-open': { openRecapModal(el.dataset.year || ''); break; }
@@ -20178,6 +20290,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const box = $('#place-list');
       if (box) box.innerHTML = placeListInnerHTML();
       const clr = $('#place-search-clear'); if (clr) clr.hidden = !String(el.value || '').trim();
+      return;
+    }
+    if (k === 'places-search') { // v102 — 장소 페이지 검색 (목록·개수만 자리에서 갈아끼운다)
+      S.placesQuery = el.value;
+      const box = $('#places-list');
+      if (box) { const list = placesFilteredGroups(); box.innerHTML = list.length ? list.map(placesGroupCardHTML).join('') : placesListInnerHTML(); const cnt = $('#places-count'); if (cnt) cnt.textContent = String(list.length); hydratePhotos(box); }
+      const clr = $('#places-search-clear'); if (clr) clr.hidden = !String(el.value || '').trim();
       return;
     }
     if (k === 'mem-search') {
