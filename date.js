@@ -7172,10 +7172,12 @@
       const shifts = items.filter(it => it.kind === 'shift');
       const others = items.filter(it => it.kind !== 'shift');
       const badges = shifts.map(it => shiftBadgeHTML(it.m, false)).join('');
-      const dots = others.slice(0, 3).map(it => `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`).join('')
+      /* v99 — 🧳 여행이 있는 날은 여행 점·여행 줄을 먼저 (세부 일정이 3개 이상이어도 여행 점이 +N 에 밀려 사라지지 않게 · 개수·순서 그대로) */
+      const tripFirst = arr => arr.slice().sort((a, b) => (a.kind === 'trip' ? 0 : 1) - (b.kind === 'trip' ? 0 : 1));
+      const dots = tripFirst(others).slice(0, 3).map(it => `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`).join('')
         + (others.length > 3 ? `<span class="d-cal-more">+${others.length - 3}</span>` : '');
       const evs = items.length
-        ? `<span class="d-cal-evs">${items.slice(0, 2).map(it => `<span class="d-cal-evline">${esc(calShortTitle(it))}</span>`).join('')}</span>` : '';
+        ? `<span class="d-cal-evs">${tripFirst(items).slice(0, 2).map(it => `<span class="d-cal-evline">${esc(calShortTitle(it))}</span>`).join('')}</span>` : '';
       cells += `<button type="button" class="${cls.join(' ')}" data-act="cal-day" data-date="${ds}" id="cal-cell-${ds}" aria-pressed="${ds === sel}" aria-label="${esc(shortDate(ds))}${items.length ? ' · 일정 ' + items.length + '개' : ''}">` +
         `<span class="d-calnum">${dnum}</span>` +
         `<span class="d-calshifts">${badges}</span>` +
@@ -7209,14 +7211,181 @@
     </div>`;
   }
 
+  /* v99 — 📅 캘린더 날짜 목록: 선택한 날짜에 걸친 🧳 여행 카드 안에 그 날(DAY N)의 세부 계획을 압축 행으로 넣는다.
+     · 타임라인 여행 겉 박스와 같은 기준(tlTripDayEntries): 세부 일정·숙소(체크인·체크아웃)·명시 연결 맛집·기록·예전 텍스트 계획
+     · 여행 카드 안으로 들어간 세부 일정·연결 맛집·기록은 바깥 목록에서 빼서 중복 0 (v86 타임라인 묶음 규칙과 동일)
+     · 여행 기간 밖 날짜의 세부 일정은 그 날 여행 카드가 없으므로 v93 처럼 바깥 목록에 그대로 둔다(누락 0) */
+  function calTripNestedBlocks(ds, items) {
+    const tripRows = new Map();
+    const inTripSub = new Set();
+    const inTripLink = new Set();
+    for (const it of items) {
+      if (it.kind !== 'trip' || !it.m) continue;
+      const rec = it.m;
+      const tr = tripParse(rec);
+      const s = TRIP_YMD_RE.test(String(tr.start || '')) ? String(tr.start) : '';
+      const e0 = TRIP_YMD_RE.test(String(tr.end || '')) ? String(tr.end) : '';
+      const end = (s && e0 && e0 >= s) ? e0 : s;
+      if (!s || ds < s || ds > end) continue; // 여행 카드가 뜨는 날짜와 같은 조건
+      const entries = calTripSortEntries(tlTripDayEntries(rec, ds).filter(e => e.type === 'plan' || e.type === 'stay' || e.type === 'checkout' || e.type === 'link' || e.type === 'planText'));
+      if (!entries.length) continue;
+      tripRows.set(rec.id, entries);
+      for (const e of entries) {
+        if (e.type === 'plan' || e.type === 'stay' || e.type === 'checkout') inTripSub.add(e.x.m.id);
+        else if (e.type === 'link') inTripLink.add((e.it.kind === 'place' ? 'place|' : 'mem|') + e.it.id);
+      }
+    }
+    const outer = items.filter(it => {
+      if (it.kind === 'sub') return !inTripSub.has(it.m.id);
+      if (it.kind === 'place') return !inTripLink.has('place|' + it.m.id);
+      if (it.kind === 'memory') return !inTripLink.has('mem|' + it.m.id);
+      return true;
+    });
+    return { outer, tripRows };
+  }
+  /* 세부 계획 행에 보여 줄 시간(연결 맛집·기록도 자기 봉투의 시간을 쓴다 — 타임라인 카드와 같은 값) */
+  function calTripEntryTime(e) {
+    if (!e) return '';
+    if (e.type === 'plan') return String(e.x.s.time || '');
+    if (e.type === 'stay') return stayTimeOf(e.x.s.checkIn || '') || String(e.x.s.time || '');
+    if (e.type === 'checkout') return stayTimeOf(e.x.s.checkOut || '');
+    if (e.type === 'planText') return String((e.ln && e.ln.time) || '');
+    if (e.type === 'link') {
+      const rec = tripLinkedRecord(e.it);
+      if (!rec) return '';
+      return e.it.kind === 'place' ? (placeParse(rec).time || '') : (memExtra(rec).time || '');
+    }
+    return '';
+  }
+  function calTripEntryOrd(e) {
+    if (!e) return null;
+    if (e.type === 'plan' || e.type === 'stay') return e.order != null ? e.order : null;
+    if (e.type === 'link') return e.ord != null ? e.ord : null;
+    return null;
+  }
+  /* 타임라인 순서(수동 순서 우선)를 지키면서, 표시 시간으로 다시 정렬 — 연결 맛집·기록도 자기 시간 자리에 놓인다 */
+  function calTripSortEntries(entries) {
+    return entries.slice().sort((a, b) => {
+      const oa = calTripEntryOrd(a), ob = calTripEntryOrd(b);
+      if (oa != null || ob != null) { if (oa == null) return 1; if (ob == null) return -1; if (oa !== ob) return oa - ob; }
+      const ta = calTripEntryTime(a) || '99:99', tb = calTripEntryTime(b) || '99:99';
+      if (ta !== tb) return ta.localeCompare(tb);
+      return String(a.created || '').localeCompare(String(b.created || '')) || String(a.id || '').localeCompare(String(b.id || ''));
+    });
+  }
+  /* 세부 계획 행의 카테고리 칩 글자(고정폭 칩이라 길면 줄임표 · 숙소는 짧은 이름) */
+  function calTripCatText(e) {
+    if (e.type === 'link') {
+      const rec = tripLinkedRecord(e.it);
+      if (e.it.kind === 'place') return rec ? placeCatLabel(placeParse(rec).cat) : '맛집';
+      return rec ? (recCatInfo(memExtra(rec).cat).label || '기록') : '기록';
+    }
+    if (e.type === 'planText') return '일정';
+    const s = e.x.s;
+    if (isStaySub(s)) {
+      const ti = stayTypeInfo(s.stayType);
+      if (ti.v === 'dining') return '식당';
+      if (ti.v === 'ticket') return '티켓';
+      return ti.label || '숙소';
+    }
+    return subKindLabel(s) || '일정';
+  }
+  function calTripRowThumbHTML(ph, altTitle) {
+    if (!ph || !ph.cover) return '';
+    return `<span class="d-caltrow-thumb"><img data-photo="${esc(ph.cover)}" data-thumb="1" alt="${esc(altTitle || '사진')} 사진" loading="lazy" decoding="async"></span>`;
+  }
+  /* 세부 계획 압축 행 — [썸네일(사진 있을 때만)] [시간] [카테고리 칩(고정폭)] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳]
+     · 탭 → uni-view(통합 상세) · 예전 텍스트 계획만 trip-open(여행 상세) · stopPropagation 은 따로 필요 없다:
+       행은 여행 카드 헤더 버튼(trip-open) 안이 아니라 옆(형제) 이라 클릭이 서로 겹치지 않는다 */
+  function calTripRowHTML(tripRec, e) {
+    const tid = tripRec.id;
+    const timeCell = t => `<span class="d-caltrow-time${t ? '' : ' is-none'}"${t ? '' : ' aria-hidden="true"'}>${esc(t || '')}</span>`;
+    if (e.type === 'planText') {
+      const ln = e.ln || {};
+      const txt = String(ln.text || '');
+      return `<button type="button" class="d-caltrow d-caltrow-legacy" data-act="trip-open" data-id="${esc(tid)}" id="cal-trow-${esc(ln.id || 'legacy')}" aria-label="${esc(txt)} · 여행 상세에서 보기">
+        ${timeCell(ln.time || '')}
+        <span class="d-caltrow-cat">일정</span>
+        <span class="d-caltrow-title">${esc(txt)}</span>
+      </button>`;
+    }
+    if (e.type === 'link') {
+      const rec = tripLinkedRecord(e.it);
+      if (!rec) return '';
+      if (e.it.kind === 'place') {
+        const p = placeParse(rec), ph = calRowPhotoInfo('place', rec), title = rec.title || '맛집';
+        const want = p.status === 'want';
+        return `<button type="button" class="d-caltrow d-caltrow-place" data-act="uni-view" data-kind="place" data-id="${esc(rec.id)}" data-trip-id="${esc(tid)}" id="cal-trow-place-${esc(rec.id)}" aria-label="${esc(title)} 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
+          ${calTripRowThumbHTML(ph, title)}
+          ${timeCell(calTripEntryTime(e))}
+          <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
+          <span class="d-caltrow-title">${esc(title)}</span>
+          <span class="d-caltrow-flag ${want ? 'want' : 'done'}">${want ? '가볼 곳' : '✓ 다녀옴'}</span>
+        </button>`;
+      }
+      const ph = calRowPhotoInfo('memory', rec), title = rec.title || '기록';
+      return `<button type="button" class="d-caltrow d-caltrow-mem" data-act="uni-view" data-kind="mem" data-id="${esc(rec.id)}" data-trip-id="${esc(tid)}" id="cal-trow-mem-${esc(rec.id)}" aria-label="${esc(title)} 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
+        ${calTripRowThumbHTML(ph, title)}
+        ${timeCell(calTripEntryTime(e))}
+        <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
+        <span class="d-caltrow-title">${esc(title)}</span>
+      </button>`;
+    }
+    const x = e.x, s = x.s, m = x.m;
+    const stay = isStaySub(s), checkout = e.type === 'checkout';
+    const title = checkout ? `${s.title || s.place || '숙소'} 체크아웃` : (s.title || s.place || (stay ? '숙소' : '일정'));
+    const timeTxt = calTripEntryTime(e);
+    const done = !checkout && !!s.done;
+    const ph = calRowPhotoInfo('sub', m, s);
+    return `<button type="button" class="d-caltrow d-caltrow-sub" data-act="uni-view" data-kind="sub" data-id="${esc(m.id)}" data-trip-id="${esc(tid)}" id="cal-trow-sub-${esc(m.id)}${checkout ? '-out' : ''}" aria-label="${esc(title)} 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
+      ${calTripRowThumbHTML(ph, title)}
+      ${timeCell(timeTxt)}
+      <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
+      <span class="d-caltrow-title">${esc(title)}</span>
+      ${done ? `<span class="d-caltrow-flag done">✓ 다녀옴</span>` : ''}
+    </button>`;
+  }
+  /* 🧳 캘린더 날짜 목록의 여행 카드 — 헤더(탭 → trip-view) + 그 날(DAY N)의 세부 계획 압축 행(없으면 가벼운 1줄) */
+  function calTripCardNestedHTML(it, ds, entries) {
+    const id = it.m.id, tp = tripParse(it.m), pg = tripProgress(tp);
+    const meta = [tripRangeText(tp), tp.region, pg.total ? `준비물 ${pg.done}/${pg.total}` : ''].filter(Boolean).join(' · ');
+    const ph = calRowPhotoInfo('trip', it.m);
+    const label = it.m.title || '여행';
+    const list = entries || [];
+    const n = list.length;
+    const dayLbl = subDayLabel(String(tp.start || ''), ds);
+    const dayBody = n
+      ? `<div class="d-caltrip-day" id="cal-trip-day-${esc(id)}">
+        <div class="d-caltrip-dayhead"><span class="d-caltrip-dayb" id="cal-trip-daylabel-${esc(id)}">${esc(dayLbl)}</span><span class="d-caltrip-daycnt" id="cal-trip-daycnt-${esc(id)}">${n}개</span></div>
+        <div class="d-caltrip-rows" role="group" aria-label="${esc(label)} ${esc(dayLbl)} 세부 일정 ${n}개">${list.map(e => calTripRowHTML(it.m, e)).join('')}</div>
+      </div>`
+      : `<div class="d-caltrip-empty" id="cal-trip-empty-${esc(id)}">등록된 세부 일정 없음</div>`;
+    return `<section class="d-calev d-caltrip" id="cal-trip-card-${esc(id)}" data-trip-id="${esc(id)}" aria-label="${esc(label)} 여행">
+      <button type="button" class="d-calev-main d-caltrip-head" data-act="trip-open" data-id="${esc(id)}" id="cal-trip-open-${esc(id)}" aria-label="${esc(label)} 여행 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}${n ? ' · 세부 일정 ' + n + '개' : ''}">
+        ${ph.cover ? calRowThumbHTML(ph, '🧳') : `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`}
+        <span class="d-calev-body">
+          <span class="d-calev-title">🧳 ${esc(label)}${calRowPhotoCntHTML(ph, 'cal-trip-pcnt-' + id)}</span>
+          <span class="d-calev-meta">${esc(meta)}</span>
+        </span>
+        <span class="d-calev-arr" aria-hidden="true">›</span>
+      </button>
+      ${dayBody}
+    </section>`;
+  }
   function calDayPanelHTML(ds, items, opened) {
     const today = todayKST();
     const title = ds.slice(0, 4) === today.slice(0, 4) ? shortDate(ds) : fullDateLabel(ds);
-    const list = items.length ? items.map(it => calPanelItemHTML(it, ds, today)).join('')
+    /* v99 — 여행 카드 안에 그 날의 세부 계획을 넣고, 바깥 중복은 뺀다 */
+    const blocks = calTripNestedBlocks(ds, items);
+    let count = blocks.outer.length;
+    for (const arr of blocks.tripRows.values()) count += arr.length;
+    const list = blocks.outer.length ? blocks.outer.map(it => (it.kind === 'trip')
+      ? calTripCardNestedHTML(it, ds, blocks.tripRows.get(it.m.id) || [])
+      : calPanelItemHTML(it, ds, today)).join('')
       : `<div class="d-cal-empty" id="cal-day-empty"><span class="big">🗓️</span>이 날짜에는 아직 일정이나 기록이 없어요<div>약속·근무·기념일·기록이 여기에 모여요</div></div>`;
     return `<section class="d-calpanel${opened ? ' is-open' : ''}" id="cal-day-panel" aria-label="선택한 날짜 전체 일정" aria-live="polite">
       <div class="d-calpanel-head">
-        <h3 id="cal-day-title">${esc(title)}<span class="d-calpanel-count" id="cal-day-count">일정 ${items.length}개</span></h3>
+        <h3 id="cal-day-title">${esc(title)}<span class="d-calpanel-count" id="cal-day-count">일정 ${count}개</span></h3>
         <button type="button" class="btn btn-primary btn-sm d-caladd-day" data-act="sched-add-day" id="cal-add-day-btn">+ 이 날짜에 일정 추가</button>
       </div>
       <div class="d-cal-list" id="cal-day-list">${list}</div>
@@ -20593,6 +20762,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     window.__ourlogV93 = {
       calItemsByDay, calPanelItemHTML, calDayPanelHTML, calendarViewHTML,
       calRowPhotoInfo, calRowThumbHTML, calRowPhotoCntHTML, cardPhotoList, subPhotosOf,
+    };
+    /* v99 — 📅 캘린더 여행 카드 안 세부 계획(DAY N) 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV99 = {
+      calTripNestedBlocks, calTripRowHTML, calTripCardNestedHTML, calTripCatText, calTripEntryTime, calTripSortEntries, calDayPanelHTML, calItemsByDay, tlTripDayEntries,
     };
     /* v94 — 🗺️ 타임라인 목록 카카오맵 버튼 제거 검증용 읽기 전용 훅 */
     window.__ourlogV94 = {
