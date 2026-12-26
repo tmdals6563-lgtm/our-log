@@ -7295,13 +7295,12 @@
     if (!ph || !ph.cover) return `<span class="d-caltrow-thumb is-empty" aria-hidden="true"><svg class="d-caltrow-thumb-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M20.5 16.2l-4.3-4.3L7.7 20"></path></svg></span>`;
     return `<span class="d-caltrow-thumb"><img data-photo="${esc(ph.cover)}" data-thumb="1" alt="${esc(altTitle || '사진')} 사진" loading="lazy" decoding="async"></span>`;
   }
-  /* 세부 계획 압축 행 — 고정 5열 그리드: [썸네일] [시간] [카테고리 칩] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳]
-     v100 — 값이 없는 행도 빈 슬롯(썸네일·시간·상태)을 항상 그려 모든 행의 열 시작 X좌표를 픽셀 단위로 맞춘다
+  /* 세부 계획 압축 행 — 고정 4열 그리드: [썸네일] [카테고리 칩] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳]
+     v101 — 시간 열을 완전히 제거(빈 슬롯도 없음). 값이 없는 행도 빈 슬롯(썸네일·상태)을 항상 그려 모든 행의 열 시작 X좌표를 픽셀 단위로 맞춘다
      · 탭 → uni-view(통합 상세) · 예전 텍스트 계획만 trip-open(여행 상세) · stopPropagation 은 따로 필요 없다:
        행은 여행 카드 헤더 버튼(trip-open) 안이 아니라 옆(형제) 이라 클릭이 서로 겹치지 않는다 */
   function calTripRowHTML(tripRec, e) {
     const tid = tripRec.id;
-    const timeCell = t => `<span class="d-caltrow-time${t ? '' : ' is-none'}"${t ? '' : ' aria-hidden="true"'}>${esc(t || '')}</span>`;
     const flagCell = (cls, txt) => cls
       ? `<span class="d-caltrow-flag ${cls}">${txt}</span>`
       : `<span class="d-caltrow-flag is-empty" aria-hidden="true"></span>`;
@@ -7310,7 +7309,6 @@
       const txt = String(ln.text || '');
       return `<button type="button" class="d-caltrow d-caltrow-legacy" data-act="trip-open" data-id="${esc(tid)}" id="cal-trow-${esc(ln.id || 'legacy')}" aria-label="${esc(txt)} · 여행 상세에서 보기">
         ${calTripRowThumbHTML(null, txt)}
-        ${timeCell(ln.time || '')}
         <span class="d-caltrow-cat">일정</span>
         <span class="d-caltrow-title">${esc(txt)}</span>
         ${flagCell('', '')}
@@ -7324,7 +7322,6 @@
         const want = p.status === 'want';
         return `<button type="button" class="d-caltrow d-caltrow-place" data-act="uni-view" data-kind="place" data-id="${esc(rec.id)}" data-trip-id="${esc(tid)}" id="cal-trow-place-${esc(rec.id)}" aria-label="${esc(title)} 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
           ${calTripRowThumbHTML(ph, title)}
-          ${timeCell(calTripEntryTime(e))}
           <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
           <span class="d-caltrow-title">${esc(title)}</span>
           ${flagCell(want ? 'want' : 'done', want ? '가볼 곳' : '✓ 다녀옴')}
@@ -7333,7 +7330,6 @@
       const ph = calRowPhotoInfo('memory', rec), title = rec.title || '기록';
       return `<button type="button" class="d-caltrow d-caltrow-mem" data-act="uni-view" data-kind="mem" data-id="${esc(rec.id)}" data-trip-id="${esc(tid)}" id="cal-trow-mem-${esc(rec.id)}" aria-label="${esc(title)} 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
         ${calTripRowThumbHTML(ph, title)}
-        ${timeCell(calTripEntryTime(e))}
         <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
         <span class="d-caltrow-title">${esc(title)}</span>
         ${flagCell('', '')}
@@ -7342,12 +7338,10 @@
     const x = e.x, s = x.s, m = x.m;
     const stay = isStaySub(s), checkout = e.type === 'checkout';
     const title = checkout ? `${s.title || s.place || '숙소'} 체크아웃` : (s.title || s.place || (stay ? '숙소' : '일정'));
-    const timeTxt = calTripEntryTime(e);
     const done = !checkout && !!s.done;
     const ph = calRowPhotoInfo('sub', m, s);
     return `<button type="button" class="d-caltrow d-caltrow-sub" data-act="uni-view" data-kind="sub" data-id="${esc(m.id)}" data-trip-id="${esc(tid)}" id="cal-trow-sub-${esc(m.id)}${checkout ? '-out' : ''}" aria-label="${esc(title)} 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
       ${calTripRowThumbHTML(ph, title)}
-      ${timeCell(timeTxt)}
       <span class="d-caltrow-cat">${esc(calTripCatText(e))}</span>
       <span class="d-caltrow-title">${esc(title)}</span>
       ${flagCell(done ? 'done' : '', '✓ 다녀옴')}

@@ -4822,7 +4822,8 @@ html[data-theme="dark"] .d-trip-photo-cell .d-trip-cover-btn.on{background:#b832
 
 /* ═══════════════ v99 — 📅 캘린더 날짜 목록: 여행 카드 안 DAY 세부 계획 압축 행 ═══════════════
    · 여행 카드(.d-caltrip) = 헤더(탭 → trip-view) + DAY N 헤더 + 세부 계획 행(.d-caltrow)
-   · 행: [썸네일(사진 없으면 빈 슬롯 · 44px 정사각 cover)] [시간(없으면 빈 칸)] [카테고리 칩(고정폭)] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳(없으면 빈 슬롯)]
+   · 행: [썸네일(사진 없으면 빈 슬롯 · 44px 정사각 cover)] [카테고리 칩(고정폭)] [제목 1줄 말줄임] [✓ 다녀옴 / 가볼 곳(없으면 빈 슬롯)]
+   · v101 — 시간 열 제거(빈 슬롯 없음 · 고정 4열)
    · 색: 기존 테마 변수 + v97 상태 칩 색을 그대로 사용(라이트·다크 모두 대비 ≥4.5) */
 .d-caltrip{flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:0;min-width:0}
 .d-caltrip-head{flex:none;width:100%;min-width:0}
@@ -4832,10 +4833,10 @@ html[data-theme="dark"] .d-trip-photo-cell .d-trip-cover-btn.on{background:#b832
 .d-caltrip-daycnt{flex:none;font-size:11px;font-weight:800;color:#4b5867;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums}
 .d-caltrip-empty{margin-top:6px;padding:1px 1px 0;font-size:11.5px;font-weight:700;color:#5a6573;line-height:1.45}
 .d-caltrip-rows{display:flex;flex-direction:column;gap:4px;min-width:0}
-/* ── v100 — 📐 세부 계획 행 고정 열: CSS Grid 5열로 값이 없어도 빈 슬롯을 유지해 모든 행의 열 시작 X좌표를 맞춘다
-   [1 썸네일(사진 없으면 빈 슬롯)] [2 시간(없으면 빈 칸)] [3 카테고리 칩] [4 제목 1줄 말줄임] [5 상태 배지(없으면 빈 슬롯)]
-   · 열 폭은 --ct-* 변수 하나로 관리(모바일 40·44·44·58 / 태블릿·데스크톱 44·48·48·62 / ≤360 36·40·40·54) */
-.d-caltrow{--ct-thumb:44px;--ct-time:48px;--ct-cat:48px;--ct-flag:62px;--ct-gap:6px;display:grid;grid-template-columns:var(--ct-thumb) var(--ct-time) var(--ct-cat) minmax(0,1fr) var(--ct-flag);column-gap:var(--ct-gap);align-items:center;width:100%;min-width:0;min-height:44px;padding:4px 7px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-family:inherit;text-align:left;color:var(--text);cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* ── v101 — 📐 세부 계획 행 고정 열: 시간 열을 빼고 CSS Grid 4열(빈 슬롯 없이 제목이 넓어짐)
+   [1 썸네일(사진 없으면 빈 슬롯)] [2 카테고리 칩] [3 제목 1줄 말줄임] [4 상태 배지(없으면 빈 슬롯)]
+   · 열 폭은 --ct-* 변수 하나로 관리(모바일 40·44·58 / 태블릿·데스크톱 44·48·62 / ≤360 36·40·54) */
+.d-caltrow{--ct-thumb:44px;--ct-cat:48px;--ct-flag:62px;--ct-gap:6px;display:grid;grid-template-columns:var(--ct-thumb) var(--ct-cat) minmax(0,1fr) var(--ct-flag);column-gap:var(--ct-gap);align-items:center;width:100%;min-width:0;min-height:44px;padding:4px 7px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-family:inherit;text-align:left;color:var(--text);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .d-caltrow:hover{background:var(--gray)}
 .d-caltrow:active{transform:scale(.995)}
 .d-caltrow-thumb{grid-column:1;position:relative;width:var(--ct-thumb);height:var(--ct-thumb);border-radius:9px;overflow:hidden;background:linear-gradient(135deg,#ffe0e6,#ffefe2)}
@@ -4843,11 +4844,9 @@ html[data-theme="dark"] .d-trip-photo-cell .d-trip-cover-btn.on{background:#b832
 .d-caltrow-thumb img.loaded{opacity:1}
 .d-caltrow-thumb.is-empty{display:flex;align-items:center;justify-content:center;background:var(--gray);color:#cfd5dd}
 .d-caltrow-thumb-ico{display:block;width:18px;height:18px}
-.d-caltrow-time{grid-column:2;width:100%;min-width:0;height:20px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:var(--gray);color:#4e5968;font-size:10.5px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
-.d-caltrow-time.is-none{background:transparent}
-.d-caltrow-cat{grid-column:3;width:100%;min-width:0;height:20px;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:var(--rose-weak);color:var(--text);font-size:10.5px;font-weight:800;letter-spacing:-.01em;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.d-caltrow-title{grid-column:4;min-width:0;font-size:13px;font-weight:800;letter-spacing:-.02em;line-height:1.3;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.d-caltrow-flag{grid-column:5;justify-self:end;display:inline-flex;align-items:center;justify-content:center;width:100%;min-width:0;height:19px;padding:0 4px;border-radius:6px;font-size:10.5px;font-weight:800;line-height:1;white-space:nowrap;overflow:hidden}
+.d-caltrow-cat{grid-column:2;width:100%;min-width:0;height:20px;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:var(--rose-weak);color:var(--text);font-size:10.5px;font-weight:800;letter-spacing:-.01em;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-caltrow-title{grid-column:3;min-width:0;font-size:13px;font-weight:800;letter-spacing:-.02em;line-height:1.3;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-caltrow-flag{grid-column:4;justify-self:end;display:inline-flex;align-items:center;justify-content:center;width:100%;min-width:0;height:19px;padding:0 4px;border-radius:6px;font-size:10.5px;font-weight:800;line-height:1;white-space:nowrap;overflow:hidden}
 .d-caltrow-flag.is-empty{visibility:hidden}
 .d-caltrow-flag.done{background:#e9f7ef;color:#1d7a4b}
 .d-caltrow-flag.want{background:#fff4d6;color:#7a4f00}
@@ -4855,21 +4854,19 @@ html[data-theme="dark"] .d-caltrip-dayb{background:#16283f;color:#9cc8ff}
 html[data-theme="dark"] .d-caltrip-daycnt,html[data-theme="dark"] .d-caltrip-empty{color:var(--sub)}
 html[data-theme="dark"] .d-caltrow{background:var(--surface);border-color:var(--line)}
 html[data-theme="dark"] .d-caltrow:hover{background:#1a222c}
-html[data-theme="dark"] .d-caltrow-time{color:var(--sub)}
 html[data-theme="dark"] .d-caltrow-flag.done{background:#12302a;color:#5fe0b4}
 html[data-theme="dark"] .d-caltrow-flag.want{background:#3a2f16;color:#f0d78a}
 html[data-theme="dark"] .d-caltrow-thumb{background:linear-gradient(135deg,#33222a,#33281f)}
 html[data-theme="dark"] .d-caltrow-thumb.is-empty{background:#1a222c;color:#3d4a59}
 @media (max-width:760px){
   .d-caltrip-day{margin-top:6px;padding-top:6px}
-  .d-caltrow{--ct-thumb:40px;--ct-time:44px;--ct-cat:44px;--ct-flag:58px;--ct-gap:5px;padding:4px 6px;border-radius:9px}
+  .d-caltrow{--ct-thumb:40px;--ct-cat:44px;--ct-flag:58px;--ct-gap:6px;padding:4px 6px;border-radius:9px}
   .d-caltrow-thumb{border-radius:8px}
   .d-caltrow-thumb-ico{width:16px;height:16px}
-  .d-caltrow-time{font-size:10px}
   .d-caltrow-cat{font-size:10px}
   .d-caltrow-title{font-size:12.5px}
   .d-caltrow-flag{font-size:10px;padding:0 3px}
 }
 @media (max-width:360px){
-  .d-caltrow{--ct-thumb:36px;--ct-time:40px;--ct-cat:40px;--ct-flag:54px}
+  .d-caltrow{--ct-thumb:36px;--ct-cat:40px;--ct-flag:54px;--ct-gap:5px}
 }
