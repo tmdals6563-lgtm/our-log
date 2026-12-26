@@ -4900,3 +4900,38 @@ html[data-theme="dark"] .d-places-arr{color:var(--sub)}
 @media (max-width:360px){
   .d-places-slim .d-slim-title{font-size:14px}
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   v103 — 장소 상세·목록 카드 맛집 기준 통일
+   · uni-view(일정·숙소·연결 맛집·기록) 메타 「다녀옴」 알약 = 맛집 상세(d-c2-pill)와 같은 모양의 버튼
+   · 여행 상세 카드(일정·숙소·연결 맛집·기록) 오른쪽 ♥ 공감 알약 (.d-tl-heart)
+   · 하단 수정 버튼을 ⋯ 메뉴로 옮겼으므로 푸터(♥ 공감)는 왼쪽 정렬 유지
+   ═══════════════════════════════════════════════════════════════ */
+button.d-uv-statusbtn{border:0;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button.d-uv-statusbtn:active{transform:scale(.96)}
+.d-v2-meta .d-c2-pill.d-uv-statusbtn{height:21px;padding:0 7px;font-size:11px;border-radius:6px}
+.d-v2-modal .modal-foot.d-pv-foot{justify-content:flex-start}
+.d-tl-card .d-tl-heart{flex:none;height:22px;padding:0 7px;font-size:10.5px;gap:3px;line-height:1;border-radius:999px}
+.d-tl-card .d-tl-heart:not(.on){background:var(--surface);border-color:var(--line);color:var(--sub)}
+.d-tl-card .d-tl-heart.on{background:var(--rose);border-color:var(--rose);color:#fff}
+html[data-theme="dark"] .d-tl-card .d-tl-heart:not(.on){background:var(--surface);border-color:var(--line);color:var(--sub)}
+@media (max-width:460px){
+  .d-tl-card .d-tl-heart{height:21px;padding:0 6px;font-size:10px}
+}
+
+/* v103 — 통일 상세(맛집·기록·일정·숙소 = .d-v2-modal) 라이트 모드 대비 ≥4.5 (같은 요소·같은 색)
+   · 맛집 상세에서 물려받은 토큰(var(--muted) · var(--rose-d) 등)이 흰 배경에서 4.5 미만이어서 통일 상세 전체에 적용 */
+html[data-theme="light"] .d-v2-modal .d-v2-dot{color:#5a6573}
+html[data-theme="light"] .d-v2-modal .d-v2-map-link{color:#3d4854;border-color:#d5dbe2}
+html[data-theme="light"] .d-v2-modal .d-pv-rate-toggle{color:#a3203f;border-color:#f0b3c0;background:#fff2f5}
+html[data-theme="light"] .d-v2-modal .d-pv-rate-me-tag{color:#a3203f;background:#ffe3ea}
+html[data-theme="light"] .d-v2-modal .d-pv-rate-none{color:#5a6573}
+html[data-theme="light"] .d-v2-modal .d-pv-rate .d-place-stars,
+html[data-theme="light"] .d-v2-modal .d-mem-review-stars{color:#8a5a00}
+html[data-theme="light"] .d-v2-modal .d-comments-head .cnt,
+html[data-theme="light"] .d-v2-modal .d-cm-date{color:#5a6573}
+html[data-theme="light"] .d-v2-modal .d-cm-empty{color:#5a6573}
+html[data-theme="light"] .d-v2-modal .d-cm-submit.btn-primary{background:#c92a4c;color:#fff}
+html[data-theme="light"] .d-v2-modal .d-cm-submit.btn-primary:hover{background:#b3264a}
+html[data-theme="light"] .d-v2-modal .d-heart-who,
+html[data-theme="light"] .d-v2-modal .d-cm-del{color:#5a6573}
