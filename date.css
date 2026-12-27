@@ -1137,6 +1137,15 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-kcard-detail{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 9px;border:1px solid #f0dd86;border-radius:9px;background:#fff3c4;color:#6b5200;font-family:inherit;font-size:11px;font-weight:800;line-height:1;text-decoration:none;white-space:nowrap;letter-spacing:-.01em;box-sizing:border-box;cursor:pointer}
 .d-kcard-detail:hover{background:#ffe89a}
 .d-kcard-detail:active{transform:scale(.97)}
+/* v107 — 🔍 장소 검색 결과 「내 위치 가까운 순」 안내 + 거리 배지(350m · 1.4km) */
+.d-kgeo-note{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:#a33a54;background:var(--rose-bg);border:1px solid var(--rose-weak);border-radius:8px;padding:3px 8px;margin-top:7px;line-height:1.35;letter-spacing:-.01em;word-break:keep-all}
+.d-kgeo-dist{flex:none;display:inline-block;margin-left:5px;font-size:10.5px;font-weight:800;color:#a33a54;background:var(--rose-weak);border-radius:6px;padding:1px 6px;line-height:1.4;white-space:nowrap;vertical-align:1px;letter-spacing:-.01em}
+.d-kcard-top .d-kgeo-dist{margin-left:0}
+html[data-theme="dark"] .d-kgeo-note,
+html[data-theme="dark"] .d-kgeo-dist{color:var(--rose-d)}
+/* v107 — 다크 모드에서 검색 결과 가게 이름·전화가 어두운 글자(#1a1c20·#2f5d3a)라 안 보이던 저대비 수정 */
+html[data-theme="dark"] .d-kcard-name{color:var(--text)}
+html[data-theme="dark"] .d-kcard-phone{color:#8fd9b0}
 
 /* 🗺️ 카카오 검색 결과 「상세」 미리보기 모달 (v31 — 실시간 미니 지도 + 정보 + 이 가게로 선택) */
 .d-kdetail-modal{max-width:480px;overflow:hidden}
