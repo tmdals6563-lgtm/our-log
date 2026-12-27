@@ -3592,17 +3592,35 @@
       </div>
     </div></div>${zoom}${qSheet}`;
   }
-  function openUniView(kind, id, tripId) {
+  function openUniView(kind, id, tripId, from) {
     if (!id) return;
     const k = kind === 'place' ? 'place' : (kind === 'mem' ? 'mem' : 'sub');
     const rec = uniViewRecord(k, id);
     if (!rec) { toast(k === 'sub' ? '세부 기록을 찾을 수 없어요' : (k === 'place' ? '맛집 기록을 찾을 수 없어요' : '기록을 찾을 수 없어요'), true); return; }
     const pid = k === 'sub' ? String(subParse(rec).parentId || '') : String(tripId || '');
+    /* v104 — 닫기 복귀 통일: 지금 여행 전체(trip-view)가 열려 있을 때만 from='trip-view' + 복귀할 여행 id(backTripId)를 기억한다.
+       타임라인 여행 겉 박스·캘린더·핀 지도 등 밖에서 열면 from='page' — tripId 는 연결 맥락(다녀옴·이 여행에서 빼기)으로만 쓰고,
+       닫기(✕·배경·뒤로가기) 시에는 맛집 상세(place-view)처럼 원래 보던 화면 그대로 돌아간다(여행 전체 페이지 안 뜸). */
+    const cur = S.modal;
+    const fromTrip = (cur && cur.type === 'trip-view') ? String(cur.id || '') : '';
+    const src = from || (fromTrip ? 'trip-view' : 'page');
+    const backTripId = src === 'trip-view' ? (fromTrip || String(tripId || '')) : '';
     S.placeRateOpen = false; // v103 — 모달을 새로 열면 「우리의 평가」는 기본 접힘(맛집 상세와 동일)
     S.quickTime = null;
-    S.modal = { type: 'uni-view', kind: k, id: String(id), tripId: String(tripId || ''), parentId: pid, photoIdx: 0, zoom: false };
+    S.modal = { type: 'uni-view', kind: k, id: String(id), tripId: String(tripId || fromTrip || ''), parentId: pid, from: src, backTripId, photoIdx: 0, zoom: false };
     pushHist('modal:uni-view');
     renderModal();
+  }
+  /* v104 — 통합 상세(uni-view)를 닫을 때 돌아갈 모달: 여행 전체(trip-view) 안에서 연 경우만 그 여행 상세, 그 외는 null(원래 화면).
+     맛집 상세(place-view)의 v38 복귀 규칙(from === 'trip-view' 일 때만 trip-view)과 완전히 같은 기준이다. */
+  function uniViewBackModal(u) {
+    if (!u || u.type !== 'uni-view') return null;
+    if (u.from === 'gsearch') return { type: 'gsearch' };
+    if (u.from === 'trip-view') {
+      const tid = String(u.backTripId || u.tripId || '');
+      if (tid && (S.data.trips || []).some(x => x.id === tid)) return { type: 'trip-view', id: tid };
+    }
+    return null;
   }
   function openUniViewEdit(kind, id) {
     const u = (S.modal && S.modal.type === 'uni-view') ? S.modal : null;
@@ -3611,12 +3629,11 @@
     if (!rid) return;
     /* v79 통일 수정 폼이 여행 상세로 복귀하도록, 직전 모달을 여행 상세(trip-view)로 맞춰 연다 */
     /* v103 — 세부 일정은 tripId 가 비어 있어도 부모(parentId)가 여행이면 그 여행 상세로 복귀 */
-    const uSub = (u && u.kind === 'sub') ? (S.data.subs || []).find(x => x.id === u.id) : null;
-    const uSubParent = uSub ? String(subParse(uSub).parentId || '') : '';
-    const isTripId = x => !!(x && (S.data.trips || []).some(t => t.id === x));
-    const backTrip = (u && isTripId(u.tripId) && u.tripId) || (isTripId(uSubParent) && uSubParent) || (u && isTripId(u.parentId) && u.parentId) || '';
+    /* v104 — 여행 전체 안에서 연 상세만 trip-view 로 복귀한다. 타임라인 겉 박스·캘린더 등 밖에서 연 상세는
+       직전 통합 상세(uni-view)를 그대로 둬서(open*Edit 가 backModal 로 기억) 수정 취소·저장 후 그 상세로 돌아온다(여행 전체로 안 튐). */
     S.quickTime = null;
-    S.modal = backTrip ? { type: 'trip-view', id: backTrip } : null;
+    if (!u) S.modal = null;
+    else if (u.from === 'trip-view') S.modal = uniViewBackModal(u);
     if (k === 'sub') openSubEdit({ id: rid });
     else if (k === 'place') openPlaceEdit(rid);
     else openMemoryEdit(rid);
@@ -10804,11 +10821,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       renderModal();
       return;
     }
-    // v80 — 📋 여행 상세 카드 통합 상세 보기(uni-view)를 닫으면 직전 여행 상세로 복귀(기존 tripScrollState 로 스크롤 복원)
+    // v104 — 📋 통합 상세(일정·숙소·연결 맛집·기록) 닫기·뒤로가기(popstate) — 맛집 상세(place-view)와 같은 규칙
+    //   · 여행 전체(trip-view) 안에서 연 경우 → 그 여행 상세로 복귀(기존 tripScrollState 로 스크롤 복원)
+    //   · 타임라인·캘린더·핀 지도·앨범 등 밖에서 연 경우 → 원래 보던 화면 그대로(모달만 닫힘 · trip-view 안 뜸)
     if (S.modal && S.modal.type === 'uni-view') {
-      const backTripId = String(S.modal.tripId || '');
+      const backUni = uniViewBackModal(S.modal);
       S.quickTime = null;
-      S.modal = backTripId ? { type: 'trip-view', id: backTripId } : null;
+      S.placeRateOpen = false;
+      closeDraftCleanup();
+      S.modal = backUni;
       histLastKey = '';
       renderModal();
       return;
@@ -13333,9 +13354,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
 
   /* v38 — 맛집 수정 폼을 닫을 때 돌아갈 모달: 수정이면 그 맛집 상세(place-view · 출처 유지), 새 추가면 null(맛집 탭)
-     v46 — 여행 상세에서 「🍽️ 맛집·카페 추가」로 연 새 추가면 그 여행 상세(trip-view)로 복귀 */
+     v46 — 여행 상세에서 「🍽️ 맛집·카페 추가」로 연 새 추가면 그 여행 상세(trip-view)로 복귀
+     v104 — 통합 상세(uni-view)에서 연 수정이면 그 통합 상세로 복귀(타임라인·캘린더에서도 여행 전체로 안 튐) */
   function placeBackModal() {
     const b = S.placeBack;
+    if (b && b.type === 'uniview' && b.modal) {
+      const u = b.modal;
+      if (uniViewRecord(uniViewKind(u), u.id)) return Object.assign({}, u, { zoom: false, photoIdx: 0 });
+      return null;
+    }
     if (b && b.type === 'view' && b.from === 'trip-view' && b.tripId) return { type: 'trip-view', id: b.tripId }; // v79 — 여행 상세로 복귀
     if (b && b.type === 'view' && b.id) return { type: 'place-view', id: b.id, from: b.from || 'page', tripId: b.tripId || null, photoIdx: 0, zoom: false };
     if (b && b.type === 'trip' && b.id) return { type: 'trip-view', id: b.id };
@@ -13362,9 +13389,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     S.placeBack = m
       ? ((prev && prev.type === 'place-view' && prev.id === m.id)
         ? { type: 'view', id: m.id, from: prev.from || 'page', tripId: prev.tripId || null }
-        : (prev && prev.type === 'trip-view')
-          ? { type: 'view', id: m.id, from: 'trip-view', tripId: prev.id } // v79 — 여행 상세에서 연 수정은 여행 상세로 복귀
-          : { type: 'view', id: m.id, from: 'page', tripId: null })
+        : (prev && prev.type === 'uni-view' && prev.kind === 'place' && prev.id === m.id)
+          ? { type: 'uniview', modal: Object.assign({}, prev, { zoom: false, photoIdx: 0 }) } // v104 — 통합 상세에서 연 수정: 취소·저장 후 그 통합 상세로 복귀
+          : (prev && prev.type === 'trip-view')
+            ? { type: 'view', id: m.id, from: 'trip-view', tripId: prev.id } // v79 — 여행 상세에서 연 수정은 여행 상세로 복귀
+            : { type: 'view', id: m.id, from: 'page', tripId: null })
       : (o.tripId ? { type: 'trip', id: o.tripId } : null);
     /* v79 — 통일 유형 칩: 맛집·카페는 그대로, 술집/기타/일상/숙소/직접입력은 기타(직접입력) 칸으로 */
     const placeCatRaw = String(p.cat || '맛집').trim();
@@ -13544,9 +13573,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       // v46: 여행 상세에서 연 새 추가는 그 여행 상세(trip-view)로 복귀
       S.placeRateOpen = false;
       const backTripId = (back && back.type === 'trip' && back.id) ? back.id : ((back && back.type === 'view' && back.from === 'trip-view' && back.tripId) ? back.tripId : '');
+      /* v104 — 통합 상세(uni-view)에서 연 수정이면 저장 후에도 그 통합 상세로 복귀(타임라인·캘린더에서 여행 전체로 안 튐) */
+      const backUni = (back && back.type === 'uniview' && back.modal && uniViewRecord(uniViewKind(back.modal), back.modal.id)) ? Object.assign({}, back.modal, { zoom: false, photoIdx: 0 }) : null;
       S.modal = (wasEdit && savedId)
         ? (backTripId ? { type: 'trip-view', id: backTripId } // v79 — 여행 상세에서 연 수정은 저장 후 여행 상세로 복귀(세부 일정과 통일)
-          : { type: 'place-view', id: savedId, from: (back && back.type === 'view' && back.from) || 'page', tripId: (back && back.type === 'view' && back.tripId) || null })
+          : (backUni ? backUni
+            : { type: 'place-view', id: savedId, from: (back && back.type === 'view' && back.from) || 'page', tripId: (back && back.type === 'view' && back.tripId) || null }))
         : (backTripId ? { type: 'trip-view', id: backTripId } : null);
       histLastKey = '';
       const y = window.scrollY;
@@ -13971,6 +14003,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!d) return null;
     const b = d.backModal;
     if (b && b.type === 'gsearch') return { type: 'gsearch' }; // v50 — 통합 검색에서 연 세부 기록은 검색 결과로 복귀
+    /* v104 — 통합 상세(uni-view)에서 연 수정이면 취소·저장·삭제 후 그 통합 상세로 복귀(타임라인·캘린더에서도 여행 전체로 안 튐).
+       기록이 사라졌으면 그대로 닫는다(여행 전체로 튀지 않음). */
+    if (b && b.type === 'uni-view') return uniViewRecord(uniViewKind(b), b.id) ? Object.assign({}, b, { zoom: false, photoIdx: 0 }) : null;
     if (b && b.type === 'mem-view' && (S.data.memories || []).some(x => x.id === b.id)) return Object.assign({}, b, { zoom: false });
     if (b && b.type === 'trip-view' && (S.data.trips || []).some(x => x.id === b.id)) return Object.assign({}, b);
     if (d.parentKind === 'mem' && d.parentId && (S.data.memories || []).some(x => x.id === d.parentId)) return { type: 'mem-view', id: d.parentId, photoIdx: 0, zoom: false };
@@ -14009,7 +14044,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       defDate = tripDefaultDate(t);
       rangeTxt = t.start ? ((t.end && t.end > t.start) ? `${fullDateLabel(t.start)} ~ ${fullDateLabel(t.end)}` : fullDateLabel(t.start)) : '';
     }
-    const prevModal = (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'trip-view' || S.modal.type === 'gsearch')) ? Object.assign({}, S.modal) : null;
+    const prevModal = (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'trip-view' || S.modal.type === 'gsearch' || S.modal.type === 'uni-view')) ? Object.assign({}, S.modal) : null; // v104 — 통합 상세(uni-view)에서 연 수정도 그 상세로 복귀
     const isStayRec = !!(parsed && isStaySub(parsed));
     const mode = isStayRec ? 'stay' : (o.mode === 'stay' ? 'stay' : 'plan'); // v79 — 유형 칩(숙소)과 동기화되는 내부 모드
     const baseDate = sub ? (parsed.date || defDate) : ((o.date && TRIP_YMD_RE.test(String(o.date))) ? String(o.date) : defDate);
@@ -14958,12 +14993,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const env = trashEnvelope('sub', SUB_TAG, sub.memo || '', { origParent: s.parentId || pid });
     const trashed = Object.assign({}, sub, { tag: TRASH_TAG, memo: env });
     const prevSubs = S.data.subs, prevTrashes = S.data.trashes;
-    /* v80 — 통합 상세(uni-view)에서 삭제했으면 낙관적 제거 후 여행 상세로 복귀(스크롤 복원) */
+    // v104 — 📋 통합 상세(uni-view)에서 삭제했으면 낙관적 제거 후 맛집 상세처럼 복귀(여행 전체에서 열었으면 여행 상세 · 타임라인·캘린더 등 밖이면 원래 화면)
     const prevUni = (S.modal && S.modal.type === 'uni-view' && S.modal.kind === 'sub' && S.modal.id === id) ? Object.assign({}, S.modal) : null;
     quickDelBusy = true;
     S.data.subs = (S.data.subs || []).filter(x => x.id !== id);
     S.data.trashes = (S.data.trashes || []).concat([trashed]);
-    if (prevUni) { S.modal = pid ? { type: 'trip-view', id: pid } : null; renderModal(); } // 낙관적 제거 — 여행 상세로 복귀
+    if (prevUni) { S.modal = uniViewBackModal(prevUni); renderModal(); } // 낙관적 제거 — 규칙대로 복귀
     else refreshTripLinkUI(pid); // 낙관적 제거 — 카드·이동 배지·진행률·지도 즉시 갱신
     try {
       const r = await saveDateMemory(trashRecordPayload(sub, env));
@@ -16672,6 +16707,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     S.memBack = mem
       ? ((prevModal && prevModal.type === 'mem-view' && prevModal.id === mem.id)
         ? { type: 'mem-view', id: mem.id, photoIdx: 0, zoom: false, from: prevModal.from || '', tripId: prevModal.tripId || null }
+        : (prevModal && prevModal.type === 'uni-view' && prevModal.kind === 'mem' && prevModal.id === mem.id)
+          ? Object.assign({}, prevModal, { zoom: false, photoIdx: 0 }) // v104 — 통합 상세에서 연 수정: 취소·저장 후 그 통합 상세로 복귀(타임라인·캘린더에서 여행 전체로 안 튐)
         : (prevModal && prevModal.type === 'trip-view')
           ? { type: 'mem-view', id: mem.id, photoIdx: 0, zoom: false, from: 'trip-view', tripId: prevModal.id } // v79 — 여행 상세에서 연 수정은 여행 상세로 복귀
           : { type: 'mem-view', id: mem.id, photoIdx: 0, zoom: false })
@@ -17504,10 +17541,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (fromTripId && (S.data.trips || []).some(x => x.id === fromTripId)) {
         S.modal = { type: 'trip-view', id: fromTripId }; histLastKey = '';
       } else if (!wasNew && savedId && S.data.memories.some(x => x.id === savedId)) {
-        const b = (back && back.type === 'mem-view' && back.id === savedId) ? back : { type: 'mem-view', id: savedId };
+        const b = (back && ((back.type === 'mem-view' || back.type === 'uni-view') && back.id === savedId)) ? back : { type: 'mem-view', id: savedId };
         // v79 — 여행 상세에서 연 수정은 저장 후 여행 상세로 복귀(세부 일정과 통일)
+        // v104 — 통합 상세(uni-view)에서 연 수정은 저장 후 그 통합 상세로 복귀
         S.modal = (b.from === 'trip-view' && b.tripId) ? { type: 'trip-view', id: b.tripId }
-          : { type: 'mem-view', id: savedId, photoIdx: 0, zoom: false, from: b.from || '', tripId: b.tripId || null };
+          : (b.type === 'uni-view') ? Object.assign({}, b, { zoom: false, photoIdx: 0 })
+            : { type: 'mem-view', id: savedId, photoIdx: 0, zoom: false, from: b.from || '', tripId: b.tripId || null };
         histLastKey = '';
       } else {
         S.modal = null; histLastKey = '';
@@ -18716,9 +18755,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
       case 'trip-link-toggle': await toggleTripLinkItem(el.dataset.tripId, el.dataset.kind, el.dataset.id); break;
       case 'trip-open-from-item': {
-        // 상세 모달(맛집·기록)의 🧳 여행 배지 → 여행 상세로 이동, 닫으면 원래 상세 모달로 복귀
+        // 상세 모달(맛집·기록·통합 상세)의 🧳 여행 배지 → 여행 상세로 이동, 닫으면 원래 상세 모달로 복귀 (v104: uni-view 포함 — 장소·맛집 동일)
         const tid = el.dataset.id;
-        const back = (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view')) ? Object.assign({}, S.modal) : null;
+        const back = (S.modal && (S.modal.type === 'place-view' || S.modal.type === 'mem-view' || S.modal.type === 'uni-view')) ? Object.assign({}, S.modal) : null;
         if (back) { back.zoom = false; back.photoIdx = 0; }
         if ((S.data.trips || []).some(x => x.id === tid)) { openTripView(tid, back); break; }
         // v58 — 아직 전환되지 않은 일반 여행 기록에 명시 연결된 경우(전환 전 데이터 호환)는 그 기록 상세로
@@ -21027,6 +21066,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       cardDateText, detailDateLabel, detailRangeLabel, cardAddressLine, locHasRegion, sidoShortName,
       memoryCardHTML, placeTimelineCardHTML, tlTripSubCardHTML, detailPhotosHTML,
       placeDetailModalHTML, memViewModalHTML, uniDetailModalHTML,
+    };
+    /* v104 — 장소(uni-view)·맛집(place-view)·연결 기록 상세 닫기 동작 통일 검증용 읽기 전용 훅 */
+    window.__ourlogV104 = {
+      uniViewBackModal, openUniView, openUniViewEdit, openPlaceDetail, openPlaceEdit, openSubEdit, openMemoryEdit, closeModal,
+      placeBackModal, subBackModal,
+      modal: () => (S.modal ? Object.assign({}, S.modal) : null),
+      modalType: () => (S.modal ? S.modal.type : ''),
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {
