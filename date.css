@@ -463,7 +463,7 @@ button.d-brand:hover .logo{filter:brightness(1.04)}
 .d-cm-del:hover{background:var(--surface);color:var(--red)}
 .d-cm-text{font-size:13px;color:#333d4b;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .d-cm-empty{background:var(--gray);border-radius:12px;padding:14px 12px;text-align:center;color:var(--muted);font-size:12.5px;font-weight:600;margin-bottom:10px}
-.d-cm-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.d-cm-form{display:flex;flex-direction:column;align-items:stretch;gap:7px}
 .d-cm-as{font-size:12px;font-weight:800;color:var(--sub);white-space:nowrap}
 .d-cm-input{flex:1 1 150px;min-width:0;height:40px!important;border-radius:12px!important;font-size:13.5px!important;padding:0 12px!important}
 .d-cm-submit{flex:none;height:40px!important;border-radius:12px!important;padding:0 14px!important;font-size:13px!important}
@@ -5114,3 +5114,53 @@ button, a, summary, label, [role="button"], .d-trip-card, .d-wish-card { touch-a
 }
 /* 7) 토스트 — iPad 등 넓은 화면에서도 홈 인디케이터 위로 */
 #toast-root { bottom: calc(28px + env(safe-area-inset-bottom)); }
+
+/* ═══════════════════════════════════════════════════════════════
+   v109 — 📷 댓글 사진 첨부 (입력 미리보기 · 댓글 사진 그리드 · 댓글 전용 라이트박스)
+   · .d-cm-form 은 위에서 이미 column 으로 바꿈(작성자 줄 → 미리보기 → 입력 줄)
+   · 댓글 사진은 [button.d-cm-photo] 탭 → #comment-photo-lightbox (기존 .d-lightbox 스타일 재사용)
+   ═══════════════════════════════════════════════════════════════ */
+.d-cm-top{display:flex;align-items:center;gap:6px;min-width:0}
+.d-cm-top .d-cm-as{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.d-cm-hint{margin-left:auto;font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}
+.d-cm-row{display:flex;align-items:center;gap:7px;min-width:0}
+.d-cm-photo-btn{flex:none;width:40px;height:40px;border-radius:12px;background:var(--gray);display:inline-flex;align-items:center;justify-content:center;font-size:17px;line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;border:1.5px solid transparent;padding:0}
+.d-cm-photo-btn:active{transform:scale(.96)}
+.d-cm-photo-btn:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.d-cm-photo-btn.has{border-color:var(--rose);background:var(--rose-weak)}
+.d-cm-photo-btn[aria-disabled="true"]{opacity:.5;pointer-events:none}
+.d-cm-file{display:none}
+.d-cm-note{font-size:11.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.d-cm-progress{font-size:11.5px;font-weight:700;color:var(--muted)}
+.d-cm-previews{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.d-cm-pv{position:relative;width:58px;height:58px;border-radius:10px;overflow:hidden;background:var(--gray);flex:none}
+.d-cm-pv img{width:100%;height:100%;object-fit:cover;display:block}
+.d-cm-pv-x{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(15,20,25,.76);color:#fff;font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;margin:0}
+.d-cm-pv-x:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.d-cm-photos{display:grid;gap:6px;margin-top:6px;max-width:100%}
+.d-cm-photos.is-one{grid-template-columns:minmax(0,1fr);max-width:230px}
+.d-cm-photos.is-multi2,.d-cm-photos.is-multi4{grid-template-columns:repeat(2,minmax(0,1fr));max-width:230px}
+.d-cm-photos.is-multi3{grid-template-columns:repeat(3,minmax(0,1fr));max-width:342px}
+.d-cm-photo{position:relative;display:block;border:0;padding:0;margin:0;background:var(--gray);border-radius:10px;overflow:hidden;cursor:zoom-in;aspect-ratio:1/1;min-width:0}
+.d-cm-photos.is-one .d-cm-photo{aspect-ratio:4/3}
+.d-cm-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.d-cm-photo:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+/* 라이트 모드 대비(≥4.5) — 통일 상세(.d-v2-modal) 안 댓글 보조 글자 */
+html[data-theme="light"] .d-v2-modal .d-cm-hint,
+html[data-theme="light"] .d-v2-modal .d-cm-note,
+html[data-theme="light"] .d-v2-modal .d-cm-progress{color:#5a6573}
+/* 다크 모드 댓글 본문 — 예전 고정색(#333d4b)은 어두운 카드(--gray #1a222c) 위에서 안 보였음 */
+html[data-theme="dark"] .d-cm-text{color:#e6edf3}
+html[data-theme="dark"] .d-cm-empty,
+html[data-theme="dark"] .d-cm-hint,
+html[data-theme="dark"] .d-cm-note,
+html[data-theme="dark"] .d-cm-progress{color:#a9b6c4}
+@media (max-width:760px){
+  .d-cm-photo-btn{width:38px;height:38px;border-radius:11px;font-size:16px}
+  .d-cm-pv{width:52px;height:52px}
+  .d-cm-photos.is-one,.d-cm-photos.is-multi2,.d-cm-photos.is-multi4{max-width:210px}
+  .d-cm-photos.is-multi3{max-width:100%}
+}
+@media (max-width:359px){
+  .d-cm-hint{display:none}
+}

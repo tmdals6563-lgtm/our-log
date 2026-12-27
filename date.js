@@ -764,7 +764,14 @@
   /* 영구 삭제할 때 부모에 딸린 내부 레코드(코멘트·하트·평가·세부 기록)도 함께 정리 */
   async function purgeRelatedForTrash(id, e) {
     if (e.kind === 'memory' || e.kind === 'place') {
-      const rel = (S.data.comments || []).concat(S.data.hearts || []).concat(S.data.rates || []).filter(x => x.location === id)
+      /* v109 — 부모에 딸린 코멘트의 사진도 함께 정리(댓글 사진은 댓글 레코드 id 에 붙어 있다) */
+      const relCm = (S.data.comments || []).filter(x => x.location === id);
+      for (const c0 of relCm) {
+        for (const pid of commentPhotoIds(c0)) {
+          try { const pr = await rpc('ledger_date_photo_delete', { p_token: S.token, p_id: pid }); if (pr && pr.ok) dropPhotoCache([pid]); } catch (er) { }
+        }
+      }
+      const rel = relCm.concat(S.data.hearts || [], S.data.rates || []).filter(x => x.location === id)
         .concat((S.data.subs || []).filter(x => subParse(x).parentId === id));
       for (const r0 of rel) { try { await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: r0.id }); } catch (er) { } }
     } else if (e.kind === 'trip') {
@@ -3591,7 +3598,7 @@
           </span>
         </div>
       </div>
-    </div></div>${zoom}${qSheet}`;
+    </div></div>${zoom}${commentPhotoLightboxHTML()}${qSheet}`;
   }
   function openUniView(kind, id, tripId, from) {
     if (!id) return;
@@ -4392,6 +4399,7 @@
     subDay: {},                   // v49 — 🧩 세부 기록 DAY 필터(부모 id → 'all' | 'YYYY-MM-DD')
     summaryDraft: null,           // 🎬 여행 요약(포토카드·슬라이드쇼)
     shareDraft: null,             // v61 — 📤 공유 시트 초안 { kind:'mem'|'place'|'trip', id, back: 이전 상세 모달 }
+    cmDraft: null,                // v109 — 📷 댓글 사진 첨부 초안 { pid, text, photos[], compressing, busy } (모달 하나에 하나)
     /* v50 — 🔍 통합 검색 · 📋 여행 복제 상태 */
     gsQuery: '', gsFilter: 'all', gsPinOnly: false,
     dupDraft: null,               // 📋 여행 코스·체크리스트 복제 초안
@@ -4475,6 +4483,8 @@
     // ① 종료 확인 팝업이 열려 있으면 닫고 가드 복구(계속 보기)
     if (exitConfirmOpen) { stayAndRestoreGuard(); return; }
     // ② 사진 라이트박스 (v45: 맛집 상세 place-view · v59: 여행 상세 trip-view 여행 사진 갤러리도 같은 라이트박스를 쓴다 · v80: 통합 상세 uni-view)
+    // ②-0 v109 — 📷 코멘트 사진 라이트박스가 열려 있으면 먼저 그것만 닫기
+    if (S.modal && S.modal.cmZoom) { S.modal.cmZoom = null; renderModal(); return; }
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) {
       if (S.modal.photoPick) { S.modal.photoPick = false; renderModal(); return; }
       S.modal.zoom = false; renderModal(); return;
@@ -4500,6 +4510,7 @@
       if (S.tripPick && S.tripPick.busy) return;       // v53
       if (S.courseDraft && S.courseDraft.busy) return;
       if (S.photoBatch && S.photoBatch.busy) return;
+      if (commentBusy) return; // v109 — 📷 코멘트 사진 저장 중에는 닫지 않는다
       if (S.candDraft && S.candDraft.busy) return;
       closeModal();
       return;
@@ -4624,8 +4635,9 @@
     for (const c of S.data.comments) {
       const p = byId.get(c.location); if (!p) continue;
       const tgt = isPlace(p) ? { type: 'place', id: p.id, focus: 'comment' } : { type: 'memory', id: p.id, focus: 'comment' };
+      const cText = String(c.memo || '').trim(); const cPhN = commentPhotoIds(c).length; // v109 — 📷 사진만 있는 코멘트
       add({ id: 'c:' + c.id, kind: 'comment', icon: '💬', ts: c.created_at || '', author: notifItemAuthor(c, 'comment'),
-        title: '코멘트', text: `‘${p.title || '기록'}’에 코멘트: ${String(c.memo || '').slice(0, 90)}`, target: tgt });
+        title: '코멘트', text: cText ? (`‘${p.title || '기록'}’에 코멘트: ${cText.slice(0, 90)}` + (cPhN ? ` (사진 ${cPhN}장)` : '')) : `‘${p.title || '기록'}’에 사진 ${cPhN}장 코멘트`, target: tgt });
     }
     for (const h of S.data.hearts) {
       const p = byId.get(h.location); if (!p) continue;
@@ -10801,6 +10813,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
 
   function closeModal() {
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
+    if (commentBusy) return; // v109 — 📷 코멘트 사진 저장 중에는 닫지 않는다
+    /* v109 — 상세 모달을 닫을 때 아직 안 보낸 댓글 사진 미리보기·입력 글을 정리한다 */
+    if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') && !S.modal.cmZoom) cmDraftDispose();
     S.quickTime = null; // v63 — 상세 모달을 닫으면 빠른 변경 시트도 함께 닫는다
     S.tripAddSheet = false; // v67 — 「＋ 이 날에 추가」 시트도 함께 닫는다
     // v61 — 📤 공유 시트를 닫으면 보던 상세 모달로 복귀
@@ -13993,7 +14008,75 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </span>
         </div>
       </div>
-    </div></div>${zoom}`;
+    </div></div>${zoom}${commentPhotoLightboxHTML()}`;
+  }
+  /* ═══════════════ 📷 v109 — 댓글 사진 첨부 헬퍼 ═══════════════
+     · 댓글(__comment__)도 ledger_date_memories 의 한 행이므로, 댓글 레코드 id 에 기존 사진 파이프라인
+       (ledger_date_photo_add/delete/get · 1200px JPEG + 480px 썸네일)을 그대로 붙인다 → DB 스키마·RPC 변경 0.
+     · 댓글 사진은 c.photos 로 돌아오고, 타임라인 카드·대표 사진·사진 앨범·포토맵·통계·ZIP 사진 백업은
+       모두 S.data.memories/places/trips/subs 만 돌기 때문에 S.data.comments 의 사진은 섞이지 않는다.
+     · 전송 전 선택한 사진은 S.cmDraft(모달 하나에 하나)에 임시 보관 · 전송 후엔 뷰가 돌려주는 c.photos 로 표시. */
+  const COMMENT_PHOTO_MAX = 4;
+  function commentPhotoIds(c) {
+    const raw = (c && Array.isArray(c.photos)) ? c.photos : [];
+    const out = []; const seen = new Set();
+    for (const ph of raw) {
+      const id = typeof ph === 'string' ? ph : (ph && ph.id);
+      if (id && !seen.has(String(id))) { seen.add(String(id)); out.push(String(id)); }
+    }
+    return out;
+  }
+  function cmDetailParentId() {
+    if (!S.modal) return '';
+    if (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') return String(S.modal.id || '');
+    return '';
+  }
+  function cmDraftDispose() {
+    const d = S.cmDraft;
+    if (d && !d.busy) {
+      for (const p of (d.photos || [])) { try { URL.revokeObjectURL(p.url); URL.revokeObjectURL(p.thumbUrl); } catch (e) { } }
+      S.cmDraft = null;
+    }
+  }
+  function cmDraftFor(pid) {
+    const id = String(pid || '');
+    if (!S.cmDraft || String(S.cmDraft.pid) !== id) {
+      if (S.cmDraft && S.cmDraft.busy) return S.cmDraft;
+      cmDraftDispose();
+      S.cmDraft = { pid: id, text: '', photos: [], compressing: false, busy: false };
+    }
+    return S.cmDraft;
+  }
+  function cmSyncTextFromDom() {
+    const d = S.cmDraft; const inp = $('#comment-input');
+    if (d && inp) d.text = String(inp.value || '');
+  }
+  function cmPendingPreviewHTML(cd) {
+    if (!cd) return '';
+    const n = (cd.photos || []).length;
+    const pvs = (cd.photos || []).map((ph, i) => `<span class="d-cm-pv" data-pv-key="${esc(ph._k)}"><img src="${esc(ph.thumbUrl || ph.url)}" alt="첨부 사진 ${i + 1} 미리보기"><button type="button" class="d-cm-pv-x" data-act="comment-photo-remove" data-key="${esc(ph._k)}" id="comment-photo-remove-${i}" aria-label="첨부 사진 ${i + 1} 삭제"${cd.busy ? ' disabled' : ''}>✕</button></span>`).join('');
+    const bits = [];
+    if (n) bits.push(`<span class="d-cm-note" id="comment-photo-note">📷 ${n}/${COMMENT_PHOTO_MAX}장</span>`);
+    if (cd.compressing) bits.push(`<span class="d-cm-progress" id="comment-photo-progress" role="status">사진 준비 중…</span>`);
+    if (!pvs && !bits.length) return '';
+    return `<div class="d-cm-previews" id="comment-photos-preview">${pvs}${bits.join('')}</div>`;
+  }
+  function commentPhotoLightboxHTML() {
+    const z = S.modal && S.modal.cmZoom;
+    if (!z || !z.cid) return '';
+    const c = (S.data.comments || []).find(x => x.id === z.cid);
+    if (!c) return '';
+    const ids = commentPhotoIds(c);
+    if (!ids.length) return '';
+    const idx = Math.max(0, Math.min(Number(z.idx) || 0, ids.length - 1));
+    const pid = ids[idx];
+    const who = socialAuthor(c) || '코멘트';
+    return `<div class="d-lightbox d-cm-lightbox" id="comment-photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="코멘트 사진 크게 보기">
+        <button type="button" class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기" id="comment-photo-close-btn">✕</button>
+        <div class="lb-stage" data-act="noop"><img data-photo="${esc(pid)}" alt="${esc(who)} 코멘트 사진 ${idx + 1} 크게 보기" id="comment-lightbox-img" decoding="async"></div>
+        ${ids.length > 1 ? `<button type="button" class="lb-nav prev" data-act="comment-photo-prev" aria-label="이전 사진" id="comment-photo-prev-btn">‹</button><button type="button" class="lb-nav next" data-act="comment-photo-next" aria-label="다음 사진" id="comment-photo-next-btn">›</button><span class="lb-counter" id="comment-photo-counter">${idx + 1} / ${ids.length}</span>` : ''}
+        <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(pid)}" data-idx="${idx}" id="comment-lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+      </div>`;
   }
   function memCommentsHTML(m, cmts) {
     const me = currentAuthor();
@@ -14004,23 +14087,38 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           const ds = c.start_date || (c.created_at ? dateKey(c.created_at) : '');
           const dateTxt = ds ? (ds.slice(0, 4) === thisYear ? shortDate(ds) : fullDateLabel(ds)) : '';
           const mine = a === me;
-          return `<div class="d-cm-item" data-comment-id="${c.id}" id="comment-item-${c.id}">
+          const shownName = mine ? myDisplayName() : a;
+          const ctext = String(c.memo || '').trim();
+          const cph = commentPhotoIds(c);
+          const phCls = cph.length === 1 ? 'is-one' : (cph.length === 2 ? 'is-multi2' : (cph.length === 3 ? 'is-multi3' : 'is-multi4'));
+          const phHtml = cph.length ? `<div class="d-cm-photos ${phCls}" id="comment-photos-${esc(c.id)}">${cph.map((pid, i) => `<button type="button" class="d-cm-photo" data-act="comment-photo-zoom" data-cid="${esc(c.id)}" data-idx="${i}" id="comment-photo-${esc(c.id)}-${i}" aria-label="${esc(shownName)} 코멘트 사진 ${i + 1} 크게 보기"><img data-photo="${esc(pid)}" data-thumb="1" alt="${esc(shownName)} 코멘트 사진 ${i + 1}" loading="lazy" decoding="async"></button>`).join('')}</div>` : '';
+          return `<div class="d-cm-item" data-comment-id="${esc(c.id)}" id="comment-item-${esc(c.id)}">
             <div class="d-cm-head">
-              <span class="d-cm-name">${esc(mine ? myDisplayName() : a)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
+              <span class="d-cm-name">${esc(shownName)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
               <span class="d-cm-date">${esc(dateTxt)}</span>
-              <button type="button" class="d-cm-del" data-act="comment-delete" data-id="${c.id}" id="comment-del-${c.id}" aria-label="코멘트 삭제">삭제</button>
+              <button type="button" class="d-cm-del" data-act="comment-delete" data-id="${esc(c.id)}" id="comment-del-${esc(c.id)}" aria-label="코멘트 삭제">삭제</button>
             </div>
-            <div class="d-cm-text">${esc(c.memo || '')}</div>
+            ${ctext ? `<div class="d-cm-text">${esc(ctext)}</div>` : ''}
+            ${phHtml}
           </div>`;
         }).join('')
       : `<div class="d-cm-empty">아직 코멘트가 없어요 · 첫 한 줄을 남겨 보세요</div>`;
+    const cd = cmDraftFor(m.id);
+    const pendingN = (cd.photos || []).length;
+    const btnTxt = cd.busy ? (pendingN ? '사진 저장 중…' : '남기는 중…') : '남기기';
+    const disAttr = cd.busy ? ' disabled' : '';
     return `<section class="d-comments" id="mem-comments" aria-label="코멘트">
         <div class="d-comments-head"><h4>💌 코멘트</h4><span class="cnt">${cmts.length}개</span></div>
         <div class="d-comments-list" id="mem-comments-list">${rows}</div>
-        <div class="d-cm-form">
-          <span class="d-cm-as">✍️ ${esc(myDisplayName())}</span>
-          <input class="input d-cm-input" id="comment-input" type="text" maxlength="300" placeholder="한 줄 코멘트를 남겨 보세요" autocomplete="off" aria-label="코멘트 입력">
-          <button type="button" class="btn btn-primary btn-sm d-cm-submit" data-act="comment-add" data-id="${esc(m.id)}" id="comment-submit-btn">남기기</button>
+        <div class="d-cm-form" id="comment-form">
+          <div class="d-cm-top"><span class="d-cm-as">✍️ ${esc(myDisplayName())}</span><span class="d-cm-hint" id="comment-photo-hint">📷 사진 최대 ${COMMENT_PHOTO_MAX}장</span></div>
+          ${cmPendingPreviewHTML(cd)}
+          <div class="d-cm-row">
+            <label class="d-cm-photo-btn${pendingN ? ' has' : ''}" for="comment-photo-input" id="comment-photo-btn" role="button" tabindex="0" aria-label="댓글에 사진 첨부" title="사진 첨부 (최대 ${COMMENT_PHOTO_MAX}장)"${cd.busy || cd.compressing ? ' aria-disabled="true"' : ''}>📷</label>
+            <input class="d-cm-file" id="comment-photo-input" type="file" accept="image/*" multiple data-change="comment-photo-files" tabindex="-1" aria-hidden="true"${cd.busy || cd.compressing ? ' disabled' : ''}>
+            <input class="input d-cm-input" id="comment-input" type="text" maxlength="300" placeholder="한 줄 코멘트를 남겨 보세요" autocomplete="off" aria-label="코멘트 입력" value="${esc(cd.text || '')}"${disAttr}>
+            <button type="button" class="btn btn-primary btn-sm d-cm-submit" data-act="comment-add" data-id="${esc(m.id)}" id="comment-submit-btn"${disAttr}>${btnTxt}</button>
+          </div>
         </div>
       </section>`;
   }
@@ -14127,7 +14225,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </span>
         </div>
       </div>
-    </div></div>${zoom}`;
+    </div></div>${zoom}${commentPhotoLightboxHTML()}`;
   }
   /* ═══════════════ v67 — 기록·맛집 완전 통합 입력 폼(mem-edit)
      · 기본 뷰 = ⚡ 빠른 기록(유형 칩 + 사진 + 별점(선택) + 한줄평(선택) + 저장) — 3초 등록
@@ -17854,33 +17952,149 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     } finally { socialBusy = false; }
   }
 
+  /* ═══════════════ 📷 v109 — 댓글 사진 첨부 동작 ═══════════════
+     · 선택 → 이 기기에서 1200px JPEG(+480px 썸네일) 압축 → 미리보기(S.cmDraft) → 전송 시 댓글 레코드 id 로 ledger_date_photo_add.
+     · 댓글 사진 최대 4장 · 사진만 보내기 허용 · 전송 중 중복 클릭 방지 · 실패한 사진은 1회 자동 재시도. */
+  async function cmAddPhotoFiles(files) {
+    const pid = cmDetailParentId();
+    if (!pid) return;
+    const cd = cmDraftFor(pid);
+    if (cd.busy || cd.compressing) return;
+    cmSyncTextFromDom();
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    const room = COMMENT_PHOTO_MAX - (cd.photos || []).length;
+    if (room <= 0) { toast(`사진은 코멘트당 최대 ${COMMENT_PHOTO_MAX}장까지 첨부할 수 있어요`, true); return; }
+    const picked = list.slice(0, room);
+    const over = list.length - picked.length;
+    let failed = 0;
+    cd.compressing = true; renderModalKeepScroll();
+    for (const file of picked) {
+      if (!file) continue;
+      const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+      if (!typeOk) { failed++; continue; }
+      let loaded = null;
+      try { loaded = await loadImageFile(file); } catch (e) { failed++; continue; }
+      try {
+        const full = await drawToJpeg(loaded.img, MAX_W, Q_FULL);
+        const thumb = await drawToJpeg(loaded.img, THUMB_W, Q_THUMB) || full;
+        if (!full || !full.blob || full.blob.size < 32) { failed++; continue; }
+        const [base64, thumbBase64] = await Promise.all([blobToBase64(full.blob), blobToBase64(thumb.blob)]);
+        cd.photos.push({
+          _k: photoNewKey(), width: full.width, height: full.height,
+          base64, thumbBase64,
+          url: URL.createObjectURL(full.blob), thumbUrl: URL.createObjectURL(thumb.blob),
+        });
+      } catch (e) { failed++; }
+      finally { if (loaded) URL.revokeObjectURL(loaded.url); }
+    }
+    cd.compressing = false;
+    if (cmDetailParentId() === pid && S.cmDraft === cd) renderModalKeepScroll();
+    if (over) toast(`사진은 최대 ${COMMENT_PHOTO_MAX}장까지 첨부돼요 · ${over}장은 제외했어요`, true);
+    if (failed) toast(`사진 ${failed}장을 불러오지 못했어요 (지원하지 않는 형식이거나 손상된 사진)`, true);
+  }
+  function cmRemovePendingPhoto(key) {
+    const d = S.cmDraft;
+    if (!d || d.busy || !key) return;
+    cmSyncTextFromDom();
+    const i = (d.photos || []).findIndex(p => p && String(p._k) === String(key));
+    if (i < 0) return;
+    const ph = d.photos[i];
+    d.photos.splice(i, 1);
+    try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e) { }
+    renderModalKeepScroll();
+  }
+  function cmOpenCommentPhoto(cid, idx) {
+    if (!S.modal || !(S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view')) return;
+    if (S.modal.zoom) return;
+    const c = (S.data.comments || []).find(x => x.id === cid);
+    const ids = commentPhotoIds(c);
+    if (!ids.length) return;
+    cmSyncTextFromDom();
+    S.modal.cmZoom = { cid, idx: Math.max(0, Math.min(Number(idx) || 0, ids.length - 1)) };
+    pushHist('zoom');
+    renderModal();
+  }
+  function cmStepCommentPhoto(delta) {
+    const z = S.modal && S.modal.cmZoom; if (!z) return;
+    const c = (S.data.comments || []).find(x => x.id === z.cid);
+    const ids = commentPhotoIds(c); const n = ids.length;
+    if (n < 2) return;
+    z.idx = ((Number(z.idx) || 0) + delta + n) % n;
+    renderModal();
+  }
+  function cmCloseCommentPhoto() {
+    if (!S.modal || !S.modal.cmZoom) return;
+    S.modal.cmZoom = null; histLastKey = ''; renderModal();
+  }
+
   async function addComment(id) {
     if (!id || commentBusy) return;
+    const cd = cmDraftFor(id);
     const inp = $('#comment-input');
-    if (!inp) return;
-    const text = String(inp.value || '').trim();
-    if (!text) { toast('코멘트 내용을 입력해 주세요', true); inp.focus(); return; }
+    const text = String((inp ? inp.value : cd.text) || '').trim();
+    cd.text = text;
+    const pending = (cd.photos || []).slice();
+    if (!text && !pending.length) { toast('코멘트 내용을 입력하거나 사진을 첨부해 주세요', true); if (inp) inp.focus(); return; }
     if (text.length > 300) { toast('코멘트는 300자 이하로 입력해 주세요', true); return; }
+    if (cd.compressing) { toast('사진을 준비하는 중이에요 잠시만 기다려 주세요', true); return; }
+    if (pending.length > COMMENT_PHOTO_MAX) { toast(`사진은 코멘트당 최대 ${COMMENT_PHOTO_MAX}장까지 첨부할 수 있어요`, true); return; }
     const m = findRecordAny(id);
     if (!m) return;
-    commentBusy = true;
-    const btn = $('#comment-submit-btn'); if (btn) { btn.disabled = true; btn.textContent = '남기는 중…'; }
+    commentBusy = true; cd.busy = true;
+    const setBtn = (t, dis) => { const b = $('#comment-submit-btn'); if (b) { if (dis != null) b.disabled = !!dis; if (t != null) b.textContent = t; } };
+    setBtn(pending.length ? '사진 저장 중…' : '남기는 중…', true);
+    let saved = false;
     try {
       const me = currentAuthor();
       const payload = {
         title: me, start_date: todayKST(), end_date: null,
-        location: id, tag: CM_TAG, author_label: me, memo: text,
+        location: id, tag: CM_TAG, author_label: me, memo: text || null,
         sido: null, sigungu: null,
       };
       const r = await saveDateMemory(payload);
       if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '코멘트가 너무 길어요' : '코멘트를 남기지 못했어요');
-      commentBusy = false;
+      saved = true;
+      const cid = (r.memory && r.memory.id) || '';
+      /* 📷 댓글 레코드 id 에 사진을 한 장씩 첨부(기존 파이프라인 그대로 · 실패 시 1회 자동 재시도) */
+      let failed = 0, up = 0;
+      const total = pending.length;
+      while ((cd.photos || []).length) {
+        const ph = cd.photos[0];
+        up++;
+        setBtn(total ? `사진 저장 중 ${Math.min(up, total)}/${total}…` : '사진 저장 중…');
+        let okPhoto = false;
+        for (let attempt = 0; attempt < 2 && !okPhoto; attempt++) {
+          try {
+            if (!cid) throw new Error('no_comment_id');
+            const rr = await rpc('ledger_date_photo_add', {
+              p_token: S.token, p_memory_id: cid, p_data: ph.base64, p_thumb: ph.thumbBase64,
+              p_mime: 'image/jpeg', p_width: ph.width, p_height: ph.height,
+            });
+            if (!rr || !rr.ok) throw new Error(rr && rr.error === 'too_large' ? '사진 용량이 너무 커요 (한 장 4MB 이하)' : '사진을 저장하지 못했어요');
+            okPhoto = true;
+          } catch (e) { if (e instanceof AuthError) throw e; }
+        }
+        cd.photos = cd.photos.filter(x => x !== ph);
+        try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e) { }
+        if (!okPhoto) failed++;
+      }
+      cd.text = '';
+      cd.busy = false; commentBusy = false;
       await refreshAfterInternalChange();
-      toast('코멘트를 남겼어요');
+      if (failed) toast(`코멘트는 남겼지만 사진 ${failed}장을 올리지 못했어요`, true);
+      else toast(total ? `코멘트와 사진 ${total}장을 남겼어요` : '코멘트를 남겼어요');
     } catch (e) {
-      if (e instanceof AuthError) { commentBusy = false; authLost(); return; }
-      commentBusy = false;
-      const b = $('#comment-submit-btn'); if (b) { b.disabled = false; b.textContent = '남기기'; }
+      cd.busy = false; commentBusy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      if (saved) {
+        /* 코멘트는 저장된 뒤 사진 단계에서 실패 → 남은 사진 정리 후 화면만 새로고침 */
+        for (const ph of (cd.photos || [])) { try { URL.revokeObjectURL(ph.url); URL.revokeObjectURL(ph.thumbUrl); } catch (e2) { } }
+        cd.photos = []; cd.text = '';
+        try { await refreshAfterInternalChange(); } catch (e3) { }
+      } else {
+        setBtn('남기기', false);
+      }
       toast(e && e.message ? e.message : '코멘트를 남기지 못했어요', true);
     }
   }
@@ -17888,11 +18102,21 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   async function deleteComment(cid) {
     if (!cid) return;
     if (!confirm('이 코멘트를 삭제할까요?')) return;
+    const c = (S.data.comments || []).find(x => x.id === cid);
+    const photoIds = commentPhotoIds(c);
     try {
+      /* v109 — 댓글에 붙은 사진 먼저 정리(FK cascade 여부와 무관하게 안전) → 댓글 삭제 */
+      for (const pid of photoIds) {
+        try {
+          const pr = await rpc('ledger_date_photo_delete', { p_token: S.token, p_id: pid });
+          if (pr && (pr.ok || pr.error === 'not_found')) dropPhotoCache([pid]);
+        } catch (e) { if (e instanceof AuthError) throw e; }
+      }
+      if (S.modal && S.modal.cmZoom && S.modal.cmZoom.cid === cid) S.modal.cmZoom = null;
       const r = await rpc('ledger_date_memory_delete', { p_token: S.token, p_id: cid });
       if (!r || (!r.ok && r.error !== 'not_found')) throw new Error('코멘트를 삭제하지 못했어요');
       await refreshAfterInternalChange();
-      toast('코멘트를 삭제했어요');
+      toast(photoIds.length ? `코멘트와 사진 ${photoIds.length}장을 삭제했어요` : '코멘트를 삭제했어요');
     } catch (e) {
       if (e instanceof AuthError) { authLost(); return; }
       toast(e && e.message ? e.message : '코멘트를 삭제하지 못했어요', true);
@@ -19092,6 +19316,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'heart-toggle': await toggleHeart(el.dataset.id); break;
       case 'comment-add': await addComment(el.dataset.id); break;
       case 'comment-delete': await deleteComment(el.dataset.id); break;
+      /* v109 — 📷 댓글 사진: 미리보기 삭제 · 라이트박스 열기/이전/다음 · 닫기는 photo-zoom-close 가 cmZoom 을 먼저 처리 */
+      case 'comment-photo-remove': cmRemovePendingPhoto(el.dataset.key || ''); break;
+      case 'comment-photo-zoom': cmOpenCommentPhoto(el.dataset.cid || '', Number(el.dataset.idx) || 0); break;
+      case 'comment-photo-prev': cmStepCommentPhoto(-1); break;
+      case 'comment-photo-next': cmStepCommentPhoto(1); break;
       case 'search-clear': { S.memQuery = ''; refreshTimelineView(); const inp = $('#mem-search'); if (inp) { try { inp.focus(); } catch (e) { } } break; }
       case 'filter-reset': {
         S.memQuery = ''; S.memYear = 'all'; S.memMonth = 'all'; S.memAuthor = 'all'; S.memTag = 'all'; S.tlType = 'all'; S.tlPlaceGroup = null; S.tlSort = 'latest';
@@ -19990,7 +20219,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         break;
       }
       case 'trip-photo-assign': { await assignTripPhoto(el.dataset.targetKind || '', el.dataset.targetId || '', el.dataset.photoId || ''); break; }
-      case 'photo-zoom-close': if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); } break;
+      case 'photo-zoom-close':
+        if (S.modal && S.modal.cmZoom) { cmCloseCommentPhoto(); break; } // v109 — 📷 코멘트 사진 라이트박스
+        if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); }
+        break;
       case 'exit-stay': stayAndRestoreGuard(); break;
       case 'exit-go': exitApp(); break;
       case 'noop': break;
@@ -20348,6 +20580,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         try { el.value = ''; } catch (e) { }
         if (files.length) await importPhotoBatchFiles(files);
       }
+      else if (k === 'comment-photo-files') { // v109 — 📷 댓글 사진 첨부(다중 선택 · 최대 4장 · 기존 압축 파이프라인 재사용)
+        const files = Array.from(el.files || []);
+        try { el.value = ''; } catch (e) { }
+        if (files.length) await cmAddPhotoFiles(files);
+      }
       else if (k === 'photo-exif') {
         const files = Array.from(el.files || []);
         try { el.value = ''; } catch (e) { }
@@ -20492,6 +20729,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   });
 
   document.addEventListener('input', ev => {
+    /* v109 — 📷 댓글 입력 글을 초안(S.cmDraft)에 동기화 — 사진 미리보기 재렌더에도 입력 글 유지 */
+    if (ev.target && ev.target.id === 'comment-input') {
+      if (S.cmDraft && String(S.cmDraft.pid) === cmDetailParentId()) S.cmDraft.text = String(ev.target.value || '');
+      return;
+    }
     /* v79 — 통일 폼 입력 동기화 (data-uni) */
     if (ev.target && ev.target.matches && ev.target.matches('[data-uni]') && ev.target.tagName !== 'SELECT') {
       if (uniOnFieldInput(ev.target)) return;
@@ -20676,9 +20918,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
     if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'comment-input') {
       ev.preventDefault();
-      if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view') && !commentBusy) addComment(S.modal.id).catch(handleErr);
+      if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') && !commentBusy) addComment(S.modal.id).catch(handleErr);
       return;
     }
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.id === 'comment-photo-btn') { ev.preventDefault(); ev.target.click(); return; } // v109 — 📷 댓글 사진 버튼
     if (ev.key === 'Escape' && dndPending) { dndFinish(false); return; } // v63 — 드래그 취소 시 원위치
     if (ev.key === 'Escape' && S.quickTime) { S.quickTime = null; renderModalKeepScroll(); return; }
     if (ev.key === 'Escape' && tlMenuEl) { tlMenuClose(); return; } // v75 — 카드 관리 팝오버 닫기
@@ -20686,11 +20929,18 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (ev.key === 'Escape' && exitConfirmOpen) { stayAndRestoreGuard(); return; }
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'user-select') return;
+      if (S.modal.cmZoom) { cmCloseCommentPhoto(); return; } // v109 — 📷 코멘트 사진 라이트박스
+      if (commentBusy) return; // v109 — 코멘트 사진 저장 중
       if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
     }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches && ev.target.matches('[data-act][role="button"], [data-act][role="checkbox"]')) {
       ev.preventDefault(); ev.target.click(); return;
+    }
+    if (S.modal && S.modal.cmZoom) {
+      if (ev.key === 'ArrowLeft') cmStepCommentPhoto(-1);
+      if (ev.key === 'ArrowRight') cmStepCommentPhoto(1);
+      return;
     }
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view')) {
       if (ev.key === 'ArrowLeft') stepPhoto(-1);
@@ -21253,6 +21503,17 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       coverPlaceholderHTML, tripCoverPlaceholderHTML, cardPhotosHTML, calRowThumbHTML,
       placesGroupCardHTML, calTripRowHTML, calPanelItemHTML, placesListInnerHTML, memoryCardHTML, placeTimelineCardHTML,
       fabConfig,
+    };
+    /* v109 — 📷 댓글 사진 첨부 검증용 훅(동작·저장 없음 · 테스트용 단위/상태 확인) */
+    window.__ourlogV109 = {
+      COMMENT_PHOTO_MAX, commentPhotoIds, commentPhotoLightboxHTML, cmPendingPreviewHTML,
+      memCommentsHTML, addComment, deleteComment, cmAddPhotoFiles, cmRemovePendingPhoto,
+      cmOpenCommentPhoto, cmStepCommentPhoto, cmCloseCommentPhoto,
+      collectBackupPhotos, photomapPoints,
+      cmDraft: () => (S.cmDraft ? { pid: S.cmDraft.pid, text: S.cmDraft.text, photos: (S.cmDraft.photos || []).map(p => ({ k: p._k, w: p.width, h: p.height, b64: String(p.base64 || '').length, thumb: String(p.thumbBase64 || '').length })), compressing: !!S.cmDraft.compressing, busy: !!S.cmDraft.busy } : null),
+      cmZoom: () => (S.modal && S.modal.cmZoom ? Object.assign({}, S.modal.cmZoom) : null),
+      modal: () => (S.modal ? Object.assign({}, S.modal) : null),
+      commentBusy: () => commentBusy,
     };
     /* v104 — 장소(uni-view)·맛집(place-view)·연결 기록 상세 닫기 동작 통일 검증용 읽기 전용 훅 */
     window.__ourlogV104 = {
