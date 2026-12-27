@@ -21351,6 +21351,53 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     });
   }
 
+  /* ═══════════════ v108 — 📱 iOS Safari · 홈 화면 PWA 최적화 ═══════════════
+     1) 키보드 높이 추적 — iOS 는 키보드가 올라와도 layout viewport 높이는 그대로라
+        하단 시트(.d-qt-backdrop)·토스트가 키보드 뒤에 가린다. window.visualViewport 로 가려진
+        높이를 --kb-h 로 내보내 CSS 가 그만큼 위로 띄운다. (미지원·키보드 없음 → 0px, 그대로)
+     2) 모달 안 입력칸이 키보드에 가리면 모달 스크롤을 그만큼 내려 입력칸이 보이게 한다. */
+  (function iosViewportFit() {
+    try {
+      const de = document.documentElement;
+      const vv = window.visualViewport;
+      let raf = 0, revealTimer = 0;
+      function kbNow() { return parseFloat(de.style.getPropertyValue('--kb-h')) || 0; }
+      function revealFocusedInput() {
+        const t = document.activeElement;
+        if (!t || !t.matches || !t.matches('input, textarea, select')) return;
+        const sc = t.closest('.modal-backdrop');
+        if (!sc) return;
+        const kb = kbNow();
+        if (kb <= 90) return;
+        const r = t.getBoundingClientRect();
+        const limit = window.innerHeight - kb - 16;
+        if (r.bottom > limit) sc.scrollTop += Math.ceil(r.bottom - limit);
+        else if (r.top < 8) sc.scrollTop -= Math.ceil(8 - r.top);
+      }
+      function syncKb() {
+        if (!vv) return;
+        // 손가락 확대(핀치 줌)로 visualViewport 가 작아진 것은 키보드가 아니다 → 0 처리
+        const kb = (vv.scale && vv.scale > 1.05) ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        const open = kb > 90;
+        de.style.setProperty('--kb-h', open ? kb + 'px' : '0px');
+        de.classList.toggle('d-kb-open', open);
+        clearTimeout(revealTimer);
+        revealTimer = setTimeout(revealFocusedInput, 80);
+      }
+      function queueSync() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; syncKb(); }); }
+      if (vv) { vv.addEventListener('resize', queueSync); vv.addEventListener('scroll', queueSync); }
+      window.addEventListener('orientationchange', () => setTimeout(syncKb, 250));
+      document.addEventListener('focusin', (e) => {
+        const t = e.target;
+        if (!t || !t.matches || !t.matches('input, textarea, select')) return;
+        if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) return;
+        if (!t.closest('.modal-backdrop, .d-qt-backdrop, .pa-nb-ov')) return;
+        setTimeout(() => { if (document.activeElement === t) syncKb(); }, 350);
+      });
+      document.addEventListener('focusout', () => { setTimeout(syncKb, 120); });
+    } catch (e) { }
+  })();
+
   /* ═══════════════ start ═══════════════ */
   boot();
 })();

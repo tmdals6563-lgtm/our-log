@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#ff6b81">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="우리, 기록 — 둘만의 순간 & 여행 · 맛집 기록">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no">
 <title>우리, 기록</title>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +15,7 @@
 <meta name="application-name" content="우리, 기록">
 <link rel="manifest" href="manifest.webmanifest?v=4">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <script>
 /* v48 — 다크 모드 깜빡임 방지: CSS/본문 그리기 전에 저장된 화면 테마를 먼저 적용한다 (localStorage: ledger.date_theme.v1 = light|dark|auto)
    v78 — 🎨 테마 색(data-accent)도 캐시(our_log_accent_v1)로 먼저 적용해 첫 페인트 깜빡임을 막는다 (서버 __theme__ 값은 loadData 뒤 맞춘다) */
@@ -35,7 +36,7 @@
 })();
 </script>
 <link rel="stylesheet" href="styles.css?v=10">
-<link rel="stylesheet" href="date.css?v=92">
+<link rel="stylesheet" href="date.css?v=93">
 <link rel="stylesheet" href="features/pack-a.css?v=1">
 <link rel="stylesheet" href="features/pack-b.css?v=1">
 <link rel="stylesheet" href="features/pack-c.css?v=1">
@@ -59,12 +60,12 @@
 <script src="features/photomap.js?v=1"></script>
 <script src="features/triproute.js?v=1"></script>
 <script src="features/wrapped.js?v=1"></script>
-<script src="date.js?v=107"></script>
+<script src="date.js?v=108"></script>
 <script>
 /* Service Worker 등록 — 오프라인 앱 껍데기 캐시 + PWA 설치 지원 (네트워크 우선이라 업데이트에는 영향 없음) */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=35', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
+    navigator.serviceWorker.register('./sw.js?v=36', { scope: './' }).catch(err => console.warn('SW 등록 실패', err));
   });
 }
 </script>
