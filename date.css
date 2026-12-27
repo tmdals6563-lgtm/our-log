@@ -4935,3 +4935,37 @@ html[data-theme="light"] .d-v2-modal .d-cm-submit.btn-primary{background:#c92a4c
 html[data-theme="light"] .d-v2-modal .d-cm-submit.btn-primary:hover{background:#b3264a}
 html[data-theme="light"] .d-v2-modal .d-heart-who,
 html[data-theme="light"] .d-v2-modal .d-cm-del{color:#5a6573}
+
+/* ═══════════════════════════════════════════════════════════════
+   v105 — 🖼️ 사진 없는 기록 사진 자리 + 타임라인 일정 박스 간격 압축
+   · 사진 없는 기록·맛집·세부 일정·여행 카드도 사진이 있는 카드와 똑같은 사진 칸
+     (PC 56×56 · 모바일 52×52 · 둥근 모서리 11/10px)을 유지하고,
+     연회색 점선 박스 + 사진 아이콘(aria-hidden)으로 사진 자리임을 보여 준다.
+     캘린더 빈 사진 칸(.d-caltrow-thumb.is-empty)과 같은 규칙 · 다크 모드 색 대응
+   · 타임라인 카드·여행 박스·DAY 묶음 사이 세로 여백만 줄인다(가로·글자 크기 무변경)
+   ═══════════════════════════════════════════════════════════════ */
+.d-cover.d-cover-ph{display:flex;align-items:center;justify-content:center;background:var(--gray);border:1.5px dashed #d5dbe3;color:#7a8492}
+.d-cover-ph-ico{display:block;width:20px;height:20px}
+html[data-theme="dark"] .d-cover.d-cover-ph{background:#1a222c;border-color:#2f3d4e;color:#7d8b9a}
+.d-tl-trip-photo.d-tl-trip-photo-ph{display:flex;align-items:center;justify-content:center;background:#f2f4f6;border:1.5px dashed #d5dbe3;color:#7a8492;cursor:default}
+.d-tl-trip-photo-ph .d-cover-ph-ico{width:22px;height:22px}
+html[data-theme="dark"] .d-tl-trip-photo.d-tl-trip-photo-ph{background:#1a222c;border-color:#2f3d4e;color:#7d8b9a}
+@media (max-width:760px){
+  .d-cover-ph-ico{width:18px;height:18px}
+}
+/* 타임라인 세로 리듬: 카드 8→5px(모바일 7→4px) · 여행 박스 11→6px · DAY 묶음 10→7px · 여행 안 카드 15→5px(모바일 4px) */
+#mem-timeline .d-card.d-card-row.d-c2{margin-bottom:5px}
+#mem-timeline .d-month{margin:14px 4px 6px}
+#mem-timeline .d-tl-trip{margin-bottom:6px}
+#mem-timeline .d-tl-trip-details{margin-top:6px;padding-top:0}
+#mem-timeline .d-tl-trip-day + .d-tl-trip-day{margin-top:7px}
+#mem-timeline .d-tl-trip-dayhead{margin:0 2px 4px}
+#mem-timeline .d-tl-trip-cards{gap:5px}
+#mem-timeline .d-tl-trip-photos{margin:7px 0 4px}
+#mem-timeline .d-tl-trip-remain{margin:2px 2px 4px}
+#mem-timeline .d-tl-trip-emptybox{margin-top:6px}
+@media (max-width:760px){
+  #mem-timeline .d-card.d-card-row.d-c2{margin-bottom:4px}
+  #mem-timeline .d-tl-trip-cards{gap:4px}
+}
+#mem-timeline .d-tl-trip-cards .d-card.d-card-row.d-c2{margin-bottom:0}

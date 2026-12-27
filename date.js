@@ -5915,7 +5915,7 @@
     const cmN = commentCountFor(id);
     const heartId = `tl-trip-sub-heart-${esc(id)}${checkout ? '-out' : ''}`;
     return `<div class="d-card d-card-row d-c2 d-tl-trip-card d-tl-subcard${stay ? ' is-stay' : ''}${checkout ? ' is-checkout' : ''}${cover ? ' has-photo' : ''}" id="${cardId}" role="button" tabindex="0" data-act="uni-view" data-kind="sub" data-id="${esc(id)}" data-trip-id="${esc(tripRec.id)}" data-rec-type="${esc(stay ? '숙소' : tlSubRecordType(s))}" aria-label="${esc(title)} 상세 보기">
-      ${cover ? `<div class="d-cover"><img data-photo="${esc(cover)}" data-thumb="1" alt="${esc(title)} 사진" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="cnt" aria-label="사진 ${photos.length}장">${photos.length}장</span>` : ''}</div>` : ''}
+      ${cover ? `<div class="d-cover"><img data-photo="${esc(cover)}" data-thumb="1" alt="${esc(title)} 사진" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="cnt" aria-label="사진 ${photos.length}장">${photos.length}장</span>` : ''}</div>` : coverPlaceholderHTML()}
       <div class="d-card-body">
         <div class="d-c2-l1">
           <span class="d-c2-cat" id="tl-trip-sub-cat-${esc(id)}${checkout ? '-out' : ''}">${esc(label)}</span>
@@ -5943,6 +5943,7 @@
       const ln = e.ln;
       const by = tripRec.author_label ? shownAuthor(tripRec.author_label) : '';
       return `<div class="d-card d-card-row d-c2 d-tl-trip-card d-tl-subcard is-legacy" id="tl-trip-legacy-${esc(ln.id)}" role="button" tabindex="0" data-act="trip-open" data-id="${esc(tripRec.id)}" aria-label="${esc(ln.text)} · 여행 상세에서 보기">
+        ${coverPlaceholderHTML()}
         <div class="d-card-body">
           <div class="d-c2-l1">
             <span class="d-c2-cat">일정</span>
@@ -5974,7 +5975,7 @@
     const orderedPhotos = coverId ? photos.slice().sort((a, b) => (a.id === coverId ? -1 : 0) - (b.id === coverId ? -1 : 0)) : photos;
     const photosHtml = photos.length ? `<div class="d-tl-trip-photos" id="tl-trip-photos-${esc(id)}" role="group" aria-label="${esc(title)} 사진 ${photos.length}장">
         ${orderedPhotos.map((ph, i) => { const isCover = !!t.coverId && t.coverId === ph.id; return `<button type="button" class="d-tl-trip-photo${isCover ? ' is-cover' : ''}" data-act="trip-open" data-id="${esc(id)}" id="tl-trip-photo-${esc(id)}-${i}" aria-label="${esc(title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''} · 여행 상세 보기"><img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-tl-trip-covermark" aria-hidden="true">⭐</span>` : ''}</button>`; }).join('')}
-      </div>` : '';
+      </div>` : tripCoverPlaceholderHTML();
     const dayBlocks = box.days.map((d, i) => {
       const headTxt = tlTripDayHeadText(m, d.ds);
       return `<div class="d-tl-trip-day" id="tl-trip-day-${esc(id)}-${i}" data-date="${esc(d.ds)}">
@@ -6178,6 +6179,16 @@
     window.scrollTo(0, y);
   }
 
+  /* v105 — 🖼️ 사진이 없는 기록도 카드 사진 자리(PC 56×56 · 모바일 52×52)를 그대로 유지한다
+     · 사진이 있는 카드의 .d-cover 와 같은 크기·라운드·정렬, 연회색 점선 박스 + 사진 아이콘(aria-hidden)
+     · 캘린더 행의 빈 사진 칸(.d-caltrow-thumb.is-empty)과 같은 규칙 — 다크·라이트 모두 테마 변수로 대응 */
+  function coverPlaceholderHTML() {
+    return `<div class="d-cover d-cover-ph" aria-hidden="true"><svg class="d-cover-ph-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M20.5 16.2l-4.3-4.3L7.7 20"></path></svg></div>`;
+  }
+  function tripCoverPlaceholderHTML() {
+    return `<div class="d-tl-trip-photos is-empty" aria-hidden="true"><span class="d-tl-trip-photo d-tl-trip-photo-ph"><svg class="d-cover-ph-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M20.5 16.2l-4.3-4.3L7.7 20"></path></svg></span></div>`;
+  }
+
   function memoryCardHTML(m, opts) {
     const o = opts || {}; // v86 — { inTrip: true } 이면 여행 겉 박스 안 카드: 바깥 선택 모드 체크박스·연결 여행 배지를 붙이지 않는다
     const photos = cardPhotoList(m); // v87 — 소유 사진 + 여행 photo_links 연결 사진(중복 0 · 실제 남아 있는 사진만)
@@ -6215,7 +6226,7 @@
     const metaHtml = metaBits.join(sep) + tripBadge;
     return `<div class="d-card d-card-row d-c2${selOn ? ' sel-on' : ''}${o.inTrip ? ' d-tl-trip-card' : ''}${first ? ' has-photo' : ''}" ${cardAttrs}${o.inTrip ? ` id="tl-trip-mem-${esc(m.id)}"` : ''} data-rec-type="${esc(recordTypeOf(m))}">
       ${(!o.inTrip && S.selMode) ? `<span class="d-selbox${selOn ? ' on' : ''}" aria-hidden="true">${selOn ? '✓' : ''}</span>` : ''}
-      ${first ? `<div class="d-cover"><img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="cnt" aria-label="사진 ${photos.length}장">${photos.length}장</span>` : ''}</div>` : ''}
+      ${first ? `<div class="d-cover"><img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="cnt" aria-label="사진 ${photos.length}장">${photos.length}장</span>` : ''}</div>` : coverPlaceholderHTML()}
       <div class="d-card-body">
         <div class="d-c2-l1">
           <span class="d-c2-cat" id="${isTravel ? `card-travel-${esc(m.id)}` : `card-cat-${esc(m.id)}`}">${esc(catLabel)}</span>
@@ -11904,7 +11915,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const noteHtml = `${starHtml}${revHtml}${memoShow ? `<span class="d-c2-memo">${esc(memoShow)}</span>` : ''}`;
     return `<div class="d-card d-card-row d-c2 d-tl-place${selOn ? ' sel-on' : ''}${o.inTrip ? ' d-tl-trip-card' : ''}${first ? ' has-photo' : ''}" ${cardAttrs} id="tl-place-${esc(m.id)}" data-rec-type="${esc(recordTypeOf(m))}">
       ${(!o.inTrip && S.selMode) ? `<span class="d-selbox${selOn ? ' on' : ''}" aria-hidden="true">${selOn ? '✓' : ''}</span>` : ''}
-      ${first ? `<div class="d-cover d-tl-place-ico"><img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="cnt" aria-label="사진 ${photos.length}장">${photos.length}장</span>` : ''}</div>` : ''}
+      ${first ? `<div class="d-cover d-tl-place-ico"><img data-photo="${first}" data-thumb="1" alt="${esc(m.title)} 사진" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="cnt" aria-label="사진 ${photos.length}장">${photos.length}장</span>` : ''}</div>` : coverPlaceholderHTML()}
       <div class="d-card-body">
         <div class="d-c2-l1">
           <span class="d-c2-cat d-tl-place-badge">${esc(placeCatLabel(p.cat))}</span>
