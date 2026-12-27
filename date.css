@@ -4969,3 +4969,80 @@ html[data-theme="dark"] .d-tl-trip-photo.d-tl-trip-photo-ph{background:#1a222c;b
   #mem-timeline .d-tl-trip-cards{gap:4px}
 }
 #mem-timeline .d-tl-trip-cards .d-card.d-card-row.d-c2{margin-bottom:0}
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════
+   v106 — ✨ 완성도 4종 개선
+     ① 우측 하단 ＋ FAB 겹침 해소 — 스크롤 중에는 살짝 작게·옅게(멈추면 260ms 뒤 원래대로)
+        + 목록 맨 아래 여유를 줘 마지막 카드의 배지·♥ 버튼이 ＋ 버튼·하단 탭바에 가리지 않는다
+     ② 저대비 텍스트 가독성(WCAG AA 4.5:1+) — 월 헤더·월 개수·별점 숫자(라이트·다크), 옅은 보조 메타 한 톤 진하게
+     ③ 모바일 여행 이름 배지 — 줄바꿈으로 밀어 전체 이름을 보여 주고(좁으면 말줄임) 메타와 자연스럽게 공존
+     ④ 캘린더 날짜 목록 · 여행 상세 · 장소별 모아보기 — 점선 사진 자리(SVG 사진 아이콘)와 압축 세로 여백 통일
+   · DB 스키마·RPC·실데이터 변경 0 · 기존 클래스·data-act·기능 그대로(스타일·마크업만 추가)
+   ═══════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── ① FAB: 스크롤 중 살짝 작게·옅게 ── */
+.d-fab-wrap{transform-origin:right bottom;transition:opacity .18s ease,transform .18s ease}
+html.d-fab-scrolling .d-fab-wrap:not(.open){opacity:.42;transform:scale(.86)}
+html.d-fab-scrolling .d-fab-wrap.open{opacity:.82}
+@media (prefers-reduced-motion:reduce){ .d-fab-wrap{transition:none} }
+
+/* ── ① 목록 맨 아래 여유 (＋ 버튼 56px + 하단 74px = 130px · 탭바 위로 마지막 카드가 비켜난다) ── */
+@media (max-width:760px){
+  #mem-timeline,#places-list,#place-list,#d-tripview{padding-bottom:64px}
+  #cal-day-list{padding-bottom:58px}
+}
+@media (min-width:761px){
+  #mem-timeline,#places-list,#place-list,#d-tripview{padding-bottom:34px}
+  #cal-day-list{padding-bottom:28px}
+}
+
+/* ── ② 대비: 월 헤더·개수(라이트 4.34 / 2.86 → 5.5+) · 별점 숫자(라이트 2.06 · 다크 2.86 → 5.9+) ── */
+html[data-theme="light"] .d-month{color:#5a6573}
+html[data-theme="light"] .d-month small{color:#5a6573}
+.d-place-stars{color:#8a5a00}
+.d-place-stars b{color:#8a5a00}
+html[data-theme="dark"] .d-place-stars{color:#f2a51c}
+html[data-theme="dark"] .d-place-stars b{color:#ffd27a}
+/* 옅은 보조 메타 한 톤 진하게 (라이트 전용 · 다크는 기존 대비 유지) */
+html[data-theme="light"] .d-bottom-btn:not(.on){color:#6b7684}
+html[data-theme="light"] .d-tripv-by{color:#5a6573}
+html[data-theme="light"] .d-tripv-region{color:#5a6573}
+html[data-theme="light"] .d-weather-note{color:#5a6573}
+html[data-theme="light"] .d-tripv-chkslim-txt{color:#5a6573}
+
+/* ── ③ 여행 이름 배지: 한 줄에 안 들어가면 다음 줄 오른쪽으로 내려 전체 이름을 보여 준다 ── */
+.d-c2-l2{flex-wrap:wrap;row-gap:2px}
+.d-c2-l2 .chip.trip-link-chip{flex:0 1 auto;display:block;max-width:100%;height:18px;line-height:18px;padding:0 6px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto}
+
+/* ── ④ 캘린더 날짜 목록: 사진 없는 항목도 점선 사진 자리(타임라인 v105와 같은 규칙) ── */
+.d-calev-ico.d-calev-ph{width:36px;height:36px;border-radius:10px;background:var(--gray);border:1.5px dashed #d5dbe3;color:#7a8492}
+.d-calev-ph-ico{display:block;width:18px;height:18px}
+@media (max-width:400px){
+  .d-calev-ico.d-calev-ph{width:32px;height:32px;border-radius:9px}
+  .d-calev-ph-ico{width:16px;height:16px}
+}
+html[data-theme="dark"] .d-calev-ico.d-calev-ph{background:#1a222c;border-color:#2f3d4e;color:#7d8b9a}
+/* 캘린더 여행 카드 안 세부 계획 행의 빈 사진 칸도 같은 점선·아이콘 색 */
+.d-caltrow-thumb.is-empty{background:var(--gray);border:1.5px dashed #d5dbe3;color:#7a8492}
+html[data-theme="dark"] .d-caltrow-thumb.is-empty{background:#1a222c;border-color:#2f3d4e;color:#7d8b9a}
+/* 캘린더 날짜 목록 세로 여백 압축 — 타임라인 v105와 같은 리듬(카드 간 6→4px 모바일 · 5px 데스크톱) */
+.d-cal-list{gap:5px}
+.d-caltrip-day{margin-top:5px;padding-top:5px}
+.d-caltrip-dayhead{margin:0 1px 4px}
+@media (max-width:760px){
+  .d-cal-list{gap:4px}
+  .d-caltrip-day{margin-top:4px;padding-top:4px}
+}
+
+/* ── ④ 여행 상세(일정 타임라인): 사진이 없는 일정·숙소·연결 기록도 사진 자리 유지 ── */
+.d-sub-photos .d-sub-photo-ph{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:8px;background:var(--gray);border:1.5px dashed #d5dbe3;color:#7a8492}
+.d-tl-card .d-tl-main .d-sub-photos .d-sub-photo-ph{width:34px;height:34px}
+html[data-theme="dark"] .d-sub-photos .d-sub-photo-ph{background:#1a222c;border-color:#2f3d4e;color:#7d8b9a}
+
+/* ── ④ 장소별 모아보기: 대표 사진 없는 카드도 점선 사진 자리 + 카드 간격 압축(7→4px 모바일 · 5px 데스크톱) ── */
+.d-places-card .d-cover.d-cover-ph{background:var(--gray)}
+html[data-theme="dark"] .d-places-card .d-cover.d-cover-ph{background:#1a222c}
+#places-list .d-places-card{margin-bottom:5px}
+@media (max-width:760px){
+  #places-list .d-places-card{margin-bottom:4px}
+}

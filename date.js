@@ -2181,7 +2181,8 @@
     return m && mm ? `${m} · ${mm}` : (m || mm);
   }
   function cardPhotosHTML(phs, label) {
-    if (!phs || !phs.length) return '';
+    /* v106 — 사진이 없어도 사진 자리(점선 상자 + 사진 아이콘)를 같은 크기로 유지 — 타임라인(v105)·캘린더(v106)와 같은 규칙 */
+    if (!phs || !phs.length) return `<span class="d-sub-photos d-sub-photos-ph" data-empty-photo="1"><span class="d-sub-photo-ph" aria-hidden="true"><svg class="d-cover-ph-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M20.5 16.2l-4.3-4.3L7.7 20"></path></svg></span></span>`;
     const max = 3;
     return `<span class="d-sub-photos">${phs.slice(0, max).map((ph, n) => `<img data-photo="${esc(ph.id)}" data-thumb="1" alt="${esc(label || '사진')} 사진 ${n + 1}" loading="lazy" decoding="async">`).join('')}${phs.length > max ? `<em class="d-sub-moreimgs">+${phs.length - max}</em>` : ''}</span>`;
   }
@@ -7475,7 +7476,7 @@
       : `<div class="d-caltrip-empty" id="cal-trip-empty-${esc(id)}">등록된 세부 일정 없음</div>`;
     return `<section class="d-calev d-caltrip" id="cal-trip-card-${esc(id)}" data-trip-id="${esc(id)}" aria-label="${esc(label)} 여행">
       <button type="button" class="d-calev-main d-caltrip-head" data-act="trip-open" data-id="${esc(id)}" id="cal-trip-open-${esc(id)}" aria-label="${esc(label)} 여행 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}${n ? ' · 세부 일정 ' + n + '개' : ''}">
-        ${ph.cover ? calRowThumbHTML(ph, '🧳') : `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`}
+        ${calRowThumbHTML(ph, '🧳')}
         <span class="d-calev-body">
           <span class="d-calev-title">🧳 ${esc(label)}${calRowPhotoCntHTML(ph, 'cal-trip-pcnt-' + id)}</span>
           <span class="d-calev-meta">${esc(meta)}</span>
@@ -7527,9 +7528,11 @@
     if (cover && !list.some(ph => ph.id === cover)) cover = list[0] ? list[0].id : '';
     return { photos: list, cover };
   }
+  /* v106 — 🖼️ 캘린더 날짜 목록도 사진이 없으면 타임라인(v105)과 같은 점선 사진 자리(36×36 · SVG 사진 아이콘)를 유지한다
+     · 사진 있는 항목(.d-calev-cover 36×36)과 같은 크기·라운드라 사진 유·무 몸통 시작 x좌표가 어긋나지 않는다 */
   function calRowThumbHTML(info, fallbackIcon) {
     if (info && info.cover) return `<span class="d-calev-cover"><img data-photo="${esc(info.cover)}" data-thumb="1" alt="" loading="lazy" decoding="async"></span>`;
-    return `<span class="d-calev-ico" aria-hidden="true">${fallbackIcon}</span>`;
+    return `<span class="d-calev-ico d-calev-ph" aria-hidden="true"><svg class="d-calev-ph-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M20.5 16.2l-4.3-4.3L7.7 20"></path></svg></span>`;
   }
   function calRowPhotoCntHTML(info, id) {
     const n = (info && info.photos) ? info.photos.length : 0;
@@ -7586,7 +7589,7 @@
       const meta = [tripRangeText(tp), tp.region, pg.total ? `준비물 ${pg.done}/${pg.total}` : ''].filter(Boolean).join(' · ');
       const ph = calRowPhotoInfo('trip', it.m);
       return `<button type="button" class="d-calev d-calev-memory d-calev-trip" data-act="trip-open" data-id="${esc(it.m.id)}" id="cal-trip-open-${esc(it.m.id)}" aria-label="${esc(it.m.title || '여행')} 여행 상세 보기${ph.photos.length ? ' · 사진 ' + ph.photos.length + '장' : ''}">
-        ${ph.cover ? calRowThumbHTML(ph, '🧳') : `<i class="d-cal-dot" style="background:${calItemColor(it)}"></i>`}
+        ${calRowThumbHTML(ph, '🧳')}
         <span class="d-calev-body">
           <span class="d-calev-title">🧳 ${esc(it.m.title || '여행')}${calRowPhotoCntHTML(ph, 'cal-trip-pcnt-' + it.m.id)}</span>
           <span class="d-calev-meta">${esc(meta)}</span>
@@ -10126,9 +10129,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function placesGroupCardHTML(g) { // v102 — 맛집 카드(.d-c2)와 같은 3줄 압축 리듬: ① [유형] 이름 [N건] ② 최근 날짜 · 주소 ③ 한 줄 메모 + ›
     const dateTxt = g.recent ? cardDateText({ start_date: g.recent }) : '';
     const gid = 'place-group-' + String(g.key).replace(/[^a-z0-9가-힣_-]/gi, '_');
+    /* v106 — 대표 사진이 없는 장소도 타임라인(v105)과 같은 점선 사진 자리(52×52 모바일 · SVG 사진 아이콘)를 유지 */
     const cover = g.thumb
       ? `<div class="d-cover d-places-ico"><img data-photo="${esc(g.thumb)}" data-thumb="1" alt="${esc(g.name)} 대표 사진" loading="lazy" decoding="async">${g.photoCount > 1 ? `<span class="cnt" aria-label="사진 ${g.photoCount}장">${g.photoCount}장</span>` : ''}</div>`
-      : '';
+      : coverPlaceholderHTML();
     const meta = `<span class="d-c2-date">${dateTxt ? '최근 ' + esc(dateTxt) : '날짜 없음'}</span>${g.addr ? `<span class="d-c2-dot" aria-hidden="true">·</span><span class="d-c2-loc" title="${esc(g.addr)}">${esc(g.addr)}</span>` : ''}`;
     const note = g.memo ? `<span class="d-c2-memo">${esc(g.memo)}</span>` : '';
     return `<div class="d-card d-card-row d-c2 d-places-card${g.thumb ? ' has-photo' : ''}" role="button" tabindex="0" data-act="places-goto" data-key="${esc(g.key)}" id="${esc(gid)}" aria-label="${esc(g.name)} 기록 ${g.count}건 타임라인으로 보기">
@@ -19976,6 +19980,17 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }, true);
   window.addEventListener('resize', () => { if (tlMenuEl) tlMenuClose(); });
 
+  /* v106 — ① 스크롤하는 동안에는 우측 하단 ＋ FAB 를 살짝 작게·옅게 해 카드(배지·♥)를 덜 가리게 한다 · 스크롤을 멈추면 260ms 뒤 원래대로
+     · html.d-fab-scrolling 클래스 하나만 토글 → render() 로 FAB 가 다시 그려져도 그대로 유지된다 */
+  let fabScrollT = 0;
+  window.addEventListener('scroll', () => {
+    const de = document.documentElement;
+    if (!de || !de.classList) return;
+    if (!de.classList.contains('d-fab-scrolling')) de.classList.add('d-fab-scrolling');
+    clearTimeout(fabScrollT);
+    fabScrollT = setTimeout(() => { fabScrollT = 0; de.classList.remove('d-fab-scrolling'); }, 260);
+  }, { passive: true });
+
   document.addEventListener('click', async ev => {
     // 검색 결과 카드의 「상세」 버튼은 위 캡처 핸들러에서 처리(자동 입력과 분리) — 버블 단계 백업 가드
     if (ev.target && ev.target.closest && ev.target.closest('.d-kcard-detail')) return;
@@ -21077,6 +21092,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       cardDateText, detailDateLabel, detailRangeLabel, cardAddressLine, locHasRegion, sidoShortName,
       memoryCardHTML, placeTimelineCardHTML, tlTripSubCardHTML, detailPhotosHTML,
       placeDetailModalHTML, memViewModalHTML, uniDetailModalHTML,
+    };
+    /* v106 — 완성도 4종(FAB 스크롤 감쥠·대비·여행 배지·사진 자리 통일) 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV106 = {
+      coverPlaceholderHTML, tripCoverPlaceholderHTML, cardPhotosHTML, calRowThumbHTML,
+      placesGroupCardHTML, calTripRowHTML, calPanelItemHTML, placesListInnerHTML, memoryCardHTML, placeTimelineCardHTML,
+      fabConfig,
     };
     /* v104 — 장소(uni-view)·맛집(place-view)·연결 기록 상세 닫기 동작 통일 검증용 읽기 전용 훅 */
     window.__ourlogV104 = {
