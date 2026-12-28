@@ -12351,11 +12351,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function memEditModalHTML() { return uniEditModalHTML('mem'); }
   function subEditModalHTML() { return uniEditModalHTML('sub'); }
 
-  /* ═══════════════ v107 — 🔍 장소 검색 결과 「내 위치 가까운 순」 정렬 + 거리 배지 ═══════════════
-     · 카카오 장소 검색 결과가 여러 곳이고 좌표가 있으면 지금 위치와의 직선거리(하버사인) 오름차순으로 정렬한다.
-     · 검색 반경으로 결과를 잘라내지 않는다 — 받아 온 결과 개수(최대 5곳)는 그대로 두고 순서만 바꾼다.
-     · 위치는 메모리에만 5분 캐시한다(localStorage·DB·외부 전송 0). 권한 거부·미지원·타임아웃이면 기본 순서 그대로.
-     · 결과를 먼저 보여 준 뒤 위치를 얻으면 다시 그려서, 위치 권한 팝업 때문에 검색이 늦어지지 않게 한다. */
+  /* ═══════════════ v107 → v111 — 🔍 장소 검색 결과 정렬(정확도 순 기본 · 가까운 순 토글) + 거리 배지 ═══════════════
+     · 결과 정렬은 아래 v111 공용 엔진(ksRebuild)이 맡는다. 여기서는 위치 조회(5분 메모리 캐시 · 거부/실패 15초 재요청 금지)와 거리 배지·좌표 유틸만 둔다.
+     · 위치 권한 팝업은 사용자가 「가까운 순」을 직접 누를 때만 띄운다(정확도 순 검색은 이미 허용된 위치만 조용히 사용). */
   const SEARCH_GEO_TTL = 5 * 60 * 1000;      // 5분 — 이 안에 얻은 위치는 다시 묻지 않고 재사용
   const SEARCH_GEO_FAIL_TTL = 15000;         // 실패(거부·타임아웃) 직후 15초는 다시 요청하지 않는다
   const SEARCH_GEO_OPTS = { enableHighAccuracy: false, timeout: 4000, maximumAge: SEARCH_GEO_TTL };
@@ -12431,36 +12429,205 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     return Promise.race([searchGeoRequest(), new Promise(r => setTimeout(() => r(null), 2500))]);
   }
   function searchGeoCoordOfKakao(p) { const lat = Number(p && p.y), lng = Number(p && p.x); return searchGeoValidPos({ lat, lng }) ? { lat, lng } : null; }
-  /* 목록을 현재 위치에서 가까운 순으로 — 좌표 없는 항목은 원래 순서대로 뒤에 둔다 */
-  function searchGeoRankWith(list, pos, coordOf) {
-    const arr = Array.isArray(list) ? list.slice() : [];
-    const dists = arr.map(it => { const c = coordOf ? coordOf(it) : null; return c ? searchGeoHaversine(pos.lat, pos.lng, c.lat, c.lng) : null; });
-    const has = dists.some(d => d != null);
-    if (!has || arr.length < 2) return { list: arr, dists, geo: has };
-    const order = arr.map((_, i) => i).sort((a, b) => {
-      const da = dists[a], db = dists[b];
-      if (da == null && db == null) return a - b;
-      if (da == null) return 1;
-      if (db == null) return -1;
-      return (da - db) || (a - b);
-    });
-    return { list: order.map(i => arr[i]), dists: order.map(i => dists[i]), geo: true };
-  }
-  /* 결과에 거리순 정렬을 적용해 돌려준다(캐시 위치 있으면 즉시 · 없으면 1회 조회 → 실패 시 원래 순서) */
-  function searchGeoRank(list, coordOf) {
-    const base = Array.isArray(list) ? list.slice() : [];
-    const none = { list: base, dists: base.map(() => null), geo: false, pos: null };
-    const hit = searchGeoCachedPos();
-    if (hit) { const r = searchGeoRankWith(base, hit, coordOf); return Promise.resolve({ list: r.list, dists: r.dists, geo: r.geo, pos: hit }); }
-    if (SEARCH_GEO.denied || (SEARCH_GEO.failAt && (Date.now() - SEARCH_GEO.failAt) < SEARCH_GEO_FAIL_TTL)) return Promise.resolve(none);
-    return searchGeoRequest().then(pos => {
-      if (!pos) return none;
-      const r = searchGeoRankWith(base, pos, coordOf);
-      return { list: r.list, dists: r.dists, geo: r.geo, pos };
-    }).catch(() => none);
-  }
-  function searchGeoNoteHTML(id) { return `<div class="d-kgeo-note" id="${esc(id)}" role="status"><span aria-hidden="true">🧭</span> 내 위치 가까운 순</div>`; }
   function searchGeoBadgeHTML(m, id) { const t = searchGeoDistText(m); return t ? `<span class="d-kgeo-dist"${id ? ` id="${esc(id)}"` : ''}>${esc(t)}</span>` : ''; }
+
+  /* ═══════════════ v111 — 🔍 장소 검색 공용 엔진 (정확도 순 기본 · 가까운 순 토글 · 15건 + 더 보기 · 부속 시설 뒤로) ═══════════════
+     · 공용 pp(기록·여행·맛집) · 여행 후보 cand · 코스 추가 course · 숙소 stay · 구형 맛집 place 검색이 모두 같은 함수를 쓴다.
+     · 키워드 검색 옵션은 size 15(카카오 최대) · accuracy 모드에서는 sort:'distance' 를 넘기지 않는다(가까운 순일 때만 x·y·sort:'distance').
+     · 부속 시설(하역장·주차장·게이트 등)은 검색어에 그 단어가 직접 없을 때만 일반 결과 뒤로 보낸다(그룹 안 순서는 유지).
+     · pagination.hasNextPage 가 true 이고 결과가 45건 미만이면 「더 보기」 — 45건 상한. */
+  const KS_SIZE = 15;
+  const KS_MAX = 45;
+  const KS_SUB_KW = ['하역장', '물류', '주차장', '출입구', '게이트', '충전소', '전기차충전', '화장실', 'atm', '창고', '관리실', '기계실'];
+  function ksEnsureState(st) {
+    if (!st || typeof st !== 'object') return st;
+    if (st.sort !== 'nearest') st.sort = 'accuracy';
+    if (!Array.isArray(st.raws)) st.raws = [];
+    if (!st.distMap || typeof st.distMap !== 'object') st.distMap = {};
+    if (!Array.isArray(st.results)) st.results = [];
+    if (!Array.isArray(st.dists)) st.dists = [];
+    if (!Array.isArray(st.subs)) st.subs = [];
+    if (typeof st.hasNext !== 'boolean') st.hasNext = false;
+    if (typeof st.total !== 'number') st.total = 0;
+    if (typeof st.loadingMore !== 'boolean') st.loadingMore = false;
+    if (typeof st.queryUsed !== 'string') st.queryUsed = '';
+    if (typeof st.tok !== 'number') st.tok = 0;
+    return st;
+  }
+  function ksKeyOf(p) {
+    if (!p) return '';
+    if (p.id != null && p.id !== '') return 'id:' + String(p.id);
+    return 'nm:' + String(p.place_name || '').trim() + '|' + String(p.x || '') + '|' + String(p.y || '');
+  }
+  function ksSubKwHit(text) {
+    const t = String(text || '').toLowerCase();
+    if (!t) return '';
+    for (const k of KS_SUB_KW) if (t.indexOf(k) >= 0) return k;
+    return '';
+  }
+  function ksIsSubsidiary(p, qLower) {
+    if (!p) return false;
+    const hit = ksSubKwHit(p.place_name) || ksSubKwHit(p.category_name);
+    if (!hit) return false;
+    if (qLower && qLower.indexOf(hit) >= 0) return false; // 사용자가 그 부속 키워드를 직접 검색한 경우에는 뒤로 보내지 않는다
+    return true;
+  }
+  function ksSubTagHTML() { return `<span class="d-ksubtag">부속 시설</span>`; }
+  function ksChipsHTML(o) {
+    const m = (o.st && o.st.sort === 'nearest') ? 'nearest' : 'accuracy';
+    const attrs = o.attrs || '';
+    const btn = (v, label, sfx) => `<button type="button" class="d-ksort-chip${m === v ? ' on' : ''}" data-act="${esc(o.act)}" ${attrs} data-val="${v}" id="${esc(o.idBase)}-${sfx}" aria-pressed="${m === v}">${label}</button>`;
+    return `<div class="d-ksort" role="group" aria-label="검색 결과 정렬">${btn('accuracy', '정확도 순', 'acc')}${btn('nearest', '가까운 순', 'near')}</div>`;
+  }
+  function ksMoreHTML(o) {
+    const st = o.st; if (!st) return '';
+    const res = st.results || [];
+    if (st.status !== 'done' || !st.hasNext || res.length >= KS_MAX) return '';
+    const totalN = Number(st.total); const cap = Math.min(KS_MAX, Math.max(res.length, (isFinite(totalN) && totalN > 0) ? totalN : KS_MAX));
+    const label = st.loadingMore ? '불러오는 중…' : `더 보기 (${res.length}/${cap})`;
+    return `<button type="button" class="d-kmore" data-act="${esc(o.act)}" ${o.attrs || ''} id="${esc(o.id)}"${st.loadingMore ? ' disabled' : ''}>${esc(label)}</button>`;
+  }
+  function ksSearchStart(st, q) {
+    ksEnsureState(st);
+    st.tok = (st.tok || 0) + 1;
+    st.queryUsed = String(q || '');
+    st.raws = []; st.results = []; st.dists = []; st.subs = []; st.distMap = {};
+    st.pagination = null; st.hasNext = false; st.total = 0; st.loadingMore = false;
+    st.status = 'loading'; st.busy = true; st.error = '';
+    return st.tok;
+  }
+  function ksApplyPos(st, pos) {
+    if (!st || !searchGeoValidPos(pos)) return;
+    for (const p of (st.raws || [])) {
+      const c = searchGeoCoordOfKakao(p); const k = ksKeyOf(p);
+      st.distMap[k] = c ? Math.round(searchGeoHaversine(pos.lat, pos.lng, c.lat, c.lng)) : null;
+    }
+  }
+  function ksRebuild(st) {
+    ksEnsureState(st);
+    const q = String(st.queryUsed || '').toLowerCase();
+    const nearest = st.sort === 'nearest' && !!st.pos;
+    const items = (st.raws || []).map((p, i) => {
+      const k = ksKeyOf(p);
+      const dv = st.distMap[k];
+      const d = (dv != null && isFinite(dv)) ? Number(dv) : null;
+      return { p, i, d, sub: ksIsSubsidiary(p, q) };
+    });
+    if (nearest) {
+      items.sort((a, b) => {
+        if (a.d == null && b.d == null) return a.i - b.i;
+        if (a.d == null) return 1;
+        if (b.d == null) return -1;
+        return (a.d - b.d) || (a.i - b.i);
+      });
+    }
+    const normal = [], sub = [];
+    for (const it of items) (it.sub ? sub : normal).push(it);
+    const out = normal.concat(sub);
+    st.results = out.map(x => x.p);
+    st.dists = out.map(x => x.d);
+    st.subs = out.map(x => x.sub);
+    st.geo = !!st.pos && st.dists.some(d => d != null);
+  }
+  function ksMakeCallback(st, o) {
+    const myTok = st.tok;
+    const alive = () => st.tok === myTok && (!o.isAlive || o.isAlive());
+    return function (data, status, pagination) {
+      if (!alive()) { if (st.tok === myTok) { st.busy = false; st.loadingMore = false; } return; }
+      const ST = (o.svc && o.svc.Status) || {}; const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
+      const append = st.loadingMore === true && st.status === 'done';
+      if (pagination) st.pagination = pagination;
+      if (status === OK && Array.isArray(data)) {
+        const seen = append ? new Set(st.raws.map(ksKeyOf)) : null;
+        for (const p of data) {
+          if (st.raws.length >= KS_MAX) break;
+          if (append) { const k = ksKeyOf(p); if (seen.has(k)) continue; seen.add(k); st.raws.push(p); }
+          else st.raws.push(p);
+        }
+        const tc = pagination ? Number(pagination.totalCount) : NaN;
+        st.total = (isFinite(tc) && tc > 0) ? tc : st.raws.length;
+        st.hasNext = !!(pagination && pagination.hasNextPage) && st.raws.length < KS_MAX;
+        st.loadingMore = false; st.busy = false;
+        st.status = st.raws.length ? 'done' : 'none';
+        if (st.pos) ksApplyPos(st, st.pos);
+        ksRebuild(st);
+        o.redraw();
+      } else if (status === ZERO) {
+        if (!append) { st.raws = []; st.distMap = {}; st.hasNext = false; st.total = 0; st.status = 'none'; ksRebuild(st); }
+        st.loadingMore = false; st.busy = false;
+        o.redraw();
+      } else {
+        if (!append) {
+          st.raws = []; st.distMap = {}; st.hasNext = false; st.status = 'error';
+          st.error = '장소 검색에 실패했어요. 잠시 후 다시 시도해 주세요.'; ksRebuild(st);
+        }
+        st.loadingMore = false; st.busy = false;
+        o.redraw();
+      }
+    };
+  }
+  async function ksSearch(o) {
+    const st = o.st;
+    const tok = ksSearchStart(st, o.q);
+    o.redraw();
+    const ok = await loadKakaoMaps();
+    if (st.tok !== tok || !o.isAlive()) { if (st.tok === tok) st.busy = false; return; }
+    if (!ok) { st.busy = false; st.status = 'error'; st.error = PLACE_KS_FAIL_MSG; o.redraw(); return; }
+    if (st.sort === 'nearest') {
+      let pos = (st.pos && searchGeoValidPos(st.pos)) ? st.pos : searchGeoCachedPos();
+      if (!pos) pos = await searchGeoRequest();
+      if (st.tok !== tok || !o.isAlive()) { if (st.tok === tok) st.busy = false; return; }
+      if (pos) st.pos = pos;
+      else { st.sort = 'accuracy'; toast('위치를 확인할 수 없어 정확도 순으로 보여드릴게요', true); }
+    }
+    const svc = window.kakao.maps.services;
+    const isAlive = () => st.tok === tok && o.isAlive();
+    const cb = ksMakeCallback(st, { svc, isAlive, redraw: o.redraw });
+    const kOpts = { size: KS_SIZE };
+    if (st.sort === 'nearest' && st.pos) { kOpts.x = String(st.pos.lng); kOpts.y = String(st.pos.lat); kOpts.sort = 'distance'; } // accuracy 는 sort:'distance' 를 넘기지 않는다
+    try {
+      const places = new svc.Places();
+      places.keywordSearch(o.q, cb, kOpts);
+    } catch (e) { st.busy = false; st.status = 'error'; st.error = PLACE_KS_FAIL_MSG; o.redraw(); return; }
+    if (st.sort === 'accuracy') {
+      searchGeoIfGranted().then(p => { // 이미 허용된 위치가 있을 때만 거리 배지(팝업 없음 · 검색 지연 없음)
+        if (!p || st.tok !== tok || !o.isAlive()) return;
+        if (st.pos && st.pos.lat === p.lat && st.pos.lng === p.lng) return;
+        st.pos = p;
+        if (st.status === 'done' && st.raws.length) { ksApplyPos(st, p); ksRebuild(st); o.redraw(); }
+      }).catch(() => { });
+    }
+  }
+  async function ksSetSort(st, val, o) {
+    ksEnsureState(st);
+    if (!st || st.status !== 'done') return false;
+    const next = val === 'nearest' ? 'nearest' : 'accuracy';
+    if (next === 'accuracy') {
+      if (st.sort !== 'accuracy') { st.sort = 'accuracy'; ksRebuild(st); o.redraw(); }
+      return true;
+    }
+    if (st.sort === 'nearest' && st.pos) return true;
+    let pos = (st.pos && searchGeoValidPos(st.pos)) ? st.pos : searchGeoCachedPos();
+    if (!pos) pos = await searchGeoRequest();
+    if (!o.isAlive || !o.isAlive()) return false;
+    if (!pos) {
+      toast('위치 권한을 허용해야 가까운 순으로 정렬할 수 있어요. 정확도 순 그대로 보여드릴게요', true);
+      return false;
+    }
+    st.pos = pos; st.sort = 'nearest';
+    ksApplyPos(st, pos); ksRebuild(st); o.redraw();
+    return true;
+  }
+  function ksLoadMore(st, o) {
+    ksEnsureState(st);
+    if (!st || st.status !== 'done' || st.loadingMore || !st.hasNext || (st.results || []).length >= KS_MAX) return false;
+    const pg = st.pagination;
+    if (!pg || typeof pg.nextPage !== 'function') return false;
+    st.loadingMore = true;
+    try { if (o && o.redraw) o.redraw(); } catch (e) { }
+    try { pg.nextPage(); } catch (e) { st.loadingMore = false; if (o && o.redraw) o.redraw(); return false; }
+    return true;
+  }
 
   /* ═══════════════ 🔍 카카오맵 장소 검색 → 가게 정보 자동 입력 (v29) ═══════════════
      · 카카오 Maps SDK(services)는 앱 첫 로딩 때가 아니라 「맛집 추가/수정」 폼을 열 때 1회만 동적 로드한다.
@@ -12484,6 +12651,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function placeKakaoSearchReset() {
     placeKsSeq++;
     PLACE_KS.query = ''; PLACE_KS.status = 'idle'; PLACE_KS.busy = false; PLACE_KS.results = []; PLACE_KS.error = '';
+    PLACE_KS.raws = []; PLACE_KS.dists = []; PLACE_KS.subs = []; PLACE_KS.distMap = {}; PLACE_KS.hasNext = false; PLACE_KS.total = 0; PLACE_KS.loadingMore = false; PLACE_KS.pagination = null; PLACE_KS.pos = null; PLACE_KS.sort = 'accuracy';
+    PLACE_KS.tok = (PLACE_KS.tok || 0) + 1;
   }
   function kakaoSdkUsable() {
     return !!(window.kakao && window.kakao.maps && typeof window.kakao.maps.load === 'function' && window.kakao.maps.services && window.kakao.maps.services.Places);
@@ -12583,15 +12752,18 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     return s ? s.slice(0, 40) : '';
   }
   function placeKakaoResultsHTML() {
+    const st = ksEnsureState(PLACE_KS);
     if (PLACE_KS.status !== 'done' || !PLACE_KS.results.length) return '';
     return `<div class="d-kresults" id="place-kresults">` + PLACE_KS.results.map((p, i) => {
       const name = String(p.place_name || '').trim();
       const addr = placeKakaoAddr(p);
       const cat = placeKakaoCatLast(p);
       const phone = placeKakaoPhone(p);
+      const dist = searchGeoBadgeHTML((st.dists || [])[i], `place-kdist-${i}`);
+      const subTag = (st.subs || [])[i] ? ksSubTagHTML() : '';
       return `<div class="d-kcard" role="button" tabindex="0" data-act="place-kpick" data-idx="${i}" id="place-kpick-${i}" aria-label="${esc(name)} 정보 자동 입력">
         <span class="d-kcard-body">
-          <span class="d-kcard-top"><span class="d-kcard-name">${esc(name)}</span>${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
+          <span class="d-kcard-top"><span class="d-kcard-name">${esc(name)}</span>${dist}${subTag}${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
           ${addr ? `<span class="d-kcard-addr">${esc(addr)}</span>` : ''}
           ${phone ? `<span class="d-kcard-phone" id="place-kphone-${i}">☎ ${esc(phone)}</span>` : ''}
         </span>
@@ -12599,7 +12771,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       </div>`;
     }).join('') + `</div>`;
   }
-  function placeKakaoLiveHTML() { return placeKakaoStatusHTML() + placeKakaoResultsHTML(); }
+  function placeKakaoLiveHTML() {
+    const st = ksEnsureState(PLACE_KS);
+    if (st.status !== 'done' || !(st.results || []).length) return placeKakaoStatusHTML();
+    return placeKakaoStatusHTML() + ksChipsHTML({ act: 'place-ksort', attrs: '', idBase: 'place-ksort', st }) + placeKakaoResultsHTML() + ksMoreHTML({ act: 'place-kmore', attrs: '', id: 'place-kmore', st });
+  }
   function refreshPlaceKakaoSearchUI() { // 검색 결과·상태만 갱신(입력 포커스 유지) — 모달이 닫혀 있으면 아무것도 하지 않음
     const live = $('#place-ksearch-live'); if (!live) return;
     live.innerHTML = placeKakaoLiveHTML();
@@ -12612,35 +12788,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const q = String((inp ? inp.value : PLACE_KS.query) || '').trim();
     PLACE_KS.query = q;
     if (!q) { toast('검색할 가게 이름을 입력해 주세요', true); if (inp) { try { inp.focus(); } catch (e) { } } return; }
-    const seq = ++placeKsSeq;
-    PLACE_KS.busy = true; PLACE_KS.status = 'loading'; PLACE_KS.error = ''; PLACE_KS.results = [];
-    refreshPlaceKakaoSearchUI();
-    const ok = await loadKakaoMaps();
-    if (!ok) { if (seq === placeKsSeq) { PLACE_KS.busy = false; PLACE_KS.status = 'error'; PLACE_KS.error = PLACE_KS_FAIL_MSG; refreshPlaceKakaoSearchUI(); } return; }
-    if (seq !== placeKsSeq || !S.placeDraft || !S.modal || S.modal.type !== 'place-edit') { PLACE_KS.busy = false; return; }
-    try {
-      const svc = window.kakao.maps.services;
-      const places = new svc.Places();
-      places.keywordSearch(q, (data, status) => {
-        if (seq !== placeKsSeq) return;
-        PLACE_KS.busy = false;
-        const ST = svc.Status || {};
-        const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
-        if (status === OK && Array.isArray(data)) {
-          PLACE_KS.results = data.slice(0, 10);
-          PLACE_KS.status = PLACE_KS.results.length ? 'done' : 'none';
-        } else if (status === ZERO) {
-          PLACE_KS.results = []; PLACE_KS.status = 'none';
-        } else {
-          PLACE_KS.results = []; PLACE_KS.status = 'error';
-          PLACE_KS.error = '지도 검색에 실패했어요. 잠시 후 다시 시도해 주세요.';
-        }
-        refreshPlaceKakaoSearchUI();
-      }, { size: 10 });
-    } catch (e) {
-      PLACE_KS.busy = false; PLACE_KS.status = 'error'; PLACE_KS.error = PLACE_KS_FAIL_MSG;
-      refreshPlaceKakaoSearchUI();
-    }
+    const isAlive = () => !!S.placeDraft && !S.placeDraft.busy && !!S.modal && S.modal.type === 'place-edit';
+    const redraw = () => refreshPlaceKakaoSearchUI();
+    await ksSearch({ st: PLACE_KS, q, isAlive, redraw });
+  }
+  async function placeKakaoSortChange(val) {
+    if (!S.placeDraft || !S.modal || S.modal.type !== 'place-edit') return;
+    await ksSetSort(PLACE_KS, val, { isAlive: () => !!S.placeDraft && !!S.modal && S.modal.type === 'place-edit', redraw: () => refreshPlaceKakaoSearchUI() });
+  }
+  function placeKakaoLoadMore() {
+    ksLoadMore(PLACE_KS, { redraw: () => refreshPlaceKakaoSearchUI() });
   }
   function pickPlaceKakaoResult(idx) { // 후보 탭 → 가게명·유형·지역(내부)·링크(내부)·주소·메모(비어 있을 때만) 자동 입력
     if (!S.placeDraft || S.placeDraft.busy) return;
@@ -13008,9 +13165,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function ppState(f) {
     if (!S.pp || typeof S.pp !== 'object') S.pp = {};
     let st = S.pp[f];
-    if (!st) st = S.pp[f] = { open: false, query: '', status: 'idle', busy: false, results: [], dists: [], geo: false, error: '', near: null, nearPoint: null, nearErr: '', nearMsg: '', locBusy: false, exif: null, seq: 0 };
+    if (!st) st = S.pp[f] = { open: false, query: '', status: 'idle', busy: false, results: [], dists: [], subs: [], geo: false, error: '', near: null, nearPoint: null, nearErr: '', nearMsg: '', locBusy: false, exif: null, seq: 0 };
     if (!Array.isArray(st.results)) st.results = [];
     if (!Array.isArray(st.dists)) st.dists = []; // v107 — 결과별 현재 위치 거리(m) · results 와 같은 순서
+    ksEnsureState(st); // v111 — 정렬 모드 · 페이지네이션 · 부속 시설 표시 등 공용 검색 상태 보장
     return st;
   }
   function ppReset(f) { if (S.pp && typeof S.pp === 'object') delete S.pp[f]; }
@@ -13333,7 +13491,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!near.ok || !near.items.length) toast('현재 위치 기준 근처 장소를 찾지 못했어요. 직접 입력하거나 검색해 주세요', true);
   }
 
-  /* ── 🔍 공용 장소 검색 (v107: 결과를 내 위치 가까운 순으로 + 거리 배지) ── */
+  /* ── 🔍 공용 장소 검색 (v111: 정확도 순 기본 · 가까운 순 칩 · 15건 + 더 보기 · 부속 시설 뒤로) ── */
   async function ppRunSearch(form) {
     if (!ppFormValid(form)) return;
     const d = ppDraft(form); if (!d || d.busy) return;
@@ -13343,41 +13501,19 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     st.query = q;
     if (!q) { toast('검색할 장소 이름이나 주소를 입력해 주세요', true); return; }
     const seq = ++st.seq;
-    st.busy = true; st.status = 'loading'; st.error = ''; st.results = []; st.dists = []; st.geo = false;
-    ppRedraw(form);
-    const ok = await loadKakaoMaps();
-    if (seq !== st.seq || ppDraft(form) !== d) { st.busy = false; return; }
-    if (!ok) { st.busy = false; st.status = 'error'; st.error = PLACE_KS_FAIL_MSG; ppRedraw(form); return; }
-    const hintPos = await searchGeoIfGranted(); // 위치 권한이 이미 허용된 경우에만 x·y·거리순 힌트를 넘긴다
-    if (seq !== st.seq || ppDraft(form) !== d) { st.busy = false; return; }
-    try {
-      const svc = window.kakao.maps.services;
-      const places = new svc.Places();
-      const kOpts = { size: 5 };
-      if (hintPos) { kOpts.x = String(hintPos.lng); kOpts.y = String(hintPos.lat); kOpts.sort = 'distance'; } // 반경(radius)은 넘기지 않는다
-      places.keywordSearch(q, (data, status) => {
-        if (seq !== st.seq) return;
-        st.busy = false;
-        const ST = svc.Status || {}; const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
-        if (status === OK && Array.isArray(data)) {
-          const base = data.slice(0, 5);
-          st.results = base; st.dists = base.map(() => null); st.geo = false; st.status = base.length ? 'done' : 'none';
-          ppRedraw(form);
-          if (base.length) ppApplyGeoSort(st, seq, base, form);
-        }
-        else if (status === ZERO) { st.results = []; st.dists = []; st.geo = false; st.status = 'none'; ppRedraw(form); }
-        else { st.results = []; st.dists = []; st.geo = false; st.status = 'error'; st.error = '장소 검색에 실패했어요. 잠시 후 다시 시도해 주세요.'; ppRedraw(form); }
-      }, kOpts);
-    } catch (e) { st.busy = false; st.status = 'error'; st.error = PLACE_KS_FAIL_MSG; ppRedraw(form); }
+    const isAlive = () => seq === st.seq && ppDraft(form) === d && !!S.modal && S.modal.type === PP_FORMS[form].modal;
+    const redraw = () => { if (seq === st.seq) ppRedraw(form); };
+    await ksSearch({ st, q, isAlive, redraw });
   }
-  /* v107 — 결과를 먼저 보여 준 뒤 위치를 얻으면 가까운 순으로 다시 그린다(위치를 못 얻으면 기본 순서 그대로) */
-  function ppApplyGeoSort(st, seq, base, form) {
-    searchGeoRank(base, searchGeoCoordOfKakao).then(r => {
-      if (!r || !r.geo) return;
-      if (seq !== st.seq || st.results !== base) return; // 그 사이 새 검색·폼 닫힘이면 버린다
-      st.results = r.list; st.dists = r.dists; st.geo = true;
-      ppRedraw(form);
-    }).catch(() => { });
+  async function ppSortChange(form, val) {
+    if (!ppFormValid(form)) return;
+    const st = ppState(form);
+    await ksSetSort(st, val, { isAlive: () => !!S.modal && S.modal.type === PP_FORMS[form].modal, redraw: () => ppRedraw(form) });
+  }
+  function ppLoadMore(form) {
+    if (!ppFormValid(form)) return;
+    const st = ppState(form);
+    ksLoadMore(st, { redraw: () => ppRedraw(form) });
   }
 
   /* ── 📷 EXIF 사진 위치 기반 근처 장소 추천 (탭할 때만 입력 · 자동 덮어쓰기 금지) ── */
@@ -13406,19 +13542,23 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (st.status === 'none') return `<div class="d-ksearch-status" id="pp-${form}-status">검색 결과가 없어요. 다른 키워드로 찾아보세요.</div>`;
     if (st.status !== 'done') return `<div class="d-ksearch-status" id="pp-${form}-status">장소 이름이나 주소로 검색하면 카카오맵에서 찾아요</div>`;
     const res = st.results || [];
-    const geoNote = (st.geo && res.length >= 2) ? searchGeoNoteHTML(`pp-${form}-geo-note`) : ''; // v107 — 위치 기반 정렬이 적용됐을 때만 작은 안내
-    return geoNote + `<div class="d-kresults" id="pp-${form}-results">` + res.map((p, i) => {
+    const chips = res.length ? ksChipsHTML({ act: 'pp-sort', attrs: `data-form="${esc(form)}"`, idBase: `pp-${form}-sort`, st }) : ''; // v111 — 정확도 순 | 가까운 순
+    const list = `<div class="d-kresults" id="pp-${form}-results">` + res.map((p, i) => {
       const n = ppNormalize(p); if (!n) return '';
       const cat = placeKakaoCatLast(p);
-      const dist = searchGeoBadgeHTML((st.dists || [])[i], `pp-${form}-dist-${i}`); // v107 — 현재 위치에서의 직선거리(350m · 1.4km)
-      return `<div class="d-kcard" role="button" tabindex="0" data-act="pp-pick" data-form="${form}" data-idx="${i}" id="pp-${form}-pick-${i}" aria-label="${esc(n.name)}${dist ? ' ' + esc(searchGeoDistText((st.dists || [])[i])) : ''} 장소 채우기">
+      const distV = (st.dists || [])[i];
+      const dist = searchGeoBadgeHTML(distV, `pp-${form}-dist-${i}`); // v111 — 위치 좌표가 있으면 정렬 모드와 무관하게 항상 표시(350m · 1.4km)
+      const subTag = (st.subs || [])[i] ? ksSubTagHTML() : ''; // v111 — 부속 시설은 뒤로 보내고 작은 태그로 구분
+      return `<div class="d-kcard" role="button" tabindex="0" data-act="pp-pick" data-form="${form}" data-idx="${i}" id="pp-${form}-pick-${i}" aria-label="${esc(n.name)}${dist ? ' ' + esc(searchGeoDistText(distV)) : ''} 장소 채우기">
         <span class="d-kcard-body">
-          <span class="d-kcard-top"><span class="d-kcard-name">${esc(n.name)}</span>${dist}${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
+          <span class="d-kcard-top"><span class="d-kcard-name">${esc(n.name)}</span>${dist}${subTag}${cat ? `<span class="d-kcard-cat">${esc(cat)}</span>` : ''}</span>
           ${n.address ? `<span class="d-kcard-addr">${esc(n.address)}</span>` : ''}
         </span>
         <button type="button" class="d-kcard-detail" id="pp-${form}-detail-${i}" data-act="pp-kdetail" data-form="${form}" data-idx="${i}" aria-label="${esc(n.name)} 상세 정보 보기" onclick="event.stopPropagation()">상세</button>
       </div>`;
     }).join('') + `</div>`;
+    const more = ksMoreHTML({ act: 'pp-more', attrs: `data-form="${esc(form)}"`, id: `pp-${form}-more`, st }); // v111 — 15건+더 보기(최대 45건)
+    return chips + list + more;
   }
   function ppNearHTML(form) {
     const st = ppState(form);
@@ -14339,36 +14479,30 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   /* v59 — 🏨 숙소 모드 카카오 이름 검색 (기존 stay-edit 검색을 sub-edit 숙소 모드로 이전) */
   function subStaySearchBodyHTML(d) {
-    const sc = d.search || { status: 'idle', results: [], error: '' };
+    const sc = ksEnsureState(d.search || { status: 'idle', results: [], error: '' });
     if (sc.status === 'loading') return `<div class="d-course-sstatus" id="sub-ksearch-status">🔍 카카오맵에서 찾는 중…</div>`;
     if (sc.status === 'error') return `<div class="d-course-sstatus err" id="sub-ksearch-status" role="alert">${esc(sc.error || PLACE_KS_FAIL_MSG)}</div>`;
     if (sc.status === 'none') return `<div class="d-course-sstatus" id="sub-ksearch-status">검색 결과가 없어요. 다른 이름으로 찾아보세요.</div>`;
-    if (sc.status === 'done') return `<div class="d-course-sstatus" id="sub-ksearch-status">검색 결과 ${sc.results.length}곳 · 누르면 이름·주소·좌표가 채워져요</div>
-        <div class="d-course-slist" id="sub-ksearch-list">${sc.results.map((p, j) => `<button type="button" class="d-course-sitem" data-act="stay-kpick" data-idx="${j}" id="sub-kpick-${j}"><span class="d-course-sname">${esc(String(p.place_name || '').trim())}</span><span class="d-course-saddr">${esc(placeKakaoAddr(p))}</span></button>`).join('')}</div>`;
+    if (sc.status === 'done') return `<div class="d-course-sstatus" id="sub-ksearch-status">검색 결과 ${sc.results.length}곳 · 누르면 이름·주소·좌표가 채워져요</div>${ksChipsHTML({ act: 'stay-sort', attrs: '', idBase: 'stay-sort', st: sc })}
+        <div class="d-course-slist" id="sub-ksearch-list">${sc.results.map((p, j) => `<button type="button" class="d-course-sitem" data-act="stay-kpick" data-idx="${j}" id="sub-kpick-${j}"><span class="d-course-sname">${esc(String(p.place_name || '').trim())}${searchGeoBadgeHTML((sc.dists || [])[j], `sub-kpick-dist-${j}`)}${(sc.subs || [])[j] ? ksSubTagHTML() : ''}</span><span class="d-course-saddr">${esc(placeKakaoAddr(p))}</span></button>`).join('')}</div>${ksMoreHTML({ act: 'stay-more', attrs: '', id: 'sub-kmore', st: sc })}`;
     return '';
   }
   async function runSubStayKakaoSearch() {
     const d = S.subDraft; if (!d || d.busy || d.mode !== 'stay') return;
     const q = String(d.title || '').trim();
     if (!q) { toast('숙소명을 먼저 입력해 주세요', true); return; }
-    const sc = d.search = { status: 'loading', results: [], error: '' };
-    renderModalKeepScroll();
-    const ok = await loadKakaoMaps();
-    if (S.subDraft !== d) return;
-    if (!ok) { sc.status = 'error'; sc.error = PLACE_KS_FAIL_MSG; if (S.modal && S.modal.type === 'sub-edit') renderModalKeepScroll(); return; }
-    if (!S.modal || S.modal.type !== 'sub-edit') return;
-    try {
-      const svc = window.kakao.maps.services;
-      const places = new svc.Places();
-      places.keywordSearch(q, (data, status) => {
-        if (S.subDraft !== d || d.search !== sc) return;
-        const ST = svc.Status || {}; const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
-        if (status === OK && Array.isArray(data)) { sc.results = data.slice(0, 5); sc.status = sc.results.length ? 'done' : 'none'; }
-        else if (status === ZERO) { sc.results = []; sc.status = 'none'; }
-        else { sc.results = []; sc.status = 'error'; sc.error = '장소 검색에 실패했어요. 잠시 후 다시 시도해 주세요.'; }
-        if (S.modal && S.modal.type === 'sub-edit' && S.subDraft === d) renderModalKeepScroll();
-      }, { size: 5 });
-    } catch (e) { sc.status = 'error'; sc.error = PLACE_KS_FAIL_MSG; renderModalKeepScroll(); }
+    const sc = (d.search && typeof d.search === 'object') ? d.search : (d.search = { status: 'idle', results: [], error: '' });
+    const isAlive = () => !!S.modal && S.modal.type === 'sub-edit' && S.subDraft === d && d.search === sc;
+    const redraw = () => { if (isAlive()) renderModalKeepScroll(); };
+    await ksSearch({ st: sc, q, isAlive, redraw });
+  }
+  async function subStaySortChange(val) {
+    const d = S.subDraft; const sc = d && d.search; if (!sc) return;
+    await ksSetSort(sc, val, { isAlive: () => !!S.modal && S.modal.type === 'sub-edit' && S.subDraft === d && d.search === sc, redraw: () => { if (S.modal && S.modal.type === 'sub-edit' && S.subDraft === d) renderModalKeepScroll(); } });
+  }
+  function subStayLoadMore() {
+    const d = S.subDraft; const sc = d && d.search; if (!sc) return;
+    ksLoadMore(sc, { redraw: () => { if (S.modal && S.modal.type === 'sub-edit' && S.subDraft === d) renderModalKeepScroll(); } });
   }
   function pickSubStayKakao(ridx) {
     const d = S.subDraft; if (!d || d.busy || d.mode !== 'stay') return;
@@ -14671,13 +14805,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const d = S.candDraft; if (!d) return '';
     const isNew = !d.id;
     const dis = d.busy ? 'disabled' : '';
-    const sc = d.search || { status: 'idle', results: [], error: '' };
+    const sc = ksEnsureState(d.search || { status: 'idle', results: [], error: '' });
     let searchBody = '';
     if (sc.status === 'loading') searchBody = `<div class="d-course-sstatus" id="cand-ksearch-status">🔍 카카오맵에서 찾는 중…</div>`;
     else if (sc.status === 'error') searchBody = `<div class="d-course-sstatus err" id="cand-ksearch-status" role="alert">${esc(sc.error || PLACE_KS_FAIL_MSG)}</div>`;
     else if (sc.status === 'none') searchBody = `<div class="d-course-sstatus" id="cand-ksearch-status">검색 결과가 없어요. 다른 이름으로 찾아보세요.</div>`;
-    else if (sc.status === 'done') searchBody = `<div class="d-course-sstatus" id="cand-ksearch-status">검색 결과 ${sc.results.length}곳 · 누르면 이름·주소·좌표가 채워져요</div>${(sc.geo && sc.results.length >= 2) ? searchGeoNoteHTML('cand-ksearch-geo-note') : ''}
-        <div class="d-course-slist" id="cand-ksearch-list">${sc.results.map((p, j) => `<button type="button" class="d-course-sitem" data-act="cand-kpick" data-idx="${j}" id="cand-kpick-${j}"><span class="d-course-sname">${esc(String(p.place_name || '').trim())}${searchGeoBadgeHTML((sc.dists || [])[j], `cand-kpick-dist-${j}`)}</span><span class="d-course-saddr">${esc(placeKakaoAddr(p))}</span></button>`).join('')}</div>`;
+    else if (sc.status === 'done') searchBody = `<div class="d-course-sstatus" id="cand-ksearch-status">검색 결과 ${sc.results.length}곳 · 누르면 이름·주소·좌표가 채워져요</div>${ksChipsHTML({ act: 'cand-sort', attrs: '', idBase: 'cand-sort', st: sc })}
+        <div class="d-course-slist" id="cand-ksearch-list">${sc.results.map((p, j) => `<button type="button" class="d-course-sitem" data-act="cand-kpick" data-idx="${j}" id="cand-kpick-${j}"><span class="d-course-sname">${esc(String(p.place_name || '').trim())}${searchGeoBadgeHTML((sc.dists || [])[j], `cand-kpick-dist-${j}`)}${(sc.subs || [])[j] ? ksSubTagHTML() : ''}</span><span class="d-course-saddr">${esc(placeKakaoAddr(p))}</span></button>`).join('')}</div>${ksMoreHTML({ act: 'cand-more', attrs: '', id: 'cand-more', st: sc })}`;
     const hasCoord = d.lat != null && d.lng != null;
     return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-cand-edit-modal d-sub-edit-modal" id="cand-edit-modal" role="dialog" aria-modal="true" aria-labelledby="cand-edit-title">
       <div class="modal-head"><h3 class="modal-title" id="cand-edit-title">${isNew ? '📍 가볼 후보 추가' : '📍 가볼 후보 수정'}</h3><button type="button" class="icon-btn" data-act="cand-cancel" aria-label="닫기" id="cand-edit-close-x" ${dis}>✕</button></div>
@@ -14717,37 +14851,18 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const d = S.candDraft; if (!d || d.busy) return;
     const q = String(d.title || '').trim();
     if (!q) { toast('장소명을 먼저 입력해 주세요', true); return; }
-    const sc = d.search = { status: 'loading', results: [], dists: [], geo: false, error: '' };
-    renderModalKeepScroll();
-    const ok = await loadKakaoMaps();
-    if (S.candDraft !== d) return;
-    if (!ok) { sc.status = 'error'; sc.error = PLACE_KS_FAIL_MSG; if (S.modal && S.modal.type === 'cand-edit') renderModalKeepScroll(); return; }
-    if (!S.modal || S.modal.type !== 'cand-edit') return;
-    const hintPos = await searchGeoIfGranted(); // v107 — 이미 허용된 위치가 있으면 거리순 힌트를 넘긴다
-    if (S.candDraft !== d || !S.modal || S.modal.type !== 'cand-edit') return;
-    try {
-      const svc = window.kakao.maps.services;
-      const places = new svc.Places();
-      const kOpts = { size: 5 };
-      if (hintPos) { kOpts.x = String(hintPos.lng); kOpts.y = String(hintPos.lat); kOpts.sort = 'distance'; }
-      places.keywordSearch(q, (data, status) => {
-        if (S.candDraft !== d || d.search !== sc) return;
-        const ST = svc.Status || {}; const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
-        const redraw = () => { if (S.modal && S.modal.type === 'cand-edit' && S.candDraft === d) renderModalKeepScroll(); };
-        if (status === OK && Array.isArray(data)) {
-          const base = data.slice(0, 5);
-          sc.results = base; sc.dists = base.map(() => null); sc.geo = false; sc.status = base.length ? 'done' : 'none';
-          redraw();
-          if (base.length) searchGeoRank(base, searchGeoCoordOfKakao).then(r => { // v107 — 위치를 얻으면 가까운 순으로 다시 그린다
-            if (!r || !r.geo || d.search !== sc || sc.results !== base) return;
-            sc.results = r.list; sc.dists = r.dists; sc.geo = true;
-            redraw();
-          }).catch(() => { });
-        }
-        else if (status === ZERO) { sc.results = []; sc.dists = []; sc.geo = false; sc.status = 'none'; redraw(); }
-        else { sc.results = []; sc.dists = []; sc.geo = false; sc.status = 'error'; sc.error = '장소 검색에 실패했어요. 잠시 후 다시 시도해 주세요.'; redraw(); }
-      }, kOpts);
-    } catch (e) { sc.status = 'error'; sc.error = PLACE_KS_FAIL_MSG; renderModalKeepScroll(); }
+    const sc = (d.search && typeof d.search === 'object') ? d.search : (d.search = { status: 'idle', results: [], error: '' });
+    const isAlive = () => S.candDraft === d && d.search === sc && !!S.modal && S.modal.type === 'cand-edit';
+    const redraw = () => { if (isAlive()) renderModalKeepScroll(); };
+    await ksSearch({ st: sc, q, isAlive, redraw });
+  }
+  async function candSortChange(val) {
+    const d = S.candDraft; const sc = d && d.search; if (!sc) return;
+    await ksSetSort(sc, val, { isAlive: () => S.candDraft === d && d.search === sc && !!S.modal && S.modal.type === 'cand-edit', redraw: () => { if (S.modal && S.modal.type === 'cand-edit' && S.candDraft === d) renderModalKeepScroll(); } });
+  }
+  function candLoadMore() {
+    const d = S.candDraft; const sc = d && d.search; if (!sc) return;
+    ksLoadMore(sc, { redraw: () => { if (S.modal && S.modal.type === 'cand-edit' && S.candDraft === d) renderModalKeepScroll(); } });
   }
   function pickCandKakao(ridx) {
     const d = S.candDraft; if (!d || d.busy) return;
@@ -15759,7 +15874,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   function courseAddModalHTML() {
     const d = S.courseDraft; if (!d) return '';
-    const cs = S.courseSearch || { idx: -1, status: 'idle', results: [], error: '' };
+    const cs = ksEnsureState(S.courseSearch || { idx: -1, status: 'idle', results: [], error: '' });
     const dis = d.busy ? 'disabled' : '';
     const okCount = (d.rows || []).filter(r => String(r.title || '').trim()).length;
     const rowHtml = (r, i) => {
@@ -15771,8 +15886,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         if (cs.status === 'loading') body = `<div class="d-course-sstatus" id="course-ksearch-status">🔍 카카오맵에서 찾는 중…</div>`;
         else if (cs.status === 'error') body = `<div class="d-course-sstatus err" id="course-ksearch-status" role="alert">${esc(cs.error || PLACE_KS_FAIL_MSG)}</div>`;
         else if (cs.status === 'none') body = `<div class="d-course-sstatus" id="course-ksearch-status">검색 결과가 없어요. 다른 이름으로 찾아보세요.</div>`;
-        else if (cs.status === 'done') body = `<div class="d-course-sstatus" id="course-ksearch-status">검색 결과 ${cs.results.length}곳 · 누르면 이름·주소·좌표가 채워져요</div>${(cs.geo && cs.results.length >= 2) ? searchGeoNoteHTML(`course-ksearch-geo-note-${i}`) : ''}
-            <div class="d-course-slist" id="course-ksearch-list">${cs.results.map((p, j) => `<button type="button" class="d-course-sitem" data-act="course-kpick" data-idx="${i}" data-ridx="${j}" id="course-kpick-${i}-${j}"><span class="d-course-sname">${esc(String(p.place_name || '').trim())}${searchGeoBadgeHTML((cs.dists || [])[j], `course-kpick-dist-${i}-${j}`)}</span><span class="d-course-saddr">${esc(placeKakaoAddr(p))}</span></button>`).join('')}</div>`;
+        else if (cs.status === 'done') body = `<div class="d-course-sstatus" id="course-ksearch-status">검색 결과 ${cs.results.length}곳 · 누르면 이름·주소·좌표가 채워져요</div>${ksChipsHTML({ act: 'course-sort', attrs: `data-idx="${i}"`, idBase: `course-sort-${i}`, st: cs })}
+            <div class="d-course-slist" id="course-ksearch-list">${cs.results.map((p, j) => `<button type="button" class="d-course-sitem" data-act="course-kpick" data-idx="${i}" data-ridx="${j}" id="course-kpick-${i}-${j}"><span class="d-course-sname">${esc(String(p.place_name || '').trim())}${searchGeoBadgeHTML((cs.dists || [])[j], `course-kpick-dist-${i}-${j}`)}${(cs.subs || [])[j] ? ksSubTagHTML() : ''}</span><span class="d-course-saddr">${esc(placeKakaoAddr(p))}</span></button>`).join('')}</div>${ksMoreHTML({ act: 'course-more', attrs: `data-idx="${i}"`, id: `course-more-${i}`, st: cs })}`;
         searchHtml = `<div class="d-course-sbox" id="course-ksearch-live">${body}</div>`;
       }
       return `<div class="d-course-row" id="course-row-${i}" data-idx="${i}">
@@ -15823,37 +15938,20 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const row = d.rows[rowIdx]; if (!row) return;
     const q = String(row.title || '').trim();
     if (!q) { toast('장소명을 먼저 입력해 주세요', true); return; }
-    const cs = S.courseSearch = { idx: rowIdx, status: 'loading', results: [], dists: [], geo: false, error: '' };
-    renderModalKeepScroll();
-    const ok = await loadKakaoMaps();
-    if (S.courseSearch !== cs) return;
-    if (!ok) { cs.status = 'error'; cs.error = PLACE_KS_FAIL_MSG; if (S.modal && S.modal.type === 'course-add') renderModalKeepScroll(); return; }
-    if (!S.modal || S.modal.type !== 'course-add') return;
-    const hintPos = await searchGeoIfGranted(); // v107 — 이미 허용된 위치가 있으면 거리순 힌트를 넘긴다
-    if (S.courseSearch !== cs || !S.modal || S.modal.type !== 'course-add' || S.courseDraft !== d) return;
-    try {
-      const svc = window.kakao.maps.services;
-      const places = new svc.Places();
-      const kOpts = { size: 5 };
-      if (hintPos) { kOpts.x = String(hintPos.lng); kOpts.y = String(hintPos.lat); kOpts.sort = 'distance'; }
-      places.keywordSearch(q, (data, status) => {
-        if (S.courseSearch !== cs) return;
-        const ST = svc.Status || {}; const OK = ST.OK || 'OK', ZERO = ST.ZERO_RESULT || 'ZERO_RESULT';
-        const redraw = () => { if (S.modal && S.modal.type === 'course-add' && S.courseDraft === d) renderModalKeepScroll(); };
-        if (status === OK && Array.isArray(data)) {
-          const base = data.slice(0, 5);
-          cs.results = base; cs.dists = base.map(() => null); cs.geo = false; cs.status = base.length ? 'done' : 'none';
-          redraw();
-          if (base.length) searchGeoRank(base, searchGeoCoordOfKakao).then(r => { // v107 — 위치를 얻으면 가까운 순으로 다시 그린다
-            if (!r || !r.geo || S.courseSearch !== cs || cs.results !== base) return;
-            cs.results = r.list; cs.dists = r.dists; cs.geo = true;
-            redraw();
-          }).catch(() => { });
-        }
-        else if (status === ZERO) { cs.results = []; cs.dists = []; cs.geo = false; cs.status = 'none'; redraw(); }
-        else { cs.results = []; cs.dists = []; cs.geo = false; cs.status = 'error'; cs.error = '장소 검색에 실패했어요. 잠시 후 다시 시도해 주세요.'; redraw(); }
-      }, kOpts);
-    } catch (e) { cs.status = 'error'; cs.error = PLACE_KS_FAIL_MSG; renderModalKeepScroll(); }
+    let cs = S.courseSearch;
+    if (!cs || cs.idx !== rowIdx) cs = S.courseSearch = { idx: rowIdx, status: 'idle', results: [], error: '' };
+    cs.idx = rowIdx;
+    const isAlive = () => !!S.modal && S.modal.type === 'course-add' && S.courseDraft === d && S.courseSearch === cs && cs.idx === rowIdx;
+    const redraw = () => { if (isAlive()) renderModalKeepScroll(); };
+    await ksSearch({ st: cs, q, isAlive, redraw });
+  }
+  async function courseSortChange(rowIdx, val) {
+    const cs = S.courseSearch; if (!cs || cs.idx !== rowIdx) return;
+    await ksSetSort(cs, val, { isAlive: () => !!S.modal && S.modal.type === 'course-add' && S.courseSearch === cs && !!S.courseDraft && cs.idx === rowIdx, redraw: () => { if (S.modal && S.modal.type === 'course-add' && S.courseDraft) renderModalKeepScroll(); } });
+  }
+  function courseLoadMore(rowIdx) {
+    const cs = S.courseSearch; if (!cs || cs.idx !== rowIdx) return;
+    ksLoadMore(cs, { redraw: () => { if (S.modal && S.modal.type === 'course-add' && S.courseDraft) renderModalKeepScroll(); } });
   }
   function pickCourseKakao(rowIdx, ridx) {
     const d = S.courseDraft, cs = S.courseSearch; if (!d || d.busy || !cs || cs.idx !== rowIdx) return;
@@ -19327,6 +19425,17 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         break;
       }
       case 'pp-run': { await ppRunSearch(el.dataset.form || ''); break; }
+      /* v111 — 검색 결과 정렬 칩(정확도 순 | 가까운 순) · 더 보기(페이지네이션) */
+      case 'pp-sort': { await ppSortChange(el.dataset.form || '', el.dataset.val || ''); break; }
+      case 'pp-more': ppLoadMore(el.dataset.form || ''); break;
+      case 'cand-sort': { await candSortChange(el.dataset.val || ''); break; }
+      case 'cand-more': candLoadMore(); break;
+      case 'course-sort': { await courseSortChange(Number(el.dataset.idx), el.dataset.val || ''); break; }
+      case 'course-more': courseLoadMore(Number(el.dataset.idx)); break;
+      case 'stay-sort': { await subStaySortChange(el.dataset.val || ''); break; }
+      case 'stay-more': subStayLoadMore(); break;
+      case 'place-ksort': { await placeKakaoSortChange(el.dataset.val || ''); break; }
+      case 'place-kmore': placeKakaoLoadMore(); break;
       case 'pp-pick': ppPickSearch(el.dataset.form || '', Number(el.dataset.idx)); break;
       case 'pp-kdetail': openPlaceKdetail(Number(el.dataset.idx), el.dataset.form || 'place'); break;
       case 'pp-pick-near': ppPickNear(el.dataset.form || '', Number(el.dataset.idx)); break;
@@ -21556,6 +21665,22 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       placeBackModal, subBackModal,
       modal: () => (S.modal ? Object.assign({}, S.modal) : null),
       modalType: () => (S.modal ? S.modal.type : ''),
+    };
+    /* v111 — 🗺️ 지도(장소) 검색 개선(정확도 순 기본 · 가까운 순 칩 · 15건 + 더 보기 · 부속 시설 뒤로) 검증용 훅(읽기 전용 · 상태 확인) */
+    window.__ourlogV111 = {
+      KS_SIZE, KS_MAX, KS_SUB_KW, ksIsSubsidiary, ksRebuild, ksKeyOf, ksChipsHTML, ksMoreHTML, ksSubTagHTML, ksEnsureState,
+      ppState, ppRunSearch, ppSortChange, ppLoadMore, ppResultsHTML,
+      runCandKakaoSearch, candEditModalHTML, candSortChange, candLoadMore,
+      runCourseKakaoSearch, courseAddModalHTML, courseSortChange, courseLoadMore,
+      subStaySearchBodyHTML, runSubStayKakaoSearch, subStaySortChange, subStayLoadMore,
+      runPlaceKakaoSearch, placeKakaoLiveHTML, placeKakaoResultsHTML, placeKakaoSortChange, placeKakaoLoadMore,
+      PLACE_KS, openCandEdit, openCourseAdd, openSubEdit, openPlaceEdit, openMemoryEdit,
+      candSearch: () => (S.candDraft && S.candDraft.search ? S.candDraft.search : null),
+      courseSearch: () => S.courseSearch || null,
+      subStaySearch: () => (S.subDraft && S.subDraft.search ? S.subDraft.search : null),
+      modal: () => (S.modal ? Object.assign({}, S.modal) : null),
+      searchGeoState: () => ({ pos: SEARCH_GEO.pos ? Object.assign({}, SEARCH_GEO.pos) : null, at: SEARCH_GEO.at, denied: SEARCH_GEO.denied, failAt: SEARCH_GEO.failAt }),
+      geoReset: () => { SEARCH_GEO.pos = null; SEARCH_GEO.at = 0; SEARCH_GEO.pending = null; SEARCH_GEO.failAt = 0; SEARCH_GEO.denied = false; },
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {
