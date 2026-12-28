@@ -9716,10 +9716,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
             <h4 class="d-tripv-sechead">📷 여행 사진 <span class="d-tripv-secsub" id="trip-edit-photo-count">${photoCount}장</span></h4>
             <div class="d-photo-grid d-trip-edit-photo-grid" id="trip-edit-photo-grid">
               ${tripOrderTiles}
-              <label class="d-add-photo"><input type="file" id="trip-edit-photo-input" accept="image/*" multiple data-change="trip-edit-photos" ${dis}><span>＋ 사진 추가</span></label>
+              <label class="d-add-photo"><input type="file" id="trip-edit-photo-input" accept="image/*" multiple data-change="trip-edit-photos" aria-label="사진 추가 (여러 장 선택 가능)" title="여러 장 한 번에 선택할 수 있어요" ${(d.busy || d.compressing) ? 'disabled' : ''}><span>＋ 사진 추가</span></label>
             </div>
-            <div class="d-photo-order-hint" id="trip-photo-order-hint">첫 번째 사진이 대표 사진으로 표시돼요</div>
-            ${d.compressing ? `<div class="d-progress">사진 처리 중…</div>` : ''}
+            <div class="d-photo-order-hint" id="trip-photo-order-hint">첫 번째 사진이 대표 사진 · 여러 장 한 번에 선택할 수 있어요</div>
+            ${d.compressing ? `<div class="d-progress" id="trip-photo-progress">사진 처리 중${d.compressTotal > 1 ? ` ${Math.min(d.compressDone || 0, d.compressTotal)}/${d.compressTotal}` : ''}…</div>` : ''}
           </section>
           <div class="modal-foot">
             ${!isNew ? `<button type="button" class="btn btn-danger" data-act="trip-delete" data-id="${esc(d.id)}" id="trip-form-del-btn" ${dis}>삭제</button><span class="spacer"></span>` : ''}
@@ -12242,10 +12242,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const photoGrid = `<div class="d-photo-grid" id="${esc(cfg.photoGridId)}">
             ${orderTiles}
             ${linkedPhotos.map(id => `<div class="d-photo-item d-photo-linked" data-photo-link="${esc(id)}" title="여행 사진에서 연결됨"><img data-photo="${esc(id)}" data-thumb="1" alt="연결된 여행 사진" loading="lazy" decoding="async"><span class="d-photo-linked-tag">🔗 연결</span>${canReleaseInForm ? `<button type="button" class="d-photo-relbtn" data-act="trip-photo-release" data-trip-id="${esc(d.parentId)}" data-photo-id="${esc(id)}" id="sub-photo-rel-link-${esc(id)}" aria-label="연결된 사진을 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로" ${dis}>↩️</button>` : ''}<button type="button" data-act="sub-photo-remove-link" data-id="${esc(id)}" aria-label="연결된 사진 연결 해제" ${dis}>✕</button></div>`).join('')}
-            <label class="d-add-photo"><input type="file" id="${esc(cfg.photoInputId)}" accept="image/*" multiple data-change="${esc(cfg.photoChange)}" ${dis}><span>＋ 사진 추가</span></label>
+            <label class="d-add-photo"><input type="file" id="${esc(cfg.photoInputId)}" accept="image/*" multiple data-change="${esc(cfg.photoChange)}" aria-label="사진 추가 (여러 장 선택 가능)" title="여러 장 한 번에 선택할 수 있어요" ${(d.busy || d.compressing) ? 'disabled' : ''}><span>＋ 사진 추가</span></label>
           </div>
-          <div class="d-photo-order-hint" id="${f}-photo-order-hint">첫 번째 사진이 대표 사진으로 표시돼요</div>
-          ${d.compressing ? `<div class="d-progress">사진 처리 중…</div>` : ''}
+          <div class="d-photo-order-hint" id="${f}-photo-order-hint">첫 번째 사진이 대표 사진 · 여러 장 한 번에 선택할 수 있어요</div>
+          ${d.compressing ? `<div class="d-progress" id="${f}-photo-progress">사진 처리 중${d.compressTotal > 1 ? ` ${Math.min(d.compressDone || 0, d.compressTotal)}/${d.compressTotal}` : ''}…</div>` : ''}
           ${d.progress ? `<div class="d-progress">${esc(d.progress)}</div>` : ''}`;
 
     const sido = String(d.sido || '');
@@ -14057,7 +14057,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const pvs = (cd.photos || []).map((ph, i) => `<span class="d-cm-pv" data-pv-key="${esc(ph._k)}"><img src="${esc(ph.thumbUrl || ph.url)}" alt="첨부 사진 ${i + 1} 미리보기"><button type="button" class="d-cm-pv-x" data-act="comment-photo-remove" data-key="${esc(ph._k)}" id="comment-photo-remove-${i}" aria-label="첨부 사진 ${i + 1} 삭제"${cd.busy ? ' disabled' : ''}>✕</button></span>`).join('');
     const bits = [];
     if (n) bits.push(`<span class="d-cm-note" id="comment-photo-note">📷 ${n}/${COMMENT_PHOTO_MAX}장</span>`);
-    if (cd.compressing) bits.push(`<span class="d-cm-progress" id="comment-photo-progress" role="status">사진 준비 중…</span>`);
+    if (cd.compressing) bits.push(`<span class="d-cm-progress" id="comment-photo-progress" role="status">사진 준비 중${cd.compressTotal > 1 ? ` ${Math.min(cd.compressDone || 0, cd.compressTotal)}/${cd.compressTotal}` : ''}…</span>`);
     if (!pvs && !bits.length) return '';
     return `<div class="d-cm-previews" id="comment-photos-preview">${pvs}${bits.join('')}</div>`;
   }
@@ -14111,10 +14111,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <div class="d-comments-head"><h4>💌 코멘트</h4><span class="cnt">${cmts.length}개</span></div>
         <div class="d-comments-list" id="mem-comments-list">${rows}</div>
         <div class="d-cm-form" id="comment-form">
-          <div class="d-cm-top"><span class="d-cm-as">✍️ ${esc(myDisplayName())}</span><span class="d-cm-hint" id="comment-photo-hint">📷 사진 최대 ${COMMENT_PHOTO_MAX}장</span></div>
+          <div class="d-cm-top"><span class="d-cm-as">✍️ ${esc(myDisplayName())}</span><span class="d-cm-hint" id="comment-photo-hint">📷 사진 최대 ${COMMENT_PHOTO_MAX}장 · 여러 장 한 번에 선택</span></div>
           ${cmPendingPreviewHTML(cd)}
           <div class="d-cm-row">
-            <label class="d-cm-photo-btn${pendingN ? ' has' : ''}" for="comment-photo-input" id="comment-photo-btn" role="button" tabindex="0" aria-label="댓글에 사진 첨부" title="사진 첨부 (최대 ${COMMENT_PHOTO_MAX}장)"${cd.busy || cd.compressing ? ' aria-disabled="true"' : ''}>📷</label>
+            <label class="d-cm-photo-btn${pendingN ? ' has' : ''}" for="comment-photo-input" id="comment-photo-btn" role="button" tabindex="0" aria-label="댓글에 사진 첨부 (여러 장 선택 가능)" title="사진 첨부 (최대 ${COMMENT_PHOTO_MAX}장 · 여러 장 선택 가능)"${cd.busy || cd.compressing ? ' aria-disabled="true"' : ''}>📷</label>
             <input class="d-cm-file" id="comment-photo-input" type="file" accept="image/*" multiple data-change="comment-photo-files" tabindex="-1" aria-hidden="true"${cd.busy || cd.compressing ? ' disabled' : ''}>
             <input class="input d-cm-input" id="comment-input" type="text" maxlength="300" placeholder="한 줄 코멘트를 남겨 보세요" autocomplete="off" aria-label="코멘트 입력" value="${esc(cd.text || '')}"${disAttr}>
             <button type="button" class="btn btn-primary btn-sm d-cm-submit" data-act="comment-add" data-id="${esc(m.id)}" id="comment-submit-btn"${disAttr}>${btnTxt}</button>
@@ -17024,41 +17024,57 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const d = draftTarget || S.draft; if (!d || d.busy) return;
     const list = Array.from(files || []);
     if (!list.length) return;
+    /* v110 — 여러 장을 한 번에 처리하는 동안 새 선택이 겹치면 개수·순서가 꼬이므로 잠시 막는다 */
+    if (d.compressing) { toast('사진을 처리하는 중이에요 잠시만 기다려 주세요', true); return; }
     // v45: 일반 기록 초안(S.draft)과 맛집 초안(S.placeDraft) 모두 같은 압축·미리보기 파이프라인을 쓴다
-    const redraw = () => ((S.placeDraft === d || S.subDraft === d || S.tripDraft === d || S.tripPhotoDraft === d) ? renderModalKeepScroll() : renderModal());
+    // v110 — 처리 중에도 모달 스크롤이 맨 위로 튀지 않게 모든 폼에서 스크롤 유지 재렌더를 쓴다
+    const redraw = () => ((S.draft === d || S.placeDraft === d || S.subDraft === d || S.tripDraft === d || S.tripPhotoDraft === d) ? renderModalKeepScroll() : renderModal());
+    const liveForm = () => (S.draft === d || S.placeDraft === d || S.subDraft === d || S.tripDraft === d);
     // v52 — mem-edit · place-edit · sub-edit 에서 사진 업로드 시 EXIF GPS 를 읽어 근처 장소 추천을 준비한다(자동 입력 금지 · 탭할 때만)
     const exifForm = (S.draft === d) ? 'mem' : (S.placeDraft === d) ? 'place' : (S.subDraft === d) ? 'sub' : '';
-    d.compressing = true; redraw();
+    d.compressing = true; d.compressTotal = list.length; d.compressDone = 0; redraw();
     let failed = 0;
-    for (const file of list) {
-      if (!file) continue;
-      const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
-      if (!typeOk) { failed++; continue; }
-      let loaded = null;
-      try { loaded = await loadImageFile(file); } catch (e) { failed++; continue; }
-      try {
-        const full = await drawToJpeg(loaded.img, MAX_W, Q_FULL);
-        const thumb = await drawToJpeg(loaded.img, THUMB_W, Q_THUMB) || full;
-        if (!full || !full.blob || full.blob.size < 32) { failed++; continue; }
-        const [base64, thumbBase64] = await Promise.all([blobToBase64(full.blob), blobToBase64(thumb.blob)]);
-        d.newPhotos.push({
-          _k: photoNewKey(), name: file.name, width: full.width, height: full.height, bytes: full.blob.size,
-          base64, thumbBase64,
-          url: URL.createObjectURL(full.blob), thumbUrl: URL.createObjectURL(thumb.blob),
-        });
-        if (Array.isArray(d.photoOrder)) d.photoOrder.push('nw:' + d.newPhotos[d.newPhotos.length - 1]._k);
-      } catch (e) { failed++; }
-      finally { if (loaded) URL.revokeObjectURL(loaded.url); }
-    }
     let exifGps = null;
-    if (exifForm) {
+    try {
       for (const file of list) {
-        if (!file) continue;
-        let ex = null; try { ex = await readExifFromFile(file); } catch (e) { ex = null; }
-        if (ex && ex.lat != null && ex.lng != null && ppCoordsValid(ex.lat, ex.lng)) { exifGps = { lat: Number(ex.lat), lng: Number(ex.lng) }; break; }
+        if (file) {
+          const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+          if (!typeOk) { failed++; }
+          else {
+            let loaded = null;
+            try { loaded = await loadImageFile(file); } catch (e) { loaded = null; failed++; }
+            if (loaded) {
+              try {
+                const full = await drawToJpeg(loaded.img, MAX_W, Q_FULL);
+                const thumb = await drawToJpeg(loaded.img, THUMB_W, Q_THUMB) || full;
+                if (!full || !full.blob || full.blob.size < 32) { failed++; }
+                else {
+                  const [base64, thumbBase64] = await Promise.all([blobToBase64(full.blob), blobToBase64(thumb.blob)]);
+                  d.newPhotos.push({
+                    _k: photoNewKey(), name: file.name, width: full.width, height: full.height, bytes: full.blob.size,
+                    base64, thumbBase64,
+                    url: URL.createObjectURL(full.blob), thumbUrl: URL.createObjectURL(thumb.blob),
+                  });
+                  if (Array.isArray(d.photoOrder)) d.photoOrder.push('nw:' + d.newPhotos[d.newPhotos.length - 1]._k);
+                }
+              } catch (e) { failed++; }
+              finally { URL.revokeObjectURL(loaded.url); }
+            }
+          }
+        }
+        d.compressDone++;
+        if (list.length > 1 && liveForm()) redraw(); // v110 — 「사진 처리 중 2/5…」 진행 표시 갱신
       }
+      if (exifForm) {
+        for (const file of list) {
+          if (!file) continue;
+          let ex = null; try { ex = await readExifFromFile(file); } catch (e) { ex = null; }
+          if (ex && ex.lat != null && ex.lng != null && ppCoordsValid(ex.lat, ex.lng)) { exifGps = { lat: Number(ex.lat), lng: Number(ex.lng) }; break; }
+        }
+      }
+    } finally {
+      d.compressing = false; d.compressTotal = 0; d.compressDone = 0;
     }
-    d.compressing = false;
     if (S.draft === d || S.placeDraft === d || S.subDraft === d || S.tripDraft === d || S.tripPhotoDraft === d) redraw();
     if (failed) toast(`사진 ${failed}장을 불러오지 못했어요 (지원하지 않는 형식이거나 손상된 사진)`, true);
     if (exifForm && exifGps) exifRecommendForDraft(exifForm, d, exifGps).catch(() => { });
@@ -17577,8 +17593,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   /* 📷 사진으로 등록하기: 여러 장의 EXIF 를 읽어 위치(첫 GPS)·기간(가장 이른~늦은 날짜)을 자동 채우고
      사진을 첨부한 채 «새 기록» 모달을 연다. 외부 요청 0 — 전부 이 기기 안에서 처리. */
   async function importPhotosWithExif(files) {
-    const list = Array.from(files || []).filter(isImageFile);
+    const all = Array.from(files || []);
+    const list = all.filter(isImageFile);
     if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    if (all.length > list.length) toast(`이미지가 아닌 파일 ${all.length - list.length}개는 빼고 첨부했어요`, true);
     const a = await analyzePhotoFiles(list);
     openMemoryEdit(null, { sido: a.sido, sigungu: a.sigungu, start_date: a.startDate || todayKST(), end_date: a.endDate, time: a.startTime || '', photoNotice: photoNoticeWithTime(a.notice, a.startTime) });
     await addPhotoFiles(list);
@@ -17589,8 +17607,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
      위치·날짜·안내 배너를 갱신한다(제목·메모 등 이미 입력한 값은 유지). */
   async function reanalyzePhotosForDraft(files) {
     const d = S.draft; if (!d || d.busy) return;
-    const list = Array.from(files || []).filter(isImageFile);
+    const all = Array.from(files || []);
+    const list = all.filter(isImageFile);
     if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    if (all.length > list.length) toast(`이미지가 아닌 파일 ${all.length - list.length}개는 빼고 첨부했어요`, true);
     const a = await analyzePhotoFiles(list);
     if (S.draft !== d) return;
     if (a.startDate) { d.start_date = a.startDate; d.end_date = a.endDate; }
@@ -17660,8 +17680,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   /* 📸 바로 찍어 기록하기: 카메라로 방금 찍은 사진을 첨부하면서 동시에 현재 GPS를 요청한다(Promise.allSettled).
      위치 권한이 거부돼도 사진+오늘 날짜로 모달을 열고 안내 배너를 표시한다. 외부 전송 0. */
   async function importCameraPhotos(files) {
-    const list = Array.from(files || []).filter(isImageFile);
+    const all = Array.from(files || []);
+    const list = all.filter(isImageFile);
     if (!list.length) { toast('이미지 파일만 골라 주세요', true); return; }
+    if (all.length > list.length) toast(`이미지가 아닌 파일 ${all.length - list.length}개는 빼고 첨부했어요`, true);
     const [geoRes, exifRes] = await Promise.allSettled([geoPositionOnce(GEO_OPTS), analyzePhotoFiles(list)]);
     const a = (exifRes.status === 'fulfilled' && exifRes.value) ? exifRes.value : { sido: '', sigungu: '', startDate: '', startTime: '', endDate: '', notice: null, hasGps: false };
     let sido = a.sido, sigungu = a.sigungu, notice = a.notice;
@@ -17959,7 +17981,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const pid = cmDetailParentId();
     if (!pid) return;
     const cd = cmDraftFor(pid);
-    if (cd.busy || cd.compressing) return;
+    if (cd.busy || cd.compressing) { if (cd.compressing) toast('사진을 준비하는 중이에요 잠시만 기다려 주세요', true); return; }
     cmSyncTextFromDom();
     const list = Array.from(files || []);
     if (!list.length) return;
@@ -17968,27 +17990,39 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const picked = list.slice(0, room);
     const over = list.length - picked.length;
     let failed = 0;
-    cd.compressing = true; renderModalKeepScroll();
-    for (const file of picked) {
-      if (!file) continue;
-      const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
-      if (!typeOk) { failed++; continue; }
-      let loaded = null;
-      try { loaded = await loadImageFile(file); } catch (e) { failed++; continue; }
-      try {
-        const full = await drawToJpeg(loaded.img, MAX_W, Q_FULL);
-        const thumb = await drawToJpeg(loaded.img, THUMB_W, Q_THUMB) || full;
-        if (!full || !full.blob || full.blob.size < 32) { failed++; continue; }
-        const [base64, thumbBase64] = await Promise.all([blobToBase64(full.blob), blobToBase64(thumb.blob)]);
-        cd.photos.push({
-          _k: photoNewKey(), width: full.width, height: full.height,
-          base64, thumbBase64,
-          url: URL.createObjectURL(full.blob), thumbUrl: URL.createObjectURL(thumb.blob),
-        });
-      } catch (e) { failed++; }
-      finally { if (loaded) URL.revokeObjectURL(loaded.url); }
+    cd.compressing = true; cd.compressTotal = picked.length; cd.compressDone = 0; renderModalKeepScroll();
+    try {
+      for (const file of picked) {
+        if (file) {
+          const typeOk = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+          if (!typeOk) { failed++; }
+          else {
+            let loaded = null;
+            try { loaded = await loadImageFile(file); } catch (e) { loaded = null; failed++; }
+            if (loaded) {
+              try {
+                const full = await drawToJpeg(loaded.img, MAX_W, Q_FULL);
+                const thumb = await drawToJpeg(loaded.img, THUMB_W, Q_THUMB) || full;
+                if (!full || !full.blob || full.blob.size < 32) { failed++; }
+                else {
+                  const [base64, thumbBase64] = await Promise.all([blobToBase64(full.blob), blobToBase64(thumb.blob)]);
+                  cd.photos.push({
+                    _k: photoNewKey(), width: full.width, height: full.height,
+                    base64, thumbBase64,
+                    url: URL.createObjectURL(full.blob), thumbUrl: URL.createObjectURL(thumb.blob),
+                  });
+                }
+              } catch (e) { failed++; }
+              finally { URL.revokeObjectURL(loaded.url); }
+            }
+          }
+        }
+        cd.compressDone++;
+        if (picked.length > 1 && cmDetailParentId() === pid && S.cmDraft === cd) renderModalKeepScroll();
+      }
+    } finally {
+      cd.compressing = false; cd.compressTotal = 0; cd.compressDone = 0;
     }
-    cd.compressing = false;
     if (cmDetailParentId() === pid && S.cmDraft === cd) renderModalKeepScroll();
     if (over) toast(`사진은 최대 ${COMMENT_PHOTO_MAX}장까지 첨부돼요 · ${over}장은 제외했어요`, true);
     if (failed) toast(`사진 ${failed}장을 불러오지 못했어요 (지원하지 않는 형식이거나 손상된 사진)`, true);
@@ -20567,14 +20601,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       else if (k === 'album-year') { if (window.OurLogAlbum) { window.OurLogAlbum.setYear(el.value); keepScrollRender(); } }
       else if (k === 'album-month') { if (window.OurLogAlbum) { window.OurLogAlbum.setMonth(el.value); keepScrollRender(); } }
       else if (k === 'mem-photos') { const files = Array.from(el.files || []); try { el.value = ''; } catch (e) { } if (files.length) await addPhotoFiles(files); }
-      else if (k === 'place-photos') { await addPhotoFiles(el.files, S.placeDraft); try { el.value = ''; } catch (e) { } }
-      else if (k === 'sub-photos') { await addPhotoFiles(el.files, S.subDraft); try { el.value = ''; } catch (e) { } }
+      /* v110 — 고른 파일 전체를 골라 두고 입력칸은 바로 비운다(같은 사진 다시 골라도 change 가 다시 온다 · 처리 중 오류가 나도 초기화 유지) */
+      else if (k === 'place-photos') { const files = Array.from(el.files || []); try { el.value = ''; } catch (e) { } if (files.length) await addPhotoFiles(files, S.placeDraft); }
+      else if (k === 'sub-photos') { const files = Array.from(el.files || []); try { el.value = ''; } catch (e) { } if (files.length) await addPhotoFiles(files, S.subDraft); }
       else if (k === 'trip-photos') {
         const files = Array.from(el.files || []); try { el.value = ''; } catch (e) { }
         const tid = (S.modal && S.modal.type === 'trip-view') ? S.modal.id : (el.dataset.tripId || '');
         if (files.length && tid) await addTripPhotos(files, tid);
       }
-      else if (k === 'trip-edit-photos') { await addPhotoFiles(el.files, S.tripDraft); try { el.value = ''; } catch (e) { } }
+      else if (k === 'trip-edit-photos') { const files = Array.from(el.files || []); try { el.value = ''; } catch (e) { } if (files.length) await addPhotoFiles(files, S.tripDraft); }
       else if (k === 'photo-batch-files') {
         const files = Array.from(el.files || []);
         try { el.value = ''; } catch (e) { }
