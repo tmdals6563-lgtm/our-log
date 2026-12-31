@@ -3458,7 +3458,7 @@
     /* v81 — 세부 일정 상세의 사진이면 「↩️ 여행 전체로」 (부모가 여행일 때만) */
     const parentTripId = kind === 'sub' ? String((info.s && info.s.parentId) || '') : '';
     const canRelease = kind === 'sub' && !!parentTripId && (S.data.trips || []).some(x => x.id === parentTripId);
-    return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
+    return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(zoomPhoto.id)}" alt="${esc(info.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
         ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
@@ -5151,7 +5151,7 @@
     if (mapActive()) scheduleDetailLabels();
     // 공유 비밀번호로 처음 열었는데 이 기기에서 고른 사용자가 없으면 ‘누구로 기록할까요?’ 선택 화면
     if (!S.activeUserKey && !S.modal) S.modal = { type: 'user-select' };
-    try { packANearbyRefresh(); } catch (e) { }   // v96 팩 A 📍 — 타임라인일 때만 현재 위치 기준 반경 500m 배너
+    // v112 — 📍 반경 500m 배너는 render() 에서 자동으로 위치를 조회하지 않는다. 타임라인의 「📍 지금 근처」 버튼을 누를 때만 조회한다.
     renderModal();
   }
 
@@ -5163,6 +5163,7 @@
 
   function authLost() {
     localStorage.removeItem(DATE_TOKEN_KEY);
+    packANearbyCache = null; packANearbyResult = null; // v112 — 위치 캐시 비움
     S.token = null; S.modal = null; S.ddayDraft = null; closeDraftCleanup();
     S.userKey = null; S.userName = null; S.users = null;
     exitConfirmOpen = false; allowExit = false; histLastKey = '';
@@ -5192,8 +5193,8 @@
       ${shareWait}
       ${locked ? '' : `<form id="date-login-form" novalidate>
         <label class="auth-label" for="date-pin" id="date-pin-label">공유 비밀번호</label>
-        <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="비밀번호 입력" aria-label="공유 비밀번호" ${S.loginBusy ? 'disabled' : ''}>
-        <div class="auth-err">${esc(S.loginErr || '')}</div>
+        <input id="date-pin" class="pin-input" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" placeholder="비밀번호 입력" aria-label="공유 비밀번호" autofocus ${S.loginBusy ? 'disabled' : ''}>
+        <div class="auth-err" role="alert">${esc(S.loginErr || '')}</div>
         <button class="btn btn-primary btn-block" type="submit" ${S.loginBusy ? 'disabled' : ''}>${S.loginBusy ? '확인 중…' : '기록 열기'}</button>
       </form>`}
       <div class="auth-links">${S.status && S.status.ok ? '우리, 기록 — 둘만의 순간과 여행·맛집을 함께 남겨요' : '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'}</div>
@@ -7704,7 +7705,7 @@
     if (!d) return '';
     const isNew = !d.id;
     const past = !isNew && (d.end_date && d.end_date >= d.start_date ? d.end_date : d.start_date) < todayKST();
-    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="sched-edit-modal" role="dialog" aria-label="${isNew ? '일정 추가' : '일정 수정'}">
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="sched-edit-modal" role="dialog" aria-modal="true" aria-label="${isNew ? '일정 추가' : '일정 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '📅 일정 추가' : '📅 일정 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
         <div class="field"><label for="sc-title">제목 <span class="d-opt">(선택 · 비우면 장소명)</span></label><input class="input" id="sc-title" data-sc="title" maxlength="80" placeholder="비워 두면 아래 장소·메모가 제목이 돼요" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
@@ -7831,7 +7832,7 @@
     const b = S.shiftBulk;
     if (!b) return '';
     const target = b.target === '교영' ? '교영' : '승민';
-    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="shift-bulk-modal" role="dialog" aria-label="근무표 입력">
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="shift-bulk-modal" role="dialog" aria-modal="true" aria-label="근무표 입력">
       <div class="modal-head"><h3 class="modal-title">🗓️ 근무표 입력</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${b.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
         <div class="field"><label>대상자 <span style="font-weight:600;color:var(--muted)">(누구의 근무표인가요?)</span></label>
@@ -8037,7 +8038,7 @@
   function shiftEditModalHTML() {
     const d = S.shiftDraft; if (!d) return '';
     const isNew = !d.id;
-    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="shift-edit-modal" role="dialog" aria-label="${isNew ? '근무 추가' : '근무 수정'}">
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="shift-edit-modal" role="dialog" aria-modal="true" aria-label="${isNew ? '근무 추가' : '근무 수정'}">
       <div class="modal-head"><h3 class="modal-title">${isNew ? '🗓️ 근무 추가' : '🗓️ 근무 수정'}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
         <div class="field-row">
@@ -8967,7 +8968,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const tg = tripPhotoTargets(m);
     const n = g.ids.length;
     const item = x => `<button type="button" class="lb-pick-item" data-act="trip-photo-bulk-assign" data-target-kind="${esc(x.kind)}" data-target-id="${esc(x.id)}" id="bulk-pick-${esc(x.kind)}-${esc(x.id)}"><span class="ico" aria-hidden="true">${esc(x.icon)}</span><span>${esc(x.title)}<small>${esc(x.sub || '')}</small></span><span class="arr" aria-hidden="true">›</span></button>`;
-    return `<div class="lb-pick d-trip-bulk-pick" id="trip-bulk-pick" role="dialog" aria-label="일정에 넣을 대상 선택">
+    return `<div class="lb-pick d-trip-bulk-pick" id="trip-bulk-pick" role="dialog" aria-modal="true" aria-label="일정에 넣을 대상 선택">
         <div class="lb-pick-head"><b>📅 선택한 사진 ${n}장을 어디에 넣을까요?</b><button type="button" class="icon-btn" data-act="trip-photo-bulk-pick-close" id="trip-bulk-pick-close" aria-label="닫기">✕</button></div>
         <div class="lb-pick-sub">사진을 다시 올리지 않고 고른 일정·항목의 사진으로 한 번에 연결해요</div>
         ${tg.subs.length ? `<div class="lb-pick-grp">🧩 이 여행의 세부 일정</div><div class="lb-pick-list">${tg.subs.map(item).join('')}</div>` : ''}
@@ -9051,7 +9052,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const ph = gal[Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, gal.length - 1))];
     if (!ph) return '';
     const item = (x) => `<button type="button" class="lb-pick-item" data-act="trip-photo-assign" data-target-kind="${esc(x.kind)}" data-target-id="${esc(x.id)}" data-photo-id="${esc(ph.id)}" id="lb-pick-${esc(x.kind)}-${esc(x.id)}"><span class="ico" aria-hidden="true">${esc(x.icon)}</span><span>${esc(x.title)}<small>${esc(x.sub || '')}</small></span><span class="arr" aria-hidden="true">›</span></button>`;
-    return `<div class="lb-pick" id="lb-photo-pick" role="dialog" aria-label="일정에 넣기 대상 선택" data-act="noop">
+    return `<div class="lb-pick" id="lb-photo-pick" role="dialog" aria-modal="true" aria-label="일정에 넣기 대상 선택" data-act="noop">
         <div class="lb-pick-head"><b>📅 어느 일정에 넣을까요?</b><button type="button" class="icon-btn" data-act="trip-photo-pick-close" id="lb-pick-close" aria-label="닫기">✕</button></div>
         <div class="lb-pick-sub">사진을 다시 올리지 않고 고른 일정·항목의 사진으로 연결해요</div>
         ${tg.subs.length ? `<div class="lb-pick-grp">🧩 이 여행의 세부 일정</div><div class="lb-pick-list">${tg.subs.map(item).join('')}</div>` : ''}
@@ -9069,7 +9070,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const canPick = tripPhotoTargets(m).subs.length + tripPhotoTargets(m).links.length > 0;
     /* v81 — 세부 일정 소속·연결 사진이면 「↩️ 여행 전체로」 */
     const relInfo = tripPhotoReleaseInfo(m, ph.id);
-    return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
+    return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(ph.id)}" alt="${esc(m.title || '여행')} 사진 ${idx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
         ${gal.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${idx + 1} / ${gal.length}</span>` : ''}
@@ -10237,7 +10238,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (S.memView === 'trip' || S.memView === 'map') return tripViewHTML();
     const banners = homeBannersHTML();
     const shiftBanner = shiftBannerHTML();
-    const nearbySlot = `<div id="pa-nb-slot" class="pa-nb-slot"></div>`; // v96 팩 A 📍 — 반경 500m 추억 배너 슬롯
+    const nearbySlot = `<div id="pa-nb-slot" class="pa-nb-slot">${packANearbySlotInnerHTML()}</div>`; // v96 팩 A 📍 · v112 — 자동 조회 없이 「📍 지금 근처」 버튼/캐시 결과만 그린다
 
     let body;
     if (!timelineTotal) {
@@ -11109,25 +11110,78 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
   }
 
-  /* ── 팩 A 📍 반경 500m 추억 찾기 (위치는 저장·전송하지 않는다) ── */
+  /* ── 팩 A 📍 반경 500m 추억 찾기 (위치는 저장·전송하지 않는다) ──
+     v112 — 위치 자동 조회 분리: render() 마다 getCurrentPosition 을 부르지 않는다.
+     타임라인의 「📍 지금 근처」 버튼을 눌렀을 때만 1회 조회하고, 좌표는 이 탭 메모리에만 5분 캐시한다.
+     권한 거부·실패는 버튼 옆 안내로 보여 주고, 다시 누르면 재시도한다. */
+  const PACK_NEARBY_TTL_MS = 5 * 60 * 1000;
   let packANearbyBusy = false;
+  let packANearbyCache = null;   // { at, pos } — 메모리 전용(저장·전송 안 함) · 5분
+  let packANearbyResult = null;  // { at, kind:'items'|'empty'|'error', items, error } — 화면 표시용 메모리 캐시
+  const PACK_NEARBY_ERR_TEXT = {
+    denied: '위치 권한이 거부됐어요. 브라우저 설정에서 이 사이트의 위치를 허용해 주세요.',
+    timeout: '위치를 찾는 데 시간이 걸려요. 잠시 뒤 다시 눌러 주세요.',
+    unsupported: '이 브라우저에서는 위치를 쓸 수 없어요.',
+    unavailable: '지금 위치를 확인할 수 없어요. 위치 서비스가 켜져 있는지 확인해 주세요.',
+  };
   function packANearbyRecords() {
     const all = (window.OurLogPins && window.OurLogPins.entries) ? window.OurLogPins.entries() : [];
     return all.filter(e => e && e.coords && e.coords.lat != null && e.coords.lng != null)
       .map(e => ({ id: e.id, kind: e.kind, type: e.type, title: e.title, date: e.date, rating: e.rating, parentId: e.parentId || '', coords: e.coords }));
   }
-  async function packANearbyRefresh() {
-    if (!window.OurLogNearby || packANearbyBusy || S.memView !== 'timeline') return;
-    const slot = document.getElementById('pa-nb-slot'); if (!slot) return;
+  function packANearbyFresh(r) { return !!(r && r.at && (Date.now() - r.at) < PACK_NEARBY_TTL_MS); }
+  function packANearbyNowBtnHTML() {
+    return `<button type="button" class="pa-nb-nowbtn" id="pa-nb-nowbtn" data-act="nearby-now" aria-label="지금 있는 곳 반경 500m 안에 다녀온 기록 찾기"><span class="pa-nb-nowbtn-ico" aria-hidden="true">📍</span><span>지금 근처</span></button>`;
+  }
+  function packANearbySlotInnerHTML() {
+    if (!packANearbyRecords().length) return '';
+    if (packANearbyBusy) return `<div class="pa-nb-msg" role="status"><span class="pa-nb-msg-ico" aria-hidden="true">📍</span><span class="pa-nb-msg-txt">지금 위치를 확인하는 중…</span></div>`;
+    const r = packANearbyResult;
+    if (packANearbyFresh(r)) {
+      if (r.kind === 'items' && r.items && r.items.length && window.OurLogNearby) {
+        return `<div class="pa-nb-result">${window.OurLogNearby.bannerHTML(r.items, (items) => window.OurLogNearby.showModal(items, packAOpenNearbyItem))}${packANearbyNowBtnHTML()}</div>`;
+      }
+      if (r.kind === 'empty') {
+        return `<div class="pa-nb-msg" role="status"><span class="pa-nb-msg-ico" aria-hidden="true">🧭</span><span class="pa-nb-msg-txt">반경 500m 안에 다녀온 기록이 아직 없어요</span>${packANearbyNowBtnHTML()}</div>`;
+      }
+      if (r.kind === 'error') {
+        return `<div class="pa-nb-msg pa-nb-msg-err" role="alert"><span class="pa-nb-msg-ico" aria-hidden="true">📍</span><span class="pa-nb-msg-txt">${esc(PACK_NEARBY_ERR_TEXT[r.error] || PACK_NEARBY_ERR_TEXT.unavailable)}</span>${packANearbyNowBtnHTML()}</div>`;
+      }
+    }
+    return packANearbyNowBtnHTML();
+  }
+  function packANearbyRenderSlot() {
+    const slot = document.getElementById('pa-nb-slot');
+    if (slot) slot.innerHTML = packANearbySlotInnerHTML();
+  }
+  async function packANearbyNow() {
+    if (packANearbyBusy || S.memView !== 'timeline') return;
+    const Nearby = window.OurLogNearby;
+    if (!Nearby || typeof Nearby.currentPositionDetail !== 'function' || typeof Nearby.findNearby !== 'function') { toast('지금은 위치 기능을 쓸 수 없어요', true); return; }
     const recs = packANearbyRecords();
-    if (!recs.length) { slot.innerHTML = ''; return; }
+    if (!recs.length) { packANearbyResult = { at: Date.now(), kind: 'empty', items: [], error: '' }; packANearbyRenderSlot(); return; }
     packANearbyBusy = true;
+    packANearbyRenderSlot();
     try {
-      const res = await window.OurLogNearby.nearbyAtCurrentPosition(recs, { radiusM: 500 });
-      const s2 = document.getElementById('pa-nb-slot'); if (!s2) return;
-      if (!res.ok || !res.items.length) { s2.innerHTML = ''; return; }
-      s2.innerHTML = window.OurLogNearby.bannerHTML(res.items, (items) => window.OurLogNearby.showModal(items, packAOpenNearbyItem));
-    } catch (e) { } finally { packANearbyBusy = false; }
+      let pos = packANearbyFresh(packANearbyCache) ? packANearbyCache.pos : null; // 세션(탭 메모리) 캐시 — 5분 안이면 위치를 다시 묻지 않는다
+      let errCode = '';
+      if (!pos) {
+        const r = await Nearby.currentPositionDetail({ timeoutMs: 12000 });
+        if (r && r.ok && r.pos) { pos = r.pos; packANearbyCache = { at: Date.now(), pos }; }
+        else errCode = (r && r.error) || 'unavailable';
+      }
+      if (!pos) {
+        packANearbyResult = { at: Date.now(), kind: 'error', items: [], error: errCode };
+      } else {
+        const items = Nearby.findNearby(pos.lat, pos.lng, recs, 500);
+        packANearbyResult = { at: Date.now(), kind: items.length ? 'items' : 'empty', items, error: '' };
+      }
+    } catch (e) {
+      packANearbyResult = { at: Date.now(), kind: 'error', items: [], error: 'unavailable' };
+    } finally {
+      packANearbyBusy = false;
+      packANearbyRenderSlot();
+    }
   }
   function packAOpenNearbyItem(it) {
     if (!it || !it.id) return;
@@ -14102,7 +14156,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     // v45: 저장된 사진 갤러리 + 기존 라이트박스(일반 기록과 같은 DOM) — 사진이 있을 때만
     const zoomCover = !!(zoomPhoto && zoomPhoto.own && zoomPhoto.id === coverId);
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
-      ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
+      ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
@@ -14211,7 +14265,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const idx = Math.max(0, Math.min(Number(z.idx) || 0, ids.length - 1));
     const pid = ids[idx];
     const who = socialAuthor(c) || '코멘트';
-    return `<div class="d-lightbox d-cm-lightbox" id="comment-photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="코멘트 사진 크게 보기">
+    return `<div class="d-lightbox d-cm-lightbox" id="comment-photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="코멘트 사진 크게 보기">
         <button type="button" class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기" id="comment-photo-close-btn">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(pid)}" alt="${esc(who)} 코멘트 사진 ${idx + 1} 크게 보기" id="comment-lightbox-img" decoding="async"></div>
         ${ids.length > 1 ? `<button type="button" class="lb-nav prev" data-act="comment-photo-prev" aria-label="이전 사진" id="comment-photo-prev-btn">‹</button><button type="button" class="lb-nav next" data-act="comment-photo-next" aria-label="다음 사진" id="comment-photo-next-btn">›</button><span class="lb-counter" id="comment-photo-counter">${idx + 1} / ${ids.length}</span>` : ''}
@@ -14313,7 +14367,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     ];
     const zoomCover = !!(zoomPhoto && zoomPhoto.own && zoomPhoto.id === coverId);
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
-      ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-label="사진 크게 보기">
+      ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
@@ -16887,7 +16941,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       ? '오늘이 시작일이면 D+1(1일째)로 세요. 100일 단위·주년 마일스톤이 자동으로 계산돼요.'
       : d.repeat === DD_ANNUAL ? '해마다 같은 월·일에 D-N 배지가 다시 계산돼요.' : '한 번뿐인 날은 지나면 D+N으로 표시돼요.';
     const modalTitle = isMain ? '💕 대표 디데이' : isNew ? '🎉 기념일 추가' : '🎉 기념일 수정';
-    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="dday-edit-modal" role="dialog" aria-label="${modalTitle}">
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal" id="dday-edit-modal" role="dialog" aria-modal="true" aria-label="${modalTitle}">
       <div class="modal-head"><h3 class="modal-title">${modalTitle}</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기" ${d.busy ? 'disabled' : ''}>✕</button></div>
       <div class="modal-body">
         <div class="field"><label for="dd-title">제목</label><input class="input" id="dd-title" data-dd="title" maxlength="60" placeholder="예: 교영이 생일 · 강화도 여행" value="${esc(d.title)}" ${d.busy ? 'disabled' : ''}></div>
@@ -18995,6 +19049,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     // v36 — 펼침 FAB 메뉴가 열린 상태에서 다른 동작(메뉴 항목·탭 이동 등)을 누르면 먼저 닫는다
     if (S.fabOpen && act !== 'fab-toggle' && act !== 'fab-close') setFabOpen(false);
     switch (act) {
+      case 'nearby-now': {
+        await packANearbyNow();
+        break;
+      }
       case 'logout': {
         acting = true;
         try { await rpc('ledger_logout', { p_token: S.token }); } catch (e) { }
@@ -19010,6 +19068,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         S.mapMode = 'color'; S.pinsFilter = 'all'; S.pinsSelected = null; S.recapYear = null; // v70
         S.pinsSub = 'pins'; S.wrapped = null; // v96
         pinsNearbyReset(); // v71
+        packANearbyCache = null; packANearbyResult = null; // v112 — 위치 캐시도 비운다
         S.tripConvert = null; S.tripPick = null; S.selMode = false; S.selKeys = []; S.selDone = null; // v53
         S.tlTripOpen = {}; // v64
         S.tlType = 'all'; S.tripAddSheet = false; S.tlPlaceGroup = null; S.tlSort = 'latest'; S.tripGal = null; // v67 · v72 · v73
@@ -21681,6 +21740,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       modal: () => (S.modal ? Object.assign({}, S.modal) : null),
       searchGeoState: () => ({ pos: SEARCH_GEO.pos ? Object.assign({}, SEARCH_GEO.pos) : null, at: SEARCH_GEO.at, denied: SEARCH_GEO.denied, failAt: SEARCH_GEO.failAt }),
       geoReset: () => { SEARCH_GEO.pos = null; SEARCH_GEO.at = 0; SEARCH_GEO.pending = null; SEARCH_GEO.failAt = 0; SEARCH_GEO.denied = false; },
+    };
+    /* v112 — 📍 지금 근처 버튼 · 라이트 대비 토큰 검증용 읽기 전용 훅(동작·저장 없음) */
+    window.__ourlogV112 = {
+      packANearbySlotInnerHTML, packANearbyRecords,
+      packANearby: () => ({ busy: packANearbyBusy, cache: packANearbyCache ? { at: packANearbyCache.at, pos: Object.assign({}, packANearbyCache.pos) } : null,
+        result: packANearbyResult ? { at: packANearbyResult.at, kind: packANearbyResult.kind, error: packANearbyResult.error || '', n: (packANearbyResult.items || []).length } : null }),
+      packANearbyReset: () => { packANearbyCache = null; packANearbyResult = null; },
+      loginHTML,
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {

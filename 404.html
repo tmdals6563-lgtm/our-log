@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c92a4c">
+<meta name="robots" content="noindex, nofollow">
+<meta name="format-detection" content="telephone=no">
+<title>페이지를 찾을 수 없어요 · 우리, 기록</title>
+<style>
+  :root{ --rose-text:#c92a4c; --rose-bg:#fff6f8; --rose-weak:#ffeef2; --text:#191f28; --sub:#4e5968; --line:#e5e8eb; --surface:#ffffff; --bg:#fbf7f7; }
+  @media (prefers-color-scheme: dark){
+    :root{ --rose-text:#ff9aae; --rose-bg:#26161b; --rose-weak:#3b2028; --text:#e6edf3; --sub:#a9b6c4; --line:#243040; --surface:#161d26; --bg:#0f1419; }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center;padding:24px 18px;min-height:100dvh}
+  .card{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:30px 24px 26px;text-align:center;box-shadow:0 10px 28px rgba(25,31,40,.08)}
+  .logo{width:64px;height:64px;margin:0 auto 14px;border-radius:20px;background:var(--rose-weak);display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1}
+  h1{margin:0 0 8px;font-size:21px;font-weight:800;letter-spacing:-.03em;line-height:1.35}
+  p{margin:0 0 20px;font-size:14px;line-height:1.6;color:var(--sub);word-break:keep-all}
+  a.home{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 22px;border-radius:14px;background:var(--rose-text);color:var(--surface);font-size:14.5px;font-weight:800;text-decoration:none}
+  a.home:hover{filter:brightness(.94)}
+  a.home:focus-visible{outline:3px solid var(--rose-text);outline-offset:3px}
+  .brand{margin-top:16px;font-size:12px;font-weight:700;color:var(--rose-text)}
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo" aria-hidden="true">💑</div>
+    <h1>페이지를 찾을 수 없어요</h1>
+    <p>주소가 바뀌었거나 지워진 페이지예요.<br>우리, 기록 첫 화면으로 돌아가 볼까요?</p>
+    <a class="home" href="/our-log/" id="go-home">우리, 기록으로 돌아가기</a>
+    <div class="brand">우리, 기록 — 둘만의 순간과 여행·맛집</div>
+  </main>
+  <script>
+    /* /our-log/ 아래 없는 주소로 들어온 경우(404) — 이 앱의 홈으로 보낸다. 앱 밖(루트 사이트의 다른 경로)이면 상대 경로 홈으로. */
+    (function () {
+      try {
+        if (location.pathname.indexOf('/our-log/') === 0) {
+          var a = document.getElementById('go-home');
+          if (a) a.setAttribute('href', '/our-log/');
+        }
+      } catch (e) { }
+    })();
+  </script>
+</body>
+</html>

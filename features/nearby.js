@@ -323,26 +323,35 @@
   if (typeof document !== 'undefined') bindDocument();
 
   /* ═══════════ 현재 위치 ═══════════ */
-  /** 현재 위치 1회 조회 — 권한 거부·실패·미지원이면 null (위치는 어디에도 저장하지 않는다) */
-  function currentPosition(opts) {
+  /** v112 — 현재 위치 1회 조회(상세) — 성공 { ok:true, pos } / 실패 { ok:false, pos:null, error:'unsupported'|'denied'|'timeout'|'unavailable' }
+   *  · 권한 거부·실패 이유를 호출한 쪽이 안내할 수 있게 코드로 돌려준다. 위치는 어디에도 저장하지 않는다. */
+  function currentPositionDetail(opts) {
     const o = opts || {};
+    const okPos = p => (p && validCoord(p.lat, p.lng) ? { lat: Number(p.lat), lng: Number(p.lng), accuracy: p.accuracy != null ? Number(p.accuracy) : null } : null);
     if (typeof o.positionFn === 'function') {
-      try { return Promise.resolve(o.positionFn()).then(p => (p && validCoord(p.lat, p.lng) ? { lat: Number(p.lat), lng: Number(p.lng), accuracy: p.accuracy != null ? Number(p.accuracy) : null } : null)).catch(() => null); } catch (e) { return Promise.resolve(null); }
+      try {
+        return Promise.resolve(o.positionFn()).then(p => { const pos = okPos(p); return pos ? { ok: true, pos, error: '' } : { ok: false, pos: null, error: 'unavailable' }; }).catch(() => ({ ok: false, pos: null, error: 'unavailable' }));
+      } catch (e) { return Promise.resolve({ ok: false, pos: null, error: 'unavailable' }); }
     }
     return new Promise(resolve => {
       const geo = (typeof navigator !== 'undefined' && navigator && navigator.geolocation) ? navigator.geolocation : null;
-      if (!geo || typeof geo.getCurrentPosition !== 'function') { resolve(null); return; }
+      if (!geo || typeof geo.getCurrentPosition !== 'function') { resolve({ ok: false, pos: null, error: 'unsupported' }); return; }
       try {
         geo.getCurrentPosition(
           pos => {
             const c = pos && pos.coords;
-            resolve(c && validCoord(c.latitude, c.longitude) ? { lat: Number(c.latitude), lng: Number(c.longitude), accuracy: c.accuracy != null ? Number(c.accuracy) : null } : null);
+            if (c && validCoord(c.latitude, c.longitude)) resolve({ ok: true, pos: { lat: Number(c.latitude), lng: Number(c.longitude), accuracy: c.accuracy != null ? Number(c.accuracy) : null }, error: '' });
+            else resolve({ ok: false, pos: null, error: 'unavailable' });
           },
-          () => resolve(null),
+          err => { const code = err && err.code; resolve({ ok: false, pos: null, error: code === 1 ? 'denied' : code === 3 ? 'timeout' : 'unavailable' }); },
           { enableHighAccuracy: true, timeout: (o.timeoutMs != null && Number(o.timeoutMs) > 0) ? Number(o.timeoutMs) : 12000, maximumAge: 60000 }
         );
-      } catch (e) { resolve(null); }
+      } catch (e) { resolve({ ok: false, pos: null, error: 'unsupported' }); }
     });
+  }
+  /** 현재 위치 1회 조회 — 권한 거부·실패·미지원이면 null (위치는 어디에도 저장하지 않는다) */
+  function currentPosition(opts) {
+    return currentPositionDetail(opts).then(r => (r && r.ok ? r.pos : null));
   }
 
   /** 현재 위치 → 반경 N m 추억 찾기 한 번에. { ok, pos, items, radiusM, error } */
@@ -361,7 +370,7 @@
     DEFAULT_RADIUS_M, TYPE_META,
     validCoord, distanceMeters, haversine, fmtDist, normalizeRecord, findNearby,
     bannerHTML, renderModal, showModal, closeModal, bindDocument,
-    currentPosition, nearbyAtCurrentPosition,
+    currentPosition, currentPositionDetail, nearbyAtCurrentPosition,
     lastItems: () => ({ banner: lastBannerItems.slice(), modal: lastModalItems.slice() }),
   };
   if (typeof window !== 'undefined') window.OurLogNearby = api;

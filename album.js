@@ -199,7 +199,7 @@
     const e = list[i];
     const canOpen = !!(e.kind && e.id);
     const cap = `${e.icon} ${e.type} · ${e.title}${e.date ? ' · ' + dateFull(e) : ''}`;
-    return `<div class="d-lightbox d-album-lightbox" id="album-lightbox" data-act="album-lightbox-close" role="dialog" aria-label="사진 크게 보기">
+    return `<div class="d-lightbox d-album-lightbox" id="album-lightbox" data-act="album-lightbox-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="album-lightbox-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(e.photoId)}" alt="${esc(e.title)} 사진 ${i + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
         ${list.length > 1 ? `<button class="lb-nav prev" data-act="album-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="album-next" aria-label="다음 사진">›</button>` : ''}
