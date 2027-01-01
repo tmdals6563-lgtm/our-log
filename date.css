@@ -5209,3 +5209,115 @@ html[data-theme="dark"] .d-kmore{background:#1a222c;border-color:var(--gray2);co
 .pa-nb-msg-txt{flex:1;min-width:140px;overflow-wrap:anywhere}
 .pa-nb-msg .pa-nb-nowbtn{background:var(--surface);min-height:32px;padding:0 11px;font-size:12px}
 html[data-theme="dark"] .pa-nb-nowbtn,html[data-theme="dark"] .pa-nb-msg{border-color:#5c303a}
+
+/* ═══════════════════════════════════════════════════════════════
+   v113 — 🧷 기록 합치기(b, c… → a) · 되돌리기 · 여행 연결 이동
+   · 장소별 모아보기 카드의 「합치기」 버튼 · 합치기/미리보기 모달
+   · 합쳐진 기록 상세의 [작성자 · 날짜] 블록 · 댓글 출처 칩 · 라이트/다크 대비 ≥ 4.5 */
+.d-places-merge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 9px;border:1.5px solid #ffc9d4;border-radius:999px;background:var(--rose-bg);color:var(--rose-text);font-family:inherit;font-size:11.5px;font-weight:800;line-height:1.2;white-space:nowrap;letter-spacing:-.01em;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-places-merge:hover{background:var(--rose-weak)}
+.d-places-merge:active{transform:scale(.97)}
+.d-places-merge:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html[data-theme="dark"] .d-places-merge{border-color:#5c303a}
+
+/* ── 합쳐진 기록 상세 블록 ── */
+.d-merge-sec{margin-top:14px;padding:10px 11px 11px;border:1.5px dashed #ffc9d4;border-radius:16px;background:var(--rose-bg);min-width:0}
+.d-merge-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.d-merge-bar-t{font-size:12.5px;font-weight:800;color:var(--rose-text);letter-spacing:-.01em}
+.d-merge-bar-t b{font-weight:800}
+.d-merge-undo{flex:none;min-height:34px;padding:0 11px;border:1.5px solid #e5a9b6;border-radius:999px;background:var(--surface);color:var(--rose-text);font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-merge-undo:hover{background:var(--rose-weak)}
+.d-merge-undo:active{transform:scale(.97)}
+.d-merge-undo:disabled{opacity:.6;cursor:default}
+.d-merge-undo:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html[data-theme="dark"] .d-merge-sec{border-color:#5c303a}
+html[data-theme="dark"] .d-merge-undo{border-color:#5c303a;background:#1a222c}
+.d-mb-block{background:var(--surface);border:1px solid #f1d7dc;border-radius:13px;padding:10px 11px;margin-top:7px;min-width:0}
+.d-mb-block:first-of-type{margin-top:0}
+html[data-theme="dark"] .d-mb-block{border-color:#2a3542;background:#161d26}
+.d-mb-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.d-mb-headtxt{font-size:11.5px;font-weight:800;color:#8a3750;letter-spacing:-.01em;line-height:1.35;overflow-wrap:anywhere}
+html[data-theme="dark"] .d-mb-headtxt{color:#ffb3c1}
+.d-mb-title{font-size:12px;font-weight:800;color:var(--text);line-height:1.35;overflow-wrap:anywhere}
+.d-mb-memo{margin-top:5px;font-size:13px;line-height:1.55;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.d-mb-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:7px}
+.d-mb-photo{position:relative;display:block;width:100%;aspect-ratio:1/1;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--gray);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-mb-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.d-mb-photo:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+@media (max-width:359px){.d-mb-photos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ── 댓글 출처 칩 (합쳐진 기록에서 모인 코멘트) ── */
+.d-cm-src{display:inline-flex;align-items:center;min-width:0;padding:1px 6px;border-radius:6px;background:var(--rose-weak);color:var(--rose-text);font-size:10.5px;font-weight:800;line-height:1.4;letter-spacing:-.01em;overflow-wrap:anywhere}
+html[data-theme="dark"] .d-cm-src{background:#2a1a20;color:#ffb3c1}
+
+/* ── 합치기 모달 (선택 · 미리보기) ── */
+.d-merge-modal{max-width:520px}
+.d-merge-modal .modal-body{padding-top:10px}
+.d-mg-hint{font-size:12.5px;font-weight:600;color:var(--sub);line-height:1.5;margin-bottom:10px;overflow-wrap:anywhere}
+.d-mg-searchrow{display:flex;align-items:center;gap:6px;margin-bottom:8px;min-width:0}
+.d-mg-search{flex:1 1 auto;min-width:0}
+.d-mg-allbtn{flex:none;min-height:40px;padding:0 10px;border:1.5px solid #c9d1db;border-radius:11px;background:var(--surface);color:#3d4854;font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-mg-allbtn.on{border-color:var(--primary-fill);background:var(--rose-weak);color:var(--rose-text)}
+.d-mg-allbtn:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html[data-theme="dark"] .d-mg-allbtn{background:#1a222c;border-color:var(--gray2);color:var(--sub)}
+.d-mg-list{display:flex;flex-direction:column;gap:6px;max-height:52vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:1px}
+.d-mg-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+.d-mg-main{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid var(--line);border-radius:13px;background:var(--surface);color:var(--text);font-family:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-mg-row.on .d-mg-main{border-color:#e59aab;background:var(--rose-bg)}
+.d-mg-main:active{transform:scale(.995)}
+.d-mg-main:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html[data-theme="dark"] .d-mg-main{border-color:var(--gray2);background:#161d26}
+html[data-theme="dark"] .d-mg-row.on .d-mg-main{border-color:#7a3f4d;background:#22171c}
+.d-mg-check{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid #b9c2cd;border-radius:7px;background:var(--surface);color:#fff;font-size:13px;font-weight:900;line-height:1}
+.d-mg-check.on{border-color:var(--primary-fill);background:var(--primary-fill)}
+html[data-theme="dark"] .d-mg-check{border-color:#4a5868;background:#1a222c}
+html[data-theme="dark"] .d-mg-check.on{border-color:#c93d59;background:#c93d59}
+.d-mg-thumb{flex:none;width:40px;height:40px;border-radius:9px;overflow:hidden;background:var(--gray);display:inline-flex;align-items:center;justify-content:center;font-size:16px;color:var(--sub)}
+.d-mg-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.d-mg-info{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.d-mg-title{font-size:13px;font-weight:800;color:var(--text);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-mg-meta{font-size:11px;font-weight:600;color:var(--sub);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-mg-basebtn{flex:none;width:58px;padding:0 4px;border:1.5px solid #c9d1db;border-radius:13px;background:var(--surface);color:#3d4854;font-family:inherit;font-size:11.5px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.d-mg-basebtn.on{border-color:var(--primary-fill);background:var(--primary-fill);color:#fff}
+.d-mg-basebtn:disabled{opacity:.45;cursor:default}
+.d-mg-basebtn:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html[data-theme="dark"] .d-mg-basebtn{border-color:var(--gray2);background:#1a222c;color:var(--sub)}
+html[data-theme="dark"] .d-mg-basebtn.on{border-color:#c93d59;background:#c93d59;color:#fff}
+.d-mg-empty{padding:22px 10px;text-align:center;font-size:12.5px;font-weight:600;color:var(--sub)}
+.d-mg-foot{align-items:center;padding-top:12px}
+.d-mg-count{font-size:12px;font-weight:800;color:var(--rose-text);font-variant-numeric:tabular-nums}
+.d-mg-foot .btn{min-height:42px}
+
+/* ── 미리보기 요약 카드 ── */
+.d-mgp-card{background:var(--gray);border-radius:15px;padding:12px 13px;min-width:0}
+.d-mgp-k{font-size:11px;font-weight:800;color:var(--rose-text);letter-spacing:-.01em;margin-bottom:3px}
+.d-mgp-base{display:flex;flex-direction:column;gap:2px;min-width:0}
+.d-mgp-base b{font-size:15px;font-weight:800;color:var(--text);line-height:1.35;overflow-wrap:anywhere}
+.d-mgp-base span{font-size:11.5px;font-weight:600;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.d-mgp-div{height:1px;background:var(--gray2);margin:10px 0}
+.d-mgp-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;color:var(--sub);line-height:1.5}
+.d-mgp-line > b{font-weight:800;color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.d-mgp-line > b small{font-size:11px;font-weight:600;color:var(--sub)}
+.d-mgp-list{list-style:none;margin:4px 0 8px;padding:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.d-mgp-item{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;min-width:0;padding:5px 8px;border-radius:9px;background:var(--surface);font-size:12px;line-height:1.4}
+.d-mgp-item-h{flex:none;font-size:11px;font-weight:800;color:var(--rose-text)}
+.d-mgp-item-t{flex:1 1 auto;min-width:0;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.d-mgp-trip{margin-top:8px;padding:8px 10px;border-radius:11px;background:var(--surface);font-size:11.5px;font-weight:700;color:var(--text);line-height:1.5;overflow-wrap:anywhere}
+.d-mgp-warn{margin-top:10px;padding:9px 11px;border-radius:12px;border:1.5px solid #e0a93f;background:#fff7e3;color:#6b4a00;font-size:12.5px;font-weight:800;line-height:1.45;overflow-wrap:anywhere}
+html[data-theme="dark"] .d-mgp-warn{border-color:#7a5a1e;background:#2a2213;color:#ffd68a}
+.d-mgp-note{margin:10px 2px 2px;font-size:11.5px;font-weight:600;color:var(--sub);line-height:1.5;overflow-wrap:anywhere}
+/* 라이트 모드: 회색 카드(--gray #f2f4f6) 위 보조 글자는 대비 ≥ 4.5 를 위해 더 진하게 */
+html[data-theme="light"] .d-mgp-base span,
+html[data-theme="light"] .d-mgp-line{color:#56616e}
+html[data-theme="dark"] .d-mgp-card{background:#1a222c}
+@media (max-width:760px){
+  .d-mg-main{padding:6px 8px;gap:7px}
+  .d-mg-thumb{width:36px;height:36px}
+  .d-mg-basebtn{width:52px;font-size:11px}
+  .d-mg-list{max-height:46vh}
+  .d-places-merge{min-height:28px;padding:0 8px;font-size:11px}
+}
+@media (max-width:359px){
+  .d-mg-thumb{display:none}
+  .d-mg-basebtn{width:46px;font-size:10.5px}
+}

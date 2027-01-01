@@ -176,7 +176,12 @@
      · '__theme__' : 🎨 두 사람 공용 테마 색 — location='theme:accent', title='테마 색',
                        memo='{"_thm":1,"accent":"rose|blue|mint|lavender|peach","updated_by":"승민","updated_at":"ISO"}' */
   const THEME_TAG = '__theme__';
-  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG, RATE_TAG, TRIP_TAG, SUB_TAG, TRASH_TAG, THEME_TAG];
+  /* v113 — 🧷 합쳐져서 숨김 보관 중인 기록(기준 기록 a 에 흡수된 b, c…)
+     · tag='__merged__' · memo='{"_mrg":1,"mergedInto":"<기준 기록 id>","at":"ISO","by":"승민","origTag":…,"origMemo":…}'
+     · 레코드·사진·댓글은 지우지 않는다. 목록·캘린더·통계·앨범에서는 내부 태그라 자동으로 빠지고,
+       S.data.merged 로만 보관한다. 되돌리기 시 origTag·origMemo 를 그대로 되돌린다. */
+  const MERGED_TAG = '__merged__';
+  const INTERNAL_TAGS = [DD_TAG, CM_TAG, WISH_TAG, HEART_TAG, SCHED_TAG, SHIFT_TAG, CHECK_TAG, PLACE_TAG, RATE_TAG, TRIP_TAG, SUB_TAG, TRASH_TAG, THEME_TAG, MERGED_TAG];
   function tagOf(m) { return String((m && m.tag) || ''); }
   function isDday(m) { return tagOf(m).startsWith(DD_TAG); }
   function isComment(m) { return tagOf(m).startsWith(CM_TAG); }
@@ -191,6 +196,7 @@
   function isSub(m) { return tagOf(m).startsWith(SUB_TAG); }
   function isTrash(m) { return tagOf(m).startsWith(TRASH_TAG); }
   function isTheme(m) { return tagOf(m).startsWith(THEME_TAG); }
+  function isMerged(m) { return tagOf(m).startsWith(MERGED_TAG); }
   function isInternalMemory(m) { const t = tagOf(m); return !!t && INTERNAL_TAGS.some(p => t.startsWith(p)); }
   function isNormalMemory(m) { return !!m && !isInternalMemory(m); }
 
@@ -580,11 +586,12 @@
             cat: String(o.cat || ''), rating: isFinite(rt) ? Math.max(0, Math.min(5, rt)) : 0, review: String(o.review || ''), revisit: rv, time: tm,
             coverId: (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : '',
             photoOrder: Array.isArray(o.photo_order) ? o.photo_order.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60) : [],
-            amount: (isFinite(am) && am > 0) ? Math.min(999999999, am) : 0, endTime: etm, bookingNo: bn, bookingUrl: bu, stayType: st };
+            amount: (isFinite(am) && am > 0) ? Math.min(999999999, am) : 0, endTime: etm, bookingNo: bn, bookingUrl: bu, stayType: st,
+            mrg: (o.mrg && typeof o.mrg === 'object' && !Array.isArray(o.mrg) && Array.isArray(o.mrg.ids)) ? o.mrg : null };
         }
       } catch (e) { }
     }
-    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '', photoOrder: [], amount: 0, endTime: '', bookingNo: '', bookingUrl: '', stayType: '' };
+    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '', photoOrder: [], amount: 0, endTime: '', bookingNo: '', bookingUrl: '', stayType: '', mrg: null };
   }
   function memMemoEncode(memo, tripId, tripEx, pin, placeAddr, ex) { // v52: 5번째 인자 placeAddr — 선택 키 · v67: 6번째 ex {cat,rating,review,revisit,time}
     const text = String(memo == null ? '' : memo).trim();
@@ -609,7 +616,9 @@
     const stayType = STAY_TYPES.some(x => x.v === e.stayType) ? String(e.stayType) : '';
     // v92 — 선택 키: 사진 표시 순서(photo_order) — 첫 id 가 대표 사진
     const photoOrder = (Array.isArray(e.photoOrder) ? e.photoOrder : []).filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60);
-    const hasExtra = !!(cat || rating || review || revisit || time || coverId || amount || endTime || bookingNo || bookingUrl || stayType || photoOrder.length);
+    // v113 — 🧷 합치기 메타(선택 키 · 있을 때만): 되돌리기용 ids·ops·prevTrip·reparent·subs
+    const mrg = (e.mrg && typeof e.mrg === 'object' && !Array.isArray(e.mrg) && Array.isArray(e.mrg.ids) && e.mrg.ids.length) ? e.mrg : null;
+    const hasExtra = !!(cat || rating || review || revisit || time || coverId || amount || endTime || bookingNo || bookingUrl || stayType || photoOrder.length || mrg);
     if (!tid && !exIds.length && !pinned && !pa && !hasExtra) return text; // v50: pin 해제·주소 없음 → 평문으로 복귀
     const o = { _mem: 1, memo: text };
     if (tid) o.tripId = tid;
@@ -628,6 +637,7 @@
     if (bookingNo) o.bookingNo = bookingNo;
     if (bookingUrl) o.bookingUrl = bookingUrl;
     if (stayType) o.stayType = stayType;
+    if (mrg) o.mrg = mrg; // v113 — 합치기 메타(되돌리기)
     return JSON.stringify(o);
   }
   /* v67 — 통합 기록 유형/별점/한줄평/재방문 공통 헬퍼 (기록·맛집 모두 같은 칩으로 보여 준다) */
@@ -684,7 +694,7 @@
   }
   function memExtraOfParts(mm) {
     const p = mm || {};
-    return { cat: p.cat || '', rating: p.rating || 0, review: p.review || '', revisit: p.revisit || '', time: p.time || '', coverId: p.coverId || '', amount: p.amount || 0, endTime: p.endTime || '', bookingNo: p.bookingNo || '', bookingUrl: p.bookingUrl || '', stayType: p.stayType || '' };
+    return { cat: p.cat || '', rating: p.rating || 0, review: p.review || '', revisit: p.revisit || '', time: p.time || '', coverId: p.coverId || '', amount: p.amount || 0, endTime: p.endTime || '', bookingNo: p.bookingNo || '', bookingUrl: p.bookingUrl || '', stayType: p.stayType || '', mrg: p.mrg || null };
   }
   /* 타임라인 유형 분류 — __place__ 도 통합 맛집/카페 유형으로 자연스럽게 분류(DB 수정 없음) */
   function recordTypeOf(m) {
@@ -3554,7 +3564,7 @@
     const memoHtml = info.memo ? `<div class="d-view-memo d-v2-memo" id="uni-view-memo">${esc(info.memo)}</div>` : '';
 
     /* ⑦ 💌 코멘트(__comment__) · 푸터 ♥ 공감(__heart__) */
-    const cmts = commentsFor(rec.id);
+    const cmts = kind === 'mem' ? commentsForMerged(rec) : commentsFor(rec.id); // v113 — 합쳐진 기록 댓글까지 한곳에
     const commentsHtml = memCommentsHTML(rec, cmts);
     const liked = isLikedByMe(rec.id);
     const heartN = heartsFor(rec.id).length;
@@ -3566,6 +3576,7 @@
     const timeAttrs = kind === 'sub' ? `data-act="sub-quick-time" data-id="${esc(id)}"` : `data-act="link-quick-time" data-kind="${kind}" data-id="${esc(id)}"`;
     const menu = [
       dvMenuItem('✏️', '수정', `data-act="uni-view-edit" data-kind="${kind}" data-id="${esc(id)}" data-trip-id="${esc(tripId)}"`, 'uni-view-edit-menu-btn'),
+      kind === 'mem' ? dvMenuItem('🧷', '다른 기록과 합치기', `data-act="merge-open" data-id="${esc(rec.id)}" data-from="detail"`, 'uni-view-merge-btn') : '', // v113
       !stay ? dvMenuItem('⏱️', timeLabel, timeAttrs, 'uni-view-time-btn') : '',
       info.mapHref ? dvMoreLinkHTML('📍', '카카오맵에서 열기', info.mapHref, 'uni-view-kakao-menu-btn', `${info.title} 카카오맵에서 열기 (새 탭)`) : '',
       kind === 'sub'
@@ -3590,6 +3601,7 @@
         <div id="pa-rv-slot"></div>
         ${factsHtml}
         ${memoHtml}
+        ${kind === 'mem' ? mergeBlocksHTML(rec) : ''}
         ${commentsHtml}
         <div class="modal-foot d-pv-foot">
           <span class="d-heart-slot d-pv-heart-slot" id="uni-view-heart-slot">
@@ -3598,11 +3610,12 @@
           </span>
         </div>
       </div>
-    </div></div>${zoom}${commentPhotoLightboxHTML()}${qSheet}`;
+    </div></div>${zoom}${kind === 'mem' ? mergeLightboxHTML(rec) : ''}${commentPhotoLightboxHTML()}${qSheet}`;
   }
   function openUniView(kind, id, tripId, from) {
     if (!id) return;
     const k = kind === 'place' ? 'place' : (kind === 'mem' ? 'mem' : 'sub');
+    if (k === 'mem') { const rt = resolveMergedMemId(id); if (rt) id = rt; } // v113 — 흡수된 기록이면 기준 기록 a 로
     const rec = uniViewRecord(k, id);
     if (!rec) { toast(k === 'sub' ? '세부 기록을 찾을 수 없어요' : (k === 'place' ? '맛집 기록을 찾을 수 없어요' : '기록을 찾을 수 없어요'), true); return; }
     const pid = k === 'sub' ? String(subParse(rec).parentId || '') : String(tripId || '');
@@ -4349,7 +4362,7 @@
   /* ═══════════════ state ═══════════════ */
   const S = {
     ready: false, status: null, token: null,
-    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [] },
+    data: { memories: [], ddays: [], comments: [], hearts: [], wishes: [], schedules: [], shifts: [], checks: [], places: [], rates: [], trips: [], subs: [], trashes: [], merged: [] },
     memYear: 'all', memAuthor: 'all', memTag: 'all', memQuery: '',
     memDateFrom: '', memDateTo: '',   // v95 — 📅 타임라인 날짜 검색: 시작일 ~ 종료일 (YYYY-MM-DD)
     filterOpen: false,            // v35 타임라인 필터(연도·작성자·태그) 펼침 여부 — 기본 숨김
@@ -4400,6 +4413,7 @@
     summaryDraft: null,           // 🎬 여행 요약(포토카드·슬라이드쇼)
     shareDraft: null,             // v61 — 📤 공유 시트 초안 { kind:'mem'|'place'|'trip', id, back: 이전 상세 모달 }
     cmDraft: null,                // v109 — 📷 댓글 사진 첨부 초안 { pid, text, photos[], compressing, busy } (모달 하나에 하나)
+    mergeDraft: null,             // v113 — 🧷 기록 합치기 초안 { baseId, picked:{id:true}, step:'select'|'preview', query, showAll, groupKey, from, busy }
     /* v50 — 🔍 통합 검색 · 📋 여행 복제 상태 */
     gsQuery: '', gsFilter: 'all', gsPinOnly: false,
     dupDraft: null,               // 📋 여행 코스·체크리스트 복제 초안
@@ -4485,6 +4499,7 @@
     // ② 사진 라이트박스 (v45: 맛집 상세 place-view · v59: 여행 상세 trip-view 여행 사진 갤러리도 같은 라이트박스를 쓴다 · v80: 통합 상세 uni-view)
     // ②-0 v109 — 📷 코멘트 사진 라이트박스가 열려 있으면 먼저 그것만 닫기
     if (S.modal && S.modal.cmZoom) { S.modal.cmZoom = null; renderModal(); return; }
+    if (S.modal && S.modal.mrgZoom) { S.modal.mrgZoom = null; renderModal(); return; } // v113 — 합쳐진 기록 사진 라이트박스
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) {
       if (S.modal.photoPick) { S.modal.photoPick = false; renderModal(); return; }
       S.modal.zoom = false; renderModal(); return;
@@ -4511,6 +4526,7 @@
       if (S.courseDraft && S.courseDraft.busy) return;
       if (S.photoBatch && S.photoBatch.busy) return;
       if (commentBusy) return; // v109 — 📷 코멘트 사진 저장 중에는 닫지 않는다
+      if (mergeBusy) return; // v113 — 합치기·되돌리기 저장 중에는 닫지 않는다
       if (S.candDraft && S.candDraft.busy) return;
       closeModal();
       return;
@@ -4620,7 +4636,7 @@
     const partner = me === '승민' ? '교영' : (me === '교영' ? '승민' : null);
     if (!partner) return [];
     const out = [];
-    const byId = new Map(S.data.memories.concat(S.data.places || []).map(m => [m.id, m]));
+    const byId = new Map(S.data.memories.concat(S.data.places || []).concat(S.data.merged || []).map(m => [m.id, m]));
     /* v84 — 🔔 알림 설정의 「내 활동도 알림함에 포함」(기본 OFF)이 켜져 있으면 내가 남긴 활동도 함께 담는다 */
     const includeOwn = !!(window.OurLogNotif && window.OurLogNotif.includeOwnEnabled && window.OurLogNotif.includeOwnEnabled());
     const add = n => {
@@ -4789,7 +4805,8 @@
       return;
     }
     if (t.type === 'memory') {
-      const m = S.data.memories.find(x => x.id === t.id);
+      const mid = resolveMergedMemId(t.id) || t.id; // v113 — 합쳐진 기록이면 기준 기록 a 로
+      const m = S.data.memories.find(x => x.id === mid);
       if (!m) { toast('이미 삭제된 기록이에요', true); keepScrollRender(); return; }
       S.modal = { type: 'mem-view', id: m.id, photoIdx: 0, zoom: false };
       pushHist('modal:view');
@@ -4878,6 +4895,7 @@
       subs: all.filter(isSub),
       trashes: all.filter(isTrash),
       themes: all.filter(isTheme), // v78 — 🎨 두 사람 공용 테마 색(__theme__ · 내부 레코드 · 어디에도 표시 안 함)
+      merged: all.filter(isMerged), // v113 — 🧷 합쳐져 숨김 보관 중인 기록(내부 태그 · 목록·캘린더·통계에서 자동 제외)
     };
     const yrs = timelineFilterYears();
     if (S.memYear !== 'all' && !yrs.includes(S.memYear)) S.memYear = 'all';
@@ -8241,6 +8259,7 @@
       wishes: (d.wishes || []).slice(),
       shifts: (d.shifts || []).slice(),
       trashes: (d.trashes || []).slice(),
+      merged: (d.merged || []).slice(), // v113 — 합쳐져 숨김 보관 중인 기록도 백업에 포함
     };
     const count = Object.keys(data).reduce((n, k) => n + data[k].length, 0);
     const out = { app: 'our-log', schema: 1, exportedAt: new Date().toISOString(), count, data };
@@ -8322,6 +8341,7 @@
     const out = []; const seen = new Set();
     const add = (ownerId, photos) => (photos || []).forEach((ph, i) => { if (ph && ph.id && !seen.has(ph.id)) { seen.add(ph.id); out.push({ id: ph.id, ownerId, idx: i + 1 }); } });
     for (const m of (S.data.memories || [])) add(m.id, m.photos);
+    for (const m of (S.data.merged || [])) add(m.id, m.photos); // v113 — 숨김 보관 중인 기록의 사진도 백업
     for (const m of (S.data.places || [])) add(m.id, m.photos);
     for (const m of (S.data.trips || [])) add(m.id, m.photos);
     for (const m of (S.data.subs || [])) add(m.id, m.photos);
@@ -8334,7 +8354,7 @@
     const d = backup.data || {};
     const gal = ids => (ids || []).map(id => photoPaths[id]).filter(Boolean).map(p => `<a class="ph" href="${e(p)}" target="_blank"><img src="${e(p)}" alt="사진" loading="lazy" decoding="async"></a>`).join('');
     const card = (title, sub, body, photos) => `<article class="rec"><div class="rec-top"><b>${e(title || '기록')}</b><small>${e(sub)}</small></div>${body ? `<p>${e(body)}</p>` : ''}${photos ? `<div class="ph-grid">${photos}</div>` : ''}</article>`;
-    const memCards = (d.memories || []).concat(d.places || []).map(m => card(m.title, [m.start_date, m.author_label].filter(Boolean).join(' · '), mu(m.memo), gal((m.photos || []).map(x => x.id)))).join('') || '<p class="empty">기록이 없어요</p>';
+    const memCards = (d.memories || []).concat(d.places || [], (d.merged || []).map(mm => Object.assign({}, mm, { memo: mergedOriginMemo(mm) }))).map(m => card(m.title, [m.start_date, m.author_label].filter(Boolean).join(' · '), mu(m.memo), gal((m.photos || []).map(x => x.id)))).join('') || '<p class="empty">기록이 없어요</p>';
     const tripCards = (d.trips || []).map(m => { const t = tripParse(m); return card('🧳 ' + (m.title || '여행'), [t.start, t.end].filter(Boolean).join(' ~ ') + (t.region ? ' · ' + t.region : ''), t.note, gal(tripOwnPhotoIds(m, t))); }).join(''); // v81 — 세부 일정에서 돌린 사진도 여행 사진으로
     const subCards = (d.subs || []).map(m => { const sx = subParse(m); return card('🧩 ' + (m.title || '세부 기록'), [sx.date, sx.time, sx.place].filter(Boolean).join(' · '), sx.memo, gal(subPhotosOf(m, sx).map(x => x.id))); }).join('');
     const count = backup.count || 0;
@@ -10148,6 +10168,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       : coverPlaceholderHTML();
     const meta = `<span class="d-c2-date">${dateTxt ? '최근 ' + esc(dateTxt) : '날짜 없음'}</span>${g.addr ? `<span class="d-c2-dot" aria-hidden="true">·</span><span class="d-c2-loc" title="${esc(g.addr)}">${esc(g.addr)}</span>` : ''}`;
     const note = g.memo ? `<span class="d-c2-memo">${esc(g.memo)}</span>` : '';
+    /* v113 — 같은 장소에 기록(일반 기록)이 2개 이상이면 그 카드에만 「🧷 합치기」 버튼을 보여 준다 */
+    const mergeMemN = (g.items || []).filter(x => isNormalMemory(x)).length;
+    const mergeBtn = mergeMemN >= 2 ? `<button type="button" class="d-places-merge" data-act="merge-open" data-group="${esc(g.key)}" id="${esc(gid)}-merge" aria-label="${esc(g.name)} 기록 ${mergeMemN}개 합치기" title="같은 장소 기록 합치기">🧷 합치기</button>` : '';
     return `<div class="d-card d-card-row d-c2 d-places-card${g.thumb ? ' has-photo' : ''}" role="button" tabindex="0" data-act="places-goto" data-key="${esc(g.key)}" id="${esc(gid)}" aria-label="${esc(g.name)} 기록 ${g.count}건 타임라인으로 보기">
       ${cover}
       <div class="d-card-body">
@@ -10159,7 +10182,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <div class="d-c2-l2">${meta}</div>
         <div class="d-c2-l3">
           <span class="d-c2-note">${note}</span>
-          <span class="d-c2-right"><span class="d-places-arr" aria-hidden="true">›</span></span>
+          <span class="d-c2-right">${mergeBtn}<span class="d-places-arr" aria-hidden="true">›</span></span>
         </div>
       </div>
     </div>`;
@@ -10266,6 +10289,605 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     // v35: 숨은 사진·카메라 input 은 shellHTML() 로 이동(어느 탭에서도 FAB 메뉴가 동작)
     // v66 — 여행 배너도 homeBannersHTML() 안으로 들어가 우선순위 1개 + 접기 토글로 함께 묶인다
     return `${heroHTML()}${shiftBanner}${banners}${nearbySlot}${body}`;
+  }
+
+  /* ═══════════════ 🧷 v113 — 기록 합치기(b, c… → a) · 되돌리기 · 여행 연결 이동 ═══════════════
+     DB 스키마·RPC 무변경(ledger_date_memories 재활용).
+     · 흡수된 기록 b: tag='__merged__'(내부 태그 → 목록·캘린더·통계·앨범·검색에서 자동 제외), memo='{"_mrg":1,"mergedInto":a.id,…,"origTag":…,"origMemo":…}'
+       레코드·사진·댓글·하트는 지우지 않는다 → S.data.merged 로만 보관.
+     · 기준 기록 a: memo 봉투(‘_mem’)의 선택 키 mrg = { ids:[b,c…], ops:[여행 참조 이동], reparent:[손자 기준], subs:[세부 기록 이동], prevTrip }.
+     · 상세 화면은 a 의 글·사진 아래에 b, c… 본문·사진을 [작성자 · 날짜] 헤더로 이어 붙이고, 댓글은 시간순으로 모아 보여 준다.
+     · 상세의 「↩️ 되돌리기」 = b, c… 원래 tag·memo 복구 + 여행 참조·세부 기록·tripId 원복. 여러 번 합쳤어도 한 번에 전부 원복. */
+  let mergeBusy = false;
+
+  function mergeEnvelopeParse(m) {
+    const out = { mergedInto: '', at: '', by: '', origTag: null, origMemo: null, valid: false };
+    const t = String((m && m.memo) || '');
+    if (t.indexOf('{"_mrg":1') === 0 || t.indexOf('{"_mrg": 1') === 0) {
+      try {
+        const o = JSON.parse(t);
+        if (o && o._mrg === 1) {
+          out.valid = true;
+          out.mergedInto = String(o.mergedInto || '');
+          out.at = String(o.at || ''); out.by = String(o.by || '');
+          out.origTag = (o.origTag == null ? null : String(o.origTag));
+          out.origMemo = (o.origMemo == null ? null : String(o.origMemo));
+        }
+      } catch (e) { }
+    }
+    return out;
+  }
+  function mergeEnvelopeEncode(o) {
+    const x = o || {};
+    return JSON.stringify({ _mrg: 1, mergedInto: String(x.mergedInto || ''), at: String(x.at || ''), by: String(x.by || ''), origTag: x.origTag == null ? null : String(x.origTag), origMemo: x.origMemo == null ? null : String(x.origMemo) });
+  }
+  function mergeMetaOf(m) {
+    const out = { ids: [], at: '', by: '', prevTrip: null, ops: [], reparent: [], subs: [] };
+    try {
+      const mp = memMemoParts(m && m.memo);
+      const g = mp && mp.mrg;
+      if (g && typeof g === 'object' && !Array.isArray(g)) {
+        out.ids = (Array.isArray(g.ids) ? g.ids : []).filter(x => typeof x === 'string' && x);
+        out.at = String(g.at || ''); out.by = String(g.by || '');
+        out.prevTrip = (g.prevTrip && typeof g.prevTrip === 'object') ? { tripId: String(g.prevTrip.tripId || ''), tripEx: Array.isArray(g.prevTrip.tripEx) ? g.prevTrip.tripEx.filter(x => typeof x === 'string') : [] } : null;
+        out.ops = Array.isArray(g.ops) ? g.ops : [];
+        out.reparent = Array.isArray(g.reparent) ? g.reparent : [];
+        out.subs = Array.isArray(g.subs) ? g.subs : [];
+      }
+    } catch (e) { }
+    return out;
+  }
+  function mergedById(id) { return (S.data && S.data.merged ? S.data.merged : []).find(x => x && x.id === id) || null; }
+  function mergedOriginMemo(rec) {
+    if (!rec) return '';
+    if (isMerged(rec)) { const en = mergeEnvelopeParse(rec); return en.origMemo == null ? '' : en.origMemo; }
+    return String(rec.memo == null ? '' : rec.memo);
+  }
+  /* b(또는 예전 공유 링크의 id) → 현재 보이는 기준 기록 a id. 이미 보이는 기록·없는 id 는 '' */
+  function resolveMergedMemId(id) {
+    let cur = String(id || ''); const seen = new Set();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      if ((S.data.memories || []).some(x => x.id === cur)) return cur === String(id) ? '' : cur;
+      const r = mergedById(cur);
+      if (!r) return '';
+      const en = mergeEnvelopeParse(r);
+      if (!en.mergedInto) return '';
+      cur = en.mergedInto;
+    }
+    return '';
+  }
+  function mergeRecordPayload(rec, over) {
+    const o = over || {};
+    return {
+      id: rec.id,
+      title: o.title !== undefined ? o.title : (rec.title || ''),
+      start_date: o.start_date !== undefined ? o.start_date : (rec.start_date || null),
+      end_date: o.end_date !== undefined ? o.end_date : (rec.end_date || null),
+      sido: o.sido !== undefined ? o.sido : (rec.sido || null),
+      sigungu: o.sigungu !== undefined ? o.sigungu : (rec.sigungu || null),
+      location: o.location !== undefined ? o.location : (rec.location || null),
+      tag: o.tag !== undefined ? o.tag : (rec.tag == null ? null : rec.tag),
+      author_label: o.author_label !== undefined ? o.author_label : (rec.author_label || null),
+      memo: o.memo !== undefined ? o.memo : (rec.memo == null ? null : rec.memo),
+      lat: o.lat !== undefined ? o.lat : (rec.lat != null ? rec.lat : null),
+      lng: o.lng !== undefined ? o.lng : (rec.lng != null ? rec.lng : null),
+    };
+  }
+  /* 기준 기록 a 의 댓글 + 흡수된 b, c… 의 댓글을 시간순으로 합쳐 보여 준다(레코드는 그대로 b.id 에 남아 있음) */
+  function commentsForMerged(m) {
+    if (!m) return [];
+    const ids = new Set([m.id].concat(mergeMetaOf(m).ids));
+    return (S.data.comments || []).filter(c => ids.has(c.location))
+      .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  }
+  function mergeBlocks(m) { return mergeMetaOf(m).ids.map(mergedById).filter(Boolean); }
+  function mergedBlockInfo(rec) {
+    const raw = mergedOriginMemo(rec);
+    const parts = memMemoParts(raw);
+    const date = memoryDate(rec) || '';
+    return {
+      rec, title: String(rec.title || '').trim(), author: String(rec.author_label || '').trim(),
+      date, dateLabel: detailDateLabel(date) || date,
+      memo: String(parts.memo || '').trim(),
+      photos: (rec.photos || []).filter(p => p && p.id),
+    };
+  }
+  /* 블록별 표시 사진 — 기준 글 사진 및 앞 블록 사진과 중복 id 는 뺀다 */
+  function mergeDisplayPhotos(m) {
+    const seen = new Set(((m && m.photos) || []).map(p => p && p.id).filter(Boolean));
+    const out = {};
+    for (const b of mergeBlocks(m)) {
+      const info = mergedBlockInfo(b);
+      const list = [];
+      for (const p of info.photos) { if (!seen.has(p.id)) { seen.add(p.id); list.push(p.id); } }
+      out[b.id] = list;
+    }
+    return out;
+  }
+  function mergeBlocksHTML(m) {
+    const blocks = mergeBlocks(m);
+    if (!blocks.length) return '';
+    const pmap = mergeDisplayPhotos(m);
+    const items = blocks.map(b => {
+      const i = mergedBlockInfo(b);
+      const pids = pmap[b.id] || [];
+      const who = shownAuthor(i.author) || i.author || '기록';
+      const phs = pids.length ? `<div class="d-mb-photos">${pids.map((pid, idx) => `<button type="button" class="d-mb-photo" data-act="merge-photo-zoom" data-mid="${esc(b.id)}" data-idx="${idx}" id="merge-photo-${esc(b.id)}-${idx}" aria-label="${esc(who)} 사진 ${idx + 1} 크게 보기"><img data-photo="${esc(pid)}" data-thumb="1" alt="${esc(who)} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>`).join('')}</div>` : '';
+      const ttl = (i.title && i.title !== String(m.title || '')) ? `<span class="d-mb-title">${esc(i.title)}</span>` : '';
+      return `<article class="d-mb-block" id="merge-block-${esc(b.id)}" data-merge-block="${esc(b.id)}">
+          <div class="d-mb-head"><span class="d-mb-headtxt">[${esc(who)} · ${esc(i.dateLabel || '날짜 없음')}]</span>${ttl}</div>
+          ${i.memo ? `<div class="d-mb-memo">${esc(i.memo)}</div>` : ''}
+          ${phs}
+        </article>`;
+    }).join('');
+    return `<section class="d-merge-sec" id="merge-blocks" aria-label="합쳐진 기록 ${blocks.length}건">
+        <div class="d-merge-bar"><span class="d-merge-bar-t">🧷 합쳐진 기록 <b>${blocks.length}건</b></span><button type="button" class="d-merge-undo" data-act="merge-undo" data-id="${esc(m.id)}" id="merge-undo-btn"${mergeBusy ? ' disabled' : ''}>↩️ 되돌리기</button></div>
+        ${items}
+      </section>`;
+  }
+  function mergeLightboxHTML(m) {
+    const z = S.modal && S.modal.mrgZoom;
+    if (!z || !z.mid) return '';
+    const base = (S.data.memories || []).find(x => x.id === (z.refId || m.id)) || m;
+    const ids = mergeDisplayPhotos(base)[z.mid] || [];
+    if (!ids.length) return '';
+    const idx = Math.max(0, Math.min(Number(z.idx) || 0, ids.length - 1));
+    const pid = ids[idx];
+    const b = mergedById(z.mid);
+    const info = b ? mergedBlockInfo(b) : null;
+    return `<div class="d-lightbox d-mrg-lightbox" id="merge-photo-lightbox" data-act="merge-zoom-close" role="dialog" aria-modal="true" aria-label="합쳐진 기록 사진 크게 보기">
+        <button type="button" class="lb-close" data-act="merge-zoom-close" aria-label="크게 보기 닫기" id="merge-photo-close-btn">✕</button>
+        <div class="lb-stage" data-act="noop"><img data-photo="${esc(pid)}" alt="${esc(info ? info.author : '')} 사진 ${idx + 1} 크게 보기" id="merge-lightbox-img" decoding="async"></div>
+        ${ids.length > 1 ? `<button type="button" class="lb-nav prev" data-act="merge-photo-prev" aria-label="이전 사진" id="merge-photo-prev-btn">‹</button><button type="button" class="lb-nav next" data-act="merge-photo-next" aria-label="다음 사진" id="merge-photo-next-btn">›</button><span class="lb-counter" id="merge-photo-counter">${idx + 1} / ${ids.length}</span>` : ''}
+        <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(pid)}" data-idx="${idx}" id="merge-lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+      </div>`;
+  }
+  function mergeStepPhoto(dir) {
+    const z = S.modal && S.modal.mrgZoom; if (!z) return;
+    const base = (S.data.memories || []).find(x => x.id === (z.refId || z.mid)); if (!base) return;
+    const ids = mergeDisplayPhotos(base)[z.mid] || [];
+    if (ids.length < 2) return;
+    z.idx = (Number(z.idx || 0) + dir + ids.length) % ids.length;
+    renderModal();
+  }
+
+  /* ── 합치기 후보·미리보기·실행 ── */
+  function mergeCandidateRecords(d) {
+    const mems = S.data.memories || [];
+    const base = mems.find(x => x.id === d.baseId);
+    if (!base) return [];
+    if (d.groupKey) {
+      const g = placeGroupsAll().find(x => x.key === d.groupKey);
+      const inG = g ? g.items.filter(x => isNormalMemory(x) && mems.some(mm => mm.id === x.id)).map(x => x.id) : [];
+      const ids = [base.id].concat(inG.filter(id => id !== base.id));
+      return ids.map(id => mems.find(x => x.id === id)).filter(Boolean);
+    }
+    const all = mems.filter(x => x.id !== base.id);
+    const q = String(d.query || '').trim().toLowerCase();
+    const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const baseK = placeGroupKey(base);
+    const baseT = norm(base.title);
+    const baseLoc = String(base.location || '').trim();
+    let list = all;
+    if (q) {
+      list = all.filter(x => [x.title, x.location, memMemoText(x), x.sido, x.sigungu, x.author_label].filter(Boolean).join(' ').toLowerCase().includes(q));
+    } else if (!d.showAll) {
+      list = all.filter(x => {
+        if (baseK && placeGroupKey(x) === baseK) return true;
+        if (baseLoc && String(x.location || '').trim() === baseLoc) return true;
+        const t = norm(x.title);
+        return !!(baseT && t && (t === baseT || t.includes(baseT) || baseT.includes(t)));
+      });
+    }
+    list = list.slice().sort((a, b) => {
+      const ka = (baseK && placeGroupKey(a) === baseK) ? 0 : 1, kb = (baseK && placeGroupKey(b) === baseK) ? 0 : 1;
+      return (ka - kb) || String(memoryDate(b) || '').localeCompare(String(memoryDate(a) || ''));
+    });
+    return [base].concat(list);
+  }
+  function mergeCandidateRowsHTML(d) {
+    const cands = mergeCandidateRecords(d);
+    if (!cands.length) return `<div class="d-mg-empty" id="merge-cand-empty">합칠 수 있는 다른 기록이 없어요</div>`;
+    return cands.map(r => {
+      const id = r.id, sel = !!(d.picked && d.picked[id]), isBase = d.baseId === id;
+      const cid = recordCoverPhotoId(r);
+      const thumb = cid ? `<span class="d-mg-thumb"><img data-photo="${esc(cid)}" data-thumb="1" alt="" loading="lazy" decoding="async"></span>` : `<span class="d-mg-thumb ph" aria-hidden="true">📸</span>`;
+      const pc = (r.photos || []).filter(p => p && p.id).length;
+      const cc = (S.data.comments || []).filter(c => c.location === id).length;
+      const ds = memoryDate(r) || '';
+      const meta = [shownAuthor(r.author_label) || r.author_label || '', detailDateLabel(ds) || ds, `📷 ${pc}`, cc ? `💬 ${cc}` : ''].filter(Boolean).join(' · ');
+      return `<div class="d-mg-row${sel ? ' on' : ''}${isBase ? ' base' : ''}" id="merge-row-${esc(id)}">
+          <button type="button" class="d-mg-main" data-act="merge-toggle" data-id="${esc(id)}" id="merge-pick-${esc(id)}" role="checkbox" aria-checked="${sel}" aria-label="${esc(r.title || '기록')} ${sel ? '선택 해제' : '합칠 기록으로 선택'}">
+            <span class="d-mg-check${sel ? ' on' : ''}" aria-hidden="true">${sel ? '✓' : ''}</span>
+            ${thumb}
+            <span class="d-mg-info"><b class="d-mg-title">${esc(r.title || '기록')}</b><span class="d-mg-meta">${esc(meta)}</span></span>
+          </button>
+          <button type="button" class="d-mg-basebtn${isBase ? ' on' : ''}" data-act="merge-base" data-id="${esc(id)}" id="merge-base-${esc(id)}" aria-pressed="${isBase}"${sel ? '' : ' disabled'} title="이 기록을 기준(남는 글)으로">${isBase ? '기준 ✓' : '기준'}</button>
+        </div>`;
+    }).join('');
+  }
+  function mergePlan(d) {
+    const mems = S.data.memories || [];
+    const base = mems.find(x => x.id === d.baseId);
+    if (!base) return null;
+    const others = mems.filter(m => m.id !== base.id && d.picked && d.picked[m.id]);
+    others.sort((a, b) => String(memoryDate(a) || '').localeCompare(String(memoryDate(b) || '')) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    const blocks = []; const addedIds = []; const childOf = {};
+    for (const s of others) {
+      blocks.push(s); addedIds.push(s.id);
+      const sm = mergeMetaOf(s);
+      for (const cid of sm.ids) { const c = mergedById(cid); if (c && !blocks.some(x => x.id === c.id)) { blocks.push(c); addedIds.push(c.id); childOf[c.id] = s.id; } }
+    }
+    const basePhotoIds = new Set(((base.photos) || []).map(p => p && p.id).filter(Boolean));
+    const seen = new Set(basePhotoIds);
+    let newPhotos = 0, blockPhotos = 0;
+    for (const b of blocks) { const info = mergedBlockInfo(b); for (const ph of info.photos) { blockPhotos++; if (!seen.has(ph.id)) { seen.add(ph.id); newPhotos++; } } }
+    const baseDate = memoryDate(base) || '';
+    const dateDiff = blocks.some(b => (memoryDate(b) || '') !== baseDate);
+    const idset = new Set(blocks.map(b => b.id));
+    const movedComments = (S.data.comments || []).filter(c => idset.has(c.location)).length;
+    const baseComments = (S.data.comments || []).filter(c => c.location === base.id).length;
+    let tripRefs = 0;
+    for (const tr of (S.data.trips || [])) {
+      const t = tripParse(tr);
+      for (const id of idset) {
+        if (t.ord && t.ord['mem:' + id] != null) tripRefs++;
+        if (t.doneLinks && (t.doneLinks['mem:' + id] || t.doneLinks[id])) tripRefs++;
+        for (const k of [id, 'mem:' + id]) { if (t.photoLinks && Array.isArray(t.photoLinks[k]) && t.photoLinks[k].length) { tripRefs += t.photoLinks[k].length; break; } }
+      }
+    }
+    const subRefs = (S.data.subs || []).filter(x => idset.has(subParse(x).parentId)).length;
+    const baseMm = memMemoParts(base.memo);
+    let inheritTrip = null;
+    if (!baseMm.tripId) {
+      for (const b of blocks) {
+        const bp = memMemoParts(mergedOriginMemo(b));
+        if (bp.tripId) { const tr = (S.data.trips || []).find(x => x.id === bp.tripId); inheritTrip = { tripId: bp.tripId, title: tr ? (tr.title || '여행') : '여행' }; break; }
+      }
+    }
+    return { base, blocks, addedIds, childOf, baseDate, dateDiff, newPhotos, blockPhotos, movedComments, baseComments, tripRefs, subRefs, inheritTrip };
+  }
+  function mergePreviewHTML(d) {
+    const plan = mergePlan(d);
+    if (!plan) return '';
+    const base = plan.base;
+    const bd = plan.baseDate;
+    const baseMeta = [shownAuthor(base.author_label) || base.author_label || '', detailDateLabel(bd) || bd, `📷 ${((base.photos || []).filter(p => p && p.id).length)}`].filter(Boolean).join(' · ');
+    const blockRows = plan.blocks.map(b => { const i = mergedBlockInfo(b); return `<li class="d-mgp-item"><span class="d-mgp-item-h">[${esc(shownAuthor(i.author) || i.author || '기록')} · ${esc(i.dateLabel)}]</span><span class="d-mgp-item-t">${esc(i.title || '기록')}</span></li>`; }).join('');
+    const warn = plan.dateDiff ? `<div class="d-mgp-warn" id="merge-date-warn" role="note">날짜가 다른 기록이에요. 캘린더엔 ${esc(fullDateLabel(bd))}로 표시돼요.</div>` : '';
+    const linkCnt = plan.tripRefs + plan.subRefs + (plan.inheritTrip ? 1 : 0);
+    const tripHtml = linkCnt ? `<div class="d-mgp-trip" id="merge-trip-note">🧳 ${plan.inheritTrip ? `‘${esc(plan.inheritTrip.title)}’ ` : ''}여행·일정 연결 ${linkCnt}건이 기준 기록으로 이어져요</div>` : '';
+    const photoCnt = `${plan.newPhotos}장`;
+    const cmtCnt = plan.movedComments + plan.baseComments;
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-merge-modal" id="merge-modal" role="dialog" aria-modal="true" aria-labelledby="merge-title">
+        <div class="modal-head"><h3 class="modal-title" id="merge-title">🧷 합치기 미리보기</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="merge-close-x"${d.busy ? ' disabled' : ''}>✕</button></div>
+        <div class="modal-body">
+          <div class="d-mgp-card" id="merge-summary">
+            <div class="d-mgp-k">남는 기준 글</div>
+            <div class="d-mgp-base" id="merge-base-summary"><b>${esc(base.title || '기록')}</b><span>${esc(baseMeta)}</span></div>
+            <div class="d-mgp-div"></div>
+            <div class="d-mgp-line"><span>합쳐질 글</span><b id="merge-absorbed-count">${plan.blocks.length}개</b></div>
+            <ul class="d-mgp-list" id="merge-absorbed-list">${blockRows}</ul>
+            <div class="d-mgp-line"><span>이어 붙는 사진</span><b id="merge-photo-count">${photoCnt}</b></div>
+            <div class="d-mgp-line"><span>함께 모이는 댓글</span><b id="merge-comment-count">${cmtCnt}개</b></div>
+            ${tripHtml}
+          </div>
+          ${warn}
+          <p class="d-mgp-note" id="merge-safety-note">합친 뒤 상세 화면의 「되돌리기」로 원래대로 돌릴 수 있어요.</p>
+          <div class="modal-foot d-mg-foot">
+            <button type="button" class="btn" data-act="merge-back-select" id="merge-back-btn"${d.busy ? ' disabled' : ''}>← 다시 선택</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary" data-act="merge-confirm" id="merge-confirm-btn"${d.busy ? ' disabled' : ''}>${d.busy ? '합치는 중…' : '합치기'}</button>
+          </div>
+        </div>
+      </div></div>`;
+  }
+  function mergeModalHTML() {
+    const d = S.mergeDraft; if (!d) return '';
+    if (d.step === 'preview') return mergePreviewHTML(d);
+    const base = (S.data.memories || []).find(x => x.id === d.baseId);
+    if (!base) return '';
+    const cands = mergeCandidateRecords(d);
+    const pickedN = cands.filter(x => d.picked && d.picked[x.id]).length;
+    const g = d.groupKey ? placeGroupsAll().find(x => x.key === d.groupKey) : null;
+    const hint = '「기준」으로 고른 기록 1개가 남고, 나머지는 그 아래로 이어 붙어요.';
+    const searchRow = d.groupKey ? '' : `<div class="d-mg-searchrow">
+          <div class="d-search d-mg-search"><input id="merge-search" type="search" data-input="merge-search" placeholder="다른 기록 찾기 (제목·장소·메모)" value="${esc(d.query || '')}" autocomplete="off" aria-label="합칠 기록 검색"></div>
+          <button type="button" class="d-mg-allbtn${d.showAll ? ' on' : ''}" data-act="merge-show-all" id="merge-show-all-btn" aria-pressed="${!!d.showAll}">${d.showAll ? '전체 기록 ✓' : '전체 기록'}</button>
+        </div>`;
+    return `<div class="modal-backdrop" data-act="modal-backdrop"><div class="modal d-merge-modal" id="merge-modal" role="dialog" aria-modal="true" aria-labelledby="merge-title">
+        <div class="modal-head"><h3 class="modal-title" id="merge-title">🧷 기록 합치기${g ? ` · ${esc(g.name)}` : ''}</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기" id="merge-close-x"${d.busy ? ' disabled' : ''}>✕</button></div>
+        <div class="modal-body">
+          <div class="d-mg-hint" id="merge-hint">${esc(hint)}</div>
+          ${searchRow}
+          <div class="d-mg-list" id="merge-cand-list" role="group" aria-label="합칠 기록 목록">${mergeCandidateRowsHTML(d)}</div>
+          <div class="modal-foot d-mg-foot">
+            <span class="d-mg-count" id="merge-picked-count">${pickedN}개 선택</span>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary" data-act="merge-preview" id="merge-preview-btn"${pickedN >= 2 && !d.busy ? '' : ' disabled'}>미리보기 →</button>
+          </div>
+        </div>
+      </div></div>`;
+  }
+  function openMergeModal(opts) {
+    const o = opts || {};
+    const mems = S.data.memories || [];
+    let baseId = '', groupKey = '', picked = {};
+    if (o.groupKey) {
+      const g = placeGroupsAll().find(x => x.key === o.groupKey);
+      const gMems = g ? g.items.filter(x => isNormalMemory(x) && mems.some(m => m.id === x.id)) : [];
+      if (gMems.length < 2) { toast('합칠 기록이 2개 이상 있어야 해요', true); return; }
+      groupKey = o.groupKey; baseId = gMems[0].id; for (const m of gMems) picked[m.id] = true;
+    } else if (o.id) {
+      const b0 = mems.find(x => x.id === o.id);
+      if (!b0) { toast('기록을 찾을 수 없어요', true); return; }
+      baseId = b0.id; picked = {}; picked[b0.id] = true;
+    } else return;
+    const prev = S.modal;
+    const back = (o.from === 'detail' && prev && (prev.type === 'mem-view' || prev.type === 'uni-view')) ? Object.assign({}, prev, { zoom: false, mrgZoom: null }) : null;
+    S.mergeDraft = { baseId, picked, step: 'select', query: '', showAll: false, groupKey, from: o.from || '', busy: false };
+    dvMenuClose();
+    S.modal = { type: 'merge', back };
+    pushHist('modal:merge');
+    renderModal();
+  }
+  function mergeToggle(id) {
+    const d = S.mergeDraft; if (!d || d.busy || !id) return;
+    if (id === d.baseId) { toast('기준 기록은 항상 포함돼요'); return; }
+    if (!(S.data.memories || []).some(x => x.id === id)) return;
+    if (d.picked && d.picked[id]) delete d.picked[id]; else { d.picked = d.picked || {}; d.picked[id] = true; }
+    renderModalKeepScroll();
+  }
+  function mergeSetBase(id) {
+    const d = S.mergeDraft; if (!d || d.busy || !id) return;
+    if (!(S.data.memories || []).some(x => x.id === id)) return;
+    d.baseId = id; d.picked = d.picked || {}; d.picked[id] = true;
+    renderModalKeepScroll();
+  }
+  function mergeSaveTrip(t2, tr) {
+    const memo = tripMemoEncode(t2);
+    const payload = { id: tr.id, title: tr.title || '', start_date: t2.start || tr.start_date || null, end_date: t2.end || null, location: t2.region ? String(t2.region).slice(0, 200) : null, memo, tag: TRIP_TAG, author_label: tr.author_label || currentAuthor(), sido: null, sigungu: null };
+    return rpc('ledger_date_memory_save', { p_token: S.token, p_memory: payload });
+  }
+  function mergeTripWithInverseOps(t, ops) {
+    const ord = Object.assign({}, t.ord || {});
+    const pl = {}; Object.keys(t.photoLinks || {}).forEach(k => { pl[k] = (t.photoLinks[k] || []).slice(); });
+    const dl = Object.assign({}, t.doneLinks || {});
+    for (let i = (ops || []).length - 1; i >= 0; i--) {
+      const op = ops[i];
+      if (op.k === 'ord') {
+        ord[op.from] = op.fromVal;
+        if (op.hadTo) ord[op.to] = op.toVal;
+        else if (ord[op.to] === op.fromVal) delete ord[op.to];
+      } else if (op.k === 'pl') {
+        pl[op.key] = (op.fromArr || []).slice();
+        if (op.hadTo) pl[op.to] = (op.toArr || []).slice();
+        else delete pl[op.to];
+      } else if (op.k === 'dl') {
+        dl[op.from] = op.fromVal;
+        if (op.hadTo) dl[op.to] = op.toVal;
+        else if (dl[op.to] === op.fromVal) delete dl[op.to];
+      }
+    }
+    return Object.assign({}, t, { ord, photoLinks: pl, doneLinks: dl });
+  }
+  async function executeMerge(plan, d) {
+    const base = plan.base;
+    const baseId = base.id;
+    const at = new Date().toISOString();
+    const by = currentAuthor();
+    const mems = S.data.memories || [];
+    const absorbedVisible = plan.blocks.filter(b => mems.some(x => x.id === b.id));
+    const absorbedSet = new Set(plan.blocks.map(b => b.id));
+    const done = { hidden: [], reparent: [], trips: [], subs: [] };
+    const ops = [];
+    const subOps = [];
+    try {
+      /* 1) 흡수되는 기록 숨김 — 지우지 않고 __merged__ + 원본 봉투로 보관 */
+      for (const s of absorbedVisible) {
+        const env = mergeEnvelopeEncode({ mergedInto: baseId, at, by, origTag: (s.tag == null ? null : s.tag), origMemo: (s.memo == null ? null : s.memo) });
+        const r = await saveDateMemory(mergeRecordPayload(s, { tag: MERGED_TAG, memo: env }));
+        if (!r || !r.ok) throw new Error('기록을 숨겨 보관하지 못했어요');
+        done.hidden.push(s);
+      }
+      /* 2) 이미 합쳐져 있던 손자 기록은 기준을 baseId 로 */
+      for (const b of plan.blocks) {
+        const oldParent = plan.childOf[b.id];
+        if (!oldParent) continue;
+        const en = mergeEnvelopeParse(b);
+        if (!en.valid || en.mergedInto === baseId) continue;
+        const env2 = mergeEnvelopeEncode({ mergedInto: baseId, at: en.at || at, by: en.by || by, origTag: en.origTag, origMemo: en.origMemo });
+        const r = await saveDateMemory(mergeRecordPayload(b, { tag: MERGED_TAG, memo: env2 }));
+        if (!r || !r.ok) throw new Error('합쳐진 기록 정보를 옮기지 못했어요');
+        done.reparent.push({ id: b.id, from: oldParent });
+      }
+      /* 3) 여행 일정 참조(ord·photo_links·done_links)를 기준 기록 id 로 이동 */
+      for (const tr of (S.data.trips || [])) {
+        const t = tripParse(tr);
+        const ord = Object.assign({}, t.ord || {});
+        const pl = {}; Object.keys(t.photoLinks || {}).forEach(k => { pl[k] = (t.photoLinks[k] || []).slice(); });
+        const dl = Object.assign({}, t.doneLinks || {});
+        const tripped = [];
+        let changed = false;
+        for (const x of absorbedSet) {
+          const fromOrd = 'mem:' + x, toOrd = 'mem:' + baseId;
+          if (Object.prototype.hasOwnProperty.call(ord, fromOrd)) {
+            const hadTo = Object.prototype.hasOwnProperty.call(ord, toOrd);
+            const op = { k: 'ord', tripId: tr.id, from: fromOrd, to: toOrd, fromVal: ord[fromOrd], hadTo, toVal: hadTo ? ord[toOrd] : null };
+            tripped.push(op);
+            if (!hadTo) ord[toOrd] = ord[fromOrd];
+            delete ord[fromOrd]; changed = true;
+          }
+          for (const fk of [x, 'mem:' + x]) {
+            if (Array.isArray(pl[fk]) && pl[fk].length) {
+              const fromArr = pl[fk].slice();
+              const hadTo = Array.isArray(pl[baseId]);
+              const toArrOld = hadTo ? pl[baseId].slice() : [];
+              const merged = toArrOld.slice();
+              for (const pid of fromArr) if (!merged.includes(pid)) merged.push(pid);
+              tripped.push({ k: 'pl', tripId: tr.id, key: fk, to: baseId, fromArr, hadTo, toArr: toArrOld });
+              pl[baseId] = merged.slice(0, 60); delete pl[fk]; changed = true;
+              break;
+            }
+          }
+          for (const fk of ['mem:' + x, x]) {
+            if (dl[fk]) {
+              const toKey = 'mem:' + baseId;
+              const hadTo = Object.prototype.hasOwnProperty.call(dl, toKey);
+              tripped.push({ k: 'dl', tripId: tr.id, from: fk, to: toKey, fromVal: dl[fk], hadTo, toVal: hadTo ? dl[toKey] : null });
+              if (!hadTo) dl[toKey] = dl[fk];
+              delete dl[fk]; changed = true;
+              break;
+            }
+          }
+        }
+        if (!changed) continue;
+        const t2 = Object.assign({}, t, { ord, photoLinks: pl, doneLinks: dl });
+        const r = await mergeSaveTrip(t2, tr);
+        if (!r || !r.ok) throw new Error('여행 일정 연결을 옮기지 못했어요');
+        ops.push.apply(ops, tripped);
+        done.trips.push({ tripId: tr.id, ops: tripped });
+      }
+      /* 4) 달린 세부 기록(parentId) 이동 */
+      for (const sb of (S.data.subs || [])) {
+        const sx = subParse(sb);
+        if (!absorbedSet.has(sx.parentId)) continue;
+        const from = sx.parentId;
+        let memo2 = sb.memo || '';
+        try { const jo = JSON.parse(String(sb.memo || '')); if (jo && jo._sub === 1) { jo.parentId = baseId; memo2 = JSON.stringify(jo); } } catch (e) { }
+        const loc2 = (String(sb.location || '') === from) ? baseId : sb.location;
+        const payload = { id: sb.id, title: sb.title || sx.title || '세부 기록', start_date: sb.start_date || sx.date || null, end_date: null, sido: null, sigungu: null, location: loc2 || null, tag: SUB_TAG, author_label: sb.author_label || sx.author || currentAuthor(), memo: memo2 || null };
+        const r = await saveDateMemory(payload);
+        if (!r || !r.ok) throw new Error('세부 기록 연결을 옮기지 못했어요');
+        subOps.push({ subId: sb.id, from, to: baseId });
+        done.subs.push({ subId: sb.id, from });
+      }
+      /* 5) 기준 기록 a 에 합치기 메타 저장(+ 여행 명시 연결 이어받기) */
+      const mm = memMemoParts(base.memo);
+      const oldM = mergeMetaOf(base);
+      const prevTrip = oldM.prevTrip || { tripId: mm.tripId || '', tripEx: (mm.tripEx || []).slice() };
+      let newTripId = mm.tripId || '';
+      if (!newTripId) {
+        for (const b of plan.blocks) {
+          const bp = memMemoParts(mergedOriginMemo(b));
+          if (bp.tripId) { newTripId = bp.tripId; break; }
+        }
+      }
+      const newTripEx = (mm.tripEx || []).filter(x => x !== newTripId);
+      const oldIds = oldM.ids || [];
+      const newIds = oldIds.concat(plan.blocks.map(b => b.id).filter(id => !oldIds.includes(id)));
+      const mrg = { v: 1, ids: newIds, at, by, prevTrip, ops: (oldM.ops || []).concat(ops), reparent: (oldM.reparent || []).concat(done.reparent), subs: (oldM.subs || []).concat(subOps) };
+      const ex = Object.assign(memExtraOfParts(mm), { mrg });
+      const memoField = memMemoEncode(mm.memo, newTripId, newTripEx, mm.pin, mm.placeAddr, ex);
+      if (memoField.length > 5000) throw new Error('합치기 정보가 너무 길어 저장할 수 없어요');
+      const r = await saveDateMemory(mergeRecordPayload(base, { memo: memoField }));
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '합치기 정보가 너무 길어 저장할 수 없어요' : '기준 기록에 합치지 못했어요');
+      return baseId;
+    } catch (e) {
+      /* 실패 시 지금까지 바꾼 것을 원래대로 되돌린다 */
+      try {
+        for (const s of done.hidden) { try { await saveDateMemory(mergeRecordPayload(s, { tag: s.tag == null ? '' : s.tag, memo: s.memo == null ? '' : s.memo })); } catch (x) { } }
+        for (const rp of done.reparent) { const c = mergedById(rp.id); if (!c) continue; const en = mergeEnvelopeParse(c); try { await saveDateMemory(mergeRecordPayload(c, { tag: MERGED_TAG, memo: mergeEnvelopeEncode({ mergedInto: rp.from, at: en.at || at, by: en.by || by, origTag: en.origTag, origMemo: en.origMemo }) })); } catch (x) { } }
+        for (const dt of done.trips) { const tr = (S.data.trips || []).find(x => x.id === dt.tripId); if (!tr) continue; try { await mergeSaveTrip(mergeTripWithInverseOps(tripParse(tr), dt.ops), tr); } catch (x) { } }
+        for (const so of done.subs) {
+          const sb = (S.data.subs || []).find(x => x.id === so.subId); if (!sb) continue;
+          const sx = subParse(sb); let memo2 = sb.memo || '';
+          try { const jo = JSON.parse(String(sb.memo || '')); if (jo && jo._sub === 1) { jo.parentId = so.from; memo2 = JSON.stringify(jo); } } catch (x) { }
+          const loc2 = (String(sb.location || '') === baseId) ? so.from : sb.location;
+          try { await saveDateMemory({ id: sb.id, title: sb.title || sx.title || '세부 기록', start_date: sb.start_date || sx.date || null, end_date: null, sido: null, sigungu: null, location: loc2 || null, tag: SUB_TAG, author_label: sb.author_label || sx.author || currentAuthor(), memo: memo2 || null }); } catch (x) { }
+        }
+      } catch (x2) { }
+      throw e;
+    }
+  }
+  async function runMergeConfirm() {
+    const d = S.mergeDraft; if (!d || d.busy) return;
+    if (d.step !== 'preview') { d.step = 'preview'; renderModalKeepScroll(); return; }
+    const plan = mergePlan(d);
+    if (!plan || !plan.blocks.length) { toast('합칠 기록을 2개 이상 골라 주세요', true); return; }
+    d.busy = true; mergeBusy = true; renderModalKeepScroll();
+    try {
+      const baseId = await executeMerge(plan, d);
+      await loadData();
+      mergeBusy = false; S.mergeDraft = null;
+      S.modal = { type: 'mem-view', id: baseId, photoIdx: 0, zoom: false };
+      histLastKey = ''; render(); renderModal();
+      toast(`기록 ${plan.blocks.length + 1}개를 1개로 합쳤어요`);
+    } catch (e) {
+      mergeBusy = false; if (S.mergeDraft) S.mergeDraft.busy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      try { await loadData(); } catch (e2) { }
+      render(); renderModal();
+      toast(e && e.message ? e.message : '합치지 못했어요', true);
+    }
+  }
+  async function undoMerge(baseId) {
+    if (mergeBusy) return;
+    const a = (S.data.memories || []).find(x => x.id === baseId);
+    if (!a) { toast('기록을 찾을 수 없어요', true); return; }
+    const mrg = mergeMetaOf(a);
+    if (!mrg.ids.length) { toast('되돌릴 합쳐진 기록이 없어요', true); return; }
+    mergeBusy = true;
+    try {
+      renderModalKeepScroll();
+      const repSet = new Set(mrg.reparent.map(r => r.id));
+      /* 1) 여행 참조 이동 되돌리기 */
+      const tripGroups = new Map();
+      for (const op of mrg.ops) { if (!op || !op.tripId) continue; if (!tripGroups.has(op.tripId)) tripGroups.set(op.tripId, []); tripGroups.get(op.tripId).push(op); }
+      for (const [tripId, ops] of tripGroups) {
+        const tr = (S.data.trips || []).find(x => x.id === tripId); if (!tr) continue;
+        const r = await mergeSaveTrip(mergeTripWithInverseOps(tripParse(tr), ops), tr);
+        if (!r || !r.ok) throw new Error('여행 일정 연결을 되돌리지 못했어요');
+      }
+      /* 2) 세부 기록 parentId 되돌리기 */
+      for (const so of (mrg.subs || [])) {
+        const sb = (S.data.subs || []).find(x => x.id === so.subId); if (!sb) continue;
+        const sx = subParse(sb);
+        let memo2 = sb.memo || '';
+        try { const jo = JSON.parse(String(sb.memo || '')); if (jo && jo._sub === 1) { jo.parentId = so.from; memo2 = JSON.stringify(jo); } } catch (e) { }
+        const loc2 = (String(sb.location || '') === so.to) ? so.from : sb.location;
+        const r = await saveDateMemory({ id: sb.id, title: sb.title || sx.title || '세부 기록', start_date: sb.start_date || sx.date || null, end_date: null, sido: null, sigungu: null, location: loc2 || null, tag: SUB_TAG, author_label: sb.author_label || sx.author || currentAuthor(), memo: memo2 || null });
+        if (!r || !r.ok) throw new Error('세부 기록을 되돌리지 못했어요');
+      }
+      /* 3) 손자 기록의 기준 되돌리기 */
+      for (const rp of mrg.reparent) {
+        const c = mergedById(rp.id); if (!c) continue;
+        const en = mergeEnvelopeParse(c); if (!en.valid) continue;
+        const env2 = mergeEnvelopeEncode({ mergedInto: rp.from, at: en.at || '', by: en.by || '', origTag: en.origTag, origMemo: en.origMemo });
+        const r = await saveDateMemory(mergeRecordPayload(c, { tag: MERGED_TAG, memo: env2 }));
+        if (!r || !r.ok) throw new Error('합쳐진 기록을 되돌리지 못했어요');
+      }
+      /* 4) 흡수됐던 기록 원래 tag·memo 복구 */
+      let restored = 0;
+      for (const id of mrg.ids) {
+        if (repSet.has(id)) continue;
+        const b = mergedById(id); if (!b) continue;
+        const en = mergeEnvelopeParse(b); if (!en.valid) continue;
+        const r = await saveDateMemory(mergeRecordPayload(b, { tag: en.origTag == null ? '' : en.origTag, memo: en.origMemo == null ? '' : en.origMemo }));
+        if (!r || !r.ok) throw new Error('기록을 원래대로 되돌리지 못했어요');
+        restored++;
+      }
+      /* 5) 기준 기록 a 메타 제거 + 여행 명시 연결 원복 */
+      const mm = memMemoParts(a.memo);
+      const ex = memExtraOfParts(mm); ex.mrg = null;
+      const tid = mrg.prevTrip ? (mrg.prevTrip.tripId || '') : (mm.tripId || '');
+      const tex = mrg.prevTrip ? (mrg.prevTrip.tripEx || []) : (mm.tripEx || []);
+      const memoField = memMemoEncode(mm.memo, tid, tex, mm.pin, mm.placeAddr, ex);
+      const r = await saveDateMemory(mergeRecordPayload(a, { memo: memoField }));
+      if (!r || !r.ok) throw new Error('기준 기록을 되돌리지 못했어요');
+      await loadData();
+      mergeBusy = false;
+      S.modal = { type: 'mem-view', id: baseId, photoIdx: 0, zoom: false };
+      histLastKey = ''; render(); renderModal();
+      toast(`원래 ${restored + 1}개 기록으로 되돌렸어요`);
+    } catch (e) {
+      mergeBusy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      try { await loadData(); } catch (e2) { }
+      render(); renderModal();
+      toast(e && e.message ? e.message : '되돌리지 못했어요', true);
+    }
   }
 
   /* ═══════════════ 📊 우리의 한 해 통계 ═══════════════
@@ -10815,6 +11437,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   function closeModal() {
     if (S.modal && S.modal.type === 'user-select') return;   // 사용자 선택은 닫을 수 없다
     if (commentBusy) return; // v109 — 📷 코멘트 사진 저장 중에는 닫지 않는다
+    /* v113 — 🧷 합치기 모달을 닫으면 열기 전 상세(있으면)로 복귀 */
+    if (S.modal && S.modal.type === 'merge') {
+      if (mergeBusy) return;
+      const back = S.modal.back ? Object.assign({}, S.modal.back, { zoom: false, mrgZoom: null }) : null;
+      S.mergeDraft = null;
+      S.modal = back;
+      histLastKey = '';
+      renderModal();
+      return;
+    }
     /* v109 — 상세 모달을 닫을 때 아직 안 보낸 댓글 사진 미리보기·입력 글을 정리한다 */
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') && !S.modal.cmZoom) cmDraftDispose();
     S.quickTime = null; // v63 — 상세 모달을 닫으면 빠른 변경 시트도 함께 닫는다
@@ -11102,7 +11734,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   /* 방문 이력 행 클릭 → 그 방문 기록(맛집 place-view · 기록 mem-view) 열기 */
   function openByAnyId(id) {
-    const pid = String(id || ''); if (!pid) return;
+    let pid = String(id || ''); if (!pid) return;
+    const mp = resolveMergedMemId(pid); if (mp) pid = mp; // v113 — 흡수된 기록이면 기준 기록 a 로
     if ((S.data.places || []).some(x => x.id === pid)) {
       S.modal = { type: 'place-view', id: pid, photoIdx: 0, zoom: false, from: 'revisit', tripId: null }; pushHist('modal:revisit-view'); renderModal();
     } else if ((S.data.memories || []).some(x => x.id === pid)) {
@@ -11457,7 +12090,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!id) return;
     if (kind === 'trip') { S.modal = { type: 'trip-view', id }; pushHist('modal:trip-view'); renderModal(); }
     else if (kind === 'place') { S.modal = { type: 'place-view', id, from: 'receipts', tripId: null, photoIdx: 0, zoom: false }; pushHist('modal:place-view'); renderModal(); }
-    else if (kind === 'mem') { S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false, from: 'receipts' }; pushHist('modal:mem-view'); renderModal(); }
+    else if (kind === 'mem') { const mid = resolveMergedMemId(id) || id; S.modal = { type: 'mem-view', id: mid, photoIdx: 0, zoom: false, from: 'receipts' }; pushHist('modal:mem-view'); renderModal(); }
   }
 
   function renderModal() {
@@ -11476,10 +12109,22 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       html = exitConfirmModalHTML();
     } else if (S.modal) {
       if (S.modal.type === 'mem-view') {
-        const m = S.data.memories.find(x => x.id === S.modal.id);
+        let m = S.data.memories.find(x => x.id === S.modal.id);
+        if (!m) {
+          /* v113 — 예전 공유 링크·알림 등으로 흡수된 기록 b 를 열면 기준 기록 a 로 자동 안내 */
+          const tgt = resolveMergedMemId(S.modal.id);
+          if (tgt) { S.modal = Object.assign({}, S.modal, { id: tgt, mergedRedirect: true }); m = S.data.memories.find(x => x.id === tgt); }
+        }
         if (m) html = memViewModalHTML(m);
       } else if (S.modal.type === 'uni-view') { // v80 — 여행 상세 카드 통합 상세 보기
+        if (S.modal.kind === 'mem' && !uniViewRecord('mem', S.modal.id)) {
+          const tgt = resolveMergedMemId(S.modal.id); // v113 — 흡수된 기록이면 기준 기록 a 로
+          if (tgt) S.modal = Object.assign({}, S.modal, { id: tgt, mergedRedirect: true });
+        }
         html = uniDetailModalHTML(S.modal);
+        if (!html) S.modal = null;
+      } else if (S.modal.type === 'merge') { // v113 — 🧷 기록 합치기(선택 · 미리보기)
+        html = mergeModalHTML();
         if (!html) S.modal = null;
       } else if (S.modal.type === 'mem-edit') {
         html = memEditModalHTML();
@@ -14284,12 +14929,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           const shownName = mine ? myDisplayName() : a;
           const ctext = String(c.memo || '').trim();
           const cph = commentPhotoIds(c);
+          /* v113 — 합쳐진(흡수된) 기록에서 옮겨온 코멘트에는 작은 출처 표시 [작성자 · 날짜] */
+          const srcRec = (c.location && m && c.location !== m.id) ? mergedById(c.location) : null;
+          const srcLbl = srcRec ? `[${shownAuthor(srcRec.author_label) || srcRec.author_label || '기록'} · ${detailDateLabel(memoryDate(srcRec) || '') || '날짜 없음'}] 기록` : '';
           const phCls = cph.length === 1 ? 'is-one' : (cph.length === 2 ? 'is-multi2' : (cph.length === 3 ? 'is-multi3' : 'is-multi4'));
           const phHtml = cph.length ? `<div class="d-cm-photos ${phCls}" id="comment-photos-${esc(c.id)}">${cph.map((pid, i) => `<button type="button" class="d-cm-photo" data-act="comment-photo-zoom" data-cid="${esc(c.id)}" data-idx="${i}" id="comment-photo-${esc(c.id)}-${i}" aria-label="${esc(shownName)} 코멘트 사진 ${i + 1} 크게 보기"><img data-photo="${esc(pid)}" data-thumb="1" alt="${esc(shownName)} 코멘트 사진 ${i + 1}" loading="lazy" decoding="async"></button>`).join('')}</div>` : '';
           return `<div class="d-cm-item" data-comment-id="${esc(c.id)}" id="comment-item-${esc(c.id)}">
             <div class="d-cm-head">
               <span class="d-cm-name">${esc(shownName)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
               <span class="d-cm-date">${esc(dateTxt)}</span>
+              ${srcLbl ? `<span class="d-cm-src" id="comment-src-${esc(c.id)}" title="합쳐진 기록에서 모인 코멘트">${esc(srcLbl)}</span>` : ''}
               <button type="button" class="d-cm-del" data-act="comment-delete" data-id="${esc(c.id)}" id="comment-del-${esc(c.id)}" aria-label="코멘트 삭제">삭제</button>
             </div>
             ${ctext ? `<div class="d-cm-text">${esc(ctext)}</div>` : ''}
@@ -14337,7 +14986,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const heartN = heartsFor(m.id).length;
     const heartNames = heartNamesOf(m.id);
     const heartLabel = heartN ? `하트 ${heartN}개${heartNames.length ? ` (${heartNames.join(', ')})` : ''}` : '하트 0개';
-    const cmts = commentsFor(m.id);
+    const cmts = commentsForMerged(m); // v113 — 합쳐진 기록의 댓글까지 한곳에 시간순
     const isTravel = isTravelMemory(m);
     const tagLabel = tag.replace(/^#+/, '').trim();
     const catLabel = isTravel ? '여행' : ((mx.cat && mx.cat !== '일상') ? mx.cat : (tagLabel || '일상'));
@@ -14352,6 +15001,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const fromTripId = (S.modal && S.modal.type === 'mem-view' && S.modal.from === 'trip-view' && S.modal.tripId) ? S.modal.tripId : '';
     const memMenu = [
       dvMenuItem('✏️', '수정', `data-act="mem-edit" data-id="${esc(m.id)}"`, 'mem-view-edit-menu-btn'), // v103 — 하단 수정 버튼 대신 ⋯ 메뉴로 통일
+      dvMenuItem('🧷', '다른 기록과 합치기', `data-act="merge-open" data-id="${esc(m.id)}" data-from="detail"`, 'mem-view-merge-btn'), // v113
       fromTripId ? dvMenuItem('✂️', '이 여행에서 빼기', `data-act="link-unlink" data-trip-id="${esc(fromTripId)}" data-kind="mem" data-id="${esc(m.id)}" data-from-detail="1" data-label="${esc(m.title || '기록')}"`, 'mem-view-unlink-btn') : '',
       dvMenuItem('📤', '공유하기', `data-act="share-open" data-kind="mem" data-id="${esc(m.id)}"`, 'mem-view-share-btn'),
       regionLabel(m) ? dvMenuItem('🗺️', '지도에서 보기', `data-act="mem-show-map" data-id="${esc(m.id)}" aria-label="색칠 지도에서 보기"`, 'mem-show-map-btn') : '',
@@ -14409,6 +15059,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <div id="pa-rv-slot"></div>
         ${memDupEligible(m) ? `<div class="d-weather" id="mem-weather" data-wx-state="loading"><div class="d-weather-inner"><span class="d-weather-note">🌤️ 날씨 불러오는 중…</span></div></div>` : ''}
         ${memoShow ? `<div class="d-view-memo d-v2-memo" id="mem-view-memo">${esc(memoShow)}</div>` : ''}
+        ${mergeBlocksHTML(m)}
         ${actionsHtml}
         ${memViewSubSectionHTML(m, { hideAdd: true })}
         ${memCommentsHTML(m, cmts)}
@@ -14419,7 +15070,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </span>
         </div>
       </div>
-    </div></div>${zoom}${commentPhotoLightboxHTML()}`;
+    </div></div>${zoom}${mergeLightboxHTML(m)}${commentPhotoLightboxHTML()}`;
   }
   /* ═══════════════ v67 — 기록·맛집 완전 통합 입력 폼(mem-edit)
      · 기본 뷰 = ⚡ 빠른 기록(유형 칩 + 사진 + 별점(선택) + 한줄평(선택) + 저장) — 3초 등록
@@ -16897,10 +17548,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   function openDeepLink(id) {
     if (!id) return false;
-    if ((S.data.memories || []).some(x => x.id === id)) {
+    /* v113 — 흡수된 기록 b 의 예전 공유 링크(?open=b) → 기준 기록 a 로 안내 */
+    const mrgTgt = resolveMergedMemId(id);
+    const mid = mrgTgt || id;
+    if ((S.data.memories || []).some(x => x.id === mid)) {
       S.memView = 'timeline'; S.tripSub = 'trip';
-      S.modal = { type: 'mem-view', id, photoIdx: 0, zoom: false };
-      histLastKey = ''; pushHist('modal:view'); render(); return true;
+      S.modal = { type: 'mem-view', id: mid, photoIdx: 0, zoom: false, mergedRedirect: !!mrgTgt };
+      histLastKey = ''; pushHist('modal:view'); render(); if (mrgTgt) toast('합쳐진 기록이에요 · 기준 기록으로 안내했어요'); return true;
     }
     if ((S.data.places || []).some(x => x.id === id)) {
       S.memView = 'timeline'; S.tlType = '맛집'; S.tripSub = 'trip';
@@ -17110,6 +17764,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       bookingNo: mm.bookingNo || '', bookingUrl: mm.bookingUrl || '',
       tripId: mem ? mm.tripId : (o.tripId || ''), // v46: 여행 연결(선택)
       tripEx: mem ? mm.tripEx.slice() : [],
+      mrg: mem ? (mm.mrg || null) : null, // v113 — 🧷 합치기 메타는 수정해도 잃지 않는다(보존)
       pin: mem ? !!mm.pin : false, // v50 — ⭐ 즐겨찾기 고정(보존)
       coverId: mem ? (mm.coverId || '') : '', // v78 — ⭐ 대표 사진(cover_id · 보존)
       fromTripId: o.fromTripId || null, // v46: 여행 상세에서 연 새 기록이면 저장·취소 후 그 여행으로 복귀
@@ -17894,7 +18549,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const photoTokens0 = photoDraftEnsure(d).slice();
     const prePhotoIds = photoFinalIds(photoTokens0, (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id), new Map());
     const coverId = prePhotoIds[0] || '';
-    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId, photoOrder: prePhotoIds, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType }); // v79 — 통일 폼 옵셔널 키
+    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId, photoOrder: prePhotoIds, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType, mrg: d.mrg || null }); // v79 — 통일 폼 옵셔널 키 · v113 mrg 보존
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     /* v76 — 💡 중복 장소 저장 1회 확인 (카카오 ID · 50m · 정규화 이름 · 수정 모드 자기 자신은 제외) */
     if (!dupConfirmIfNeeded('mem')) return;
@@ -17962,7 +18617,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
 
       // v92 — 바뀐 사진 순서·첫 사진 대표(cover_id = 첫 사진 id) 저장 (순서·대표가 기본값과 같으면 RPC 0)
-      await persistPhotoOrder(payload, (cover, order) => memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId: cover, photoOrder: order, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType }), d, photoTokens0, uploadedMap, coverId);
+      await persistPhotoOrder(payload, (cover, order) => memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId: cover, photoOrder: order, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType, mrg: d.mrg || null }), d, photoTokens0, uploadedMap, coverId);
 
       // 가고 싶은 곳(위시리스트)을 기록으로 전환한 경우 — 원래 __wish__ 레코드 정리 (실패해도 기록 저장은 유지)
       if (d.wishId) {
@@ -20014,12 +20669,43 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         render(); scrollToMap();
         break;
       }
+      /* ── v113 — 🧷 기록 합치기 · 되돌리기 ── */
+      case 'merge-open': { openMergeModal({ groupKey: el.dataset.group || '', id: el.dataset.id || '', from: el.dataset.from || '' }); break; }
+      case 'merge-toggle': { mergeToggle(el.dataset.id || ''); break; }
+      case 'merge-base': { mergeSetBase(el.dataset.id || ''); break; }
+      case 'merge-show-all': { if (S.mergeDraft && !S.mergeDraft.busy) { S.mergeDraft.showAll = !S.mergeDraft.showAll; S.mergeDraft.query = ''; renderModalKeepScroll(); } break; }
+      case 'merge-preview': {
+        const md = S.mergeDraft;
+        if (md && !md.busy) {
+          const cands = mergeCandidateRecords(md);
+          const n = cands.filter(x => md.picked && md.picked[x.id]).length;
+          if (n < 2) { toast('합칠 기록을 2개 이상 골라 주세요', true); break; }
+          md.step = 'preview'; renderModalKeepScroll();
+        }
+        break;
+      }
+      case 'merge-back-select': { if (S.mergeDraft && !S.mergeDraft.busy) { S.mergeDraft.step = 'select'; renderModalKeepScroll(); } break; }
+      case 'merge-confirm': { await runMergeConfirm(); break; }
+      case 'merge-undo': { await undoMerge(el.dataset.id || ''); break; }
+      case 'merge-photo-zoom': {
+        if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'uni-view')) {
+          S.modal.mrgZoom = { mid: el.dataset.mid || '', idx: Number(el.dataset.idx) || 0, refId: S.modal.id };
+          renderModal();
+        }
+        break;
+      }
+      case 'merge-photo-prev': { mergeStepPhoto(-1); break; }
+      case 'merge-photo-next': { mergeStepPhoto(1); break; }
+      case 'merge-zoom-close': { if (S.modal && S.modal.mrgZoom) { S.modal.mrgZoom = null; renderModal(); } break; }
       case 'mem-open': {
-        const id = el.dataset.id;
+        let id = el.dataset.id;
         closeDraftCleanup();
         // v38 — 여행 상세에서 연 기록이면 닫기·뒤로가기 시 직전 여행 상세로 복귀할 수 있게 from·tripId 를 기억한다
         const from = el.dataset.from || '';
         const tripId = el.dataset.tripId || '';
+        /* v113 — 흡수된 기록 b 를 예전 링크·목록에서 열면 기준 기록 a 로 자동 이동 */
+        const rt = resolveMergedMemId(id);
+        if (rt) { id = rt; toast('합쳐진 기록이에요 · 기준 기록으로 열었어요'); }
         if (S.subDay) delete S.subDay[id]; // v49 — 기록을 새로 열면 DAY 필터는 전체부터
         S.modal = (from === 'trip-view' && tripId)
           ? { type: 'mem-view', id, photoIdx: 0, zoom: false, from: 'trip-view', tripId }
@@ -20957,6 +21643,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       gsRefreshUI();
       return;
     }
+    /* v113 — 🧷 합치기 후보 검색: 목록만 자리에서 갈아끼워 입력 포커스를 유지 */
+    if (ev.target && ev.target.id === 'merge-search' && S.mergeDraft) {
+      S.mergeDraft.query = String(ev.target.value || '');
+      const box = document.getElementById('merge-cand-list');
+      if (box) { box.innerHTML = mergeCandidateRowsHTML(S.mergeDraft); hydratePhotos(box); }
+      return;
+    }
     /* v50 — 📋 여행 복제 초안 입력 동기화 */
     const dupInputEl = ev.target.closest && ev.target.closest('[data-dup]');
     if (dupInputEl && S.dupDraft && !S.dupDraft.busy) {
@@ -21133,6 +21826,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'user-select') return;
       if (S.modal.cmZoom) { cmCloseCommentPhoto(); return; } // v109 — 📷 코멘트 사진 라이트박스
+      if (S.modal.mrgZoom) { S.modal.mrgZoom = null; renderModal(); return; } // v113 — 합쳐진 기록 사진 라이트박스
       if (commentBusy) return; // v109 — 코멘트 사진 저장 중
       if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
@@ -21144,6 +21838,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (ev.key === 'ArrowLeft') cmStepCommentPhoto(-1);
       if (ev.key === 'ArrowRight') cmStepCommentPhoto(1);
       return;
+    }
+    if (S.modal && S.modal.mrgZoom) { // v113 — 합쳐진 기록 사진 라이트박스 좌우 넘김
+      if (ev.key === 'ArrowLeft') { mergeStepPhoto(-1); return; }
+      if (ev.key === 'ArrowRight') { mergeStepPhoto(1); return; }
     }
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view')) {
       if (ev.key === 'ArrowLeft') stepPhoto(-1);
@@ -21748,6 +22446,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         result: packANearbyResult ? { at: packANearbyResult.at, kind: packANearbyResult.kind, error: packANearbyResult.error || '', n: (packANearbyResult.items || []).length } : null }),
       packANearbyReset: () => { packANearbyCache = null; packANearbyResult = null; },
       loginHTML,
+    };
+    /* v113 — 🧷 기록 합치기 · 되돌리기 · 여행 연결 이동 검증용 훅(읽기 전용 + 동작 확인용) */
+    window.__ourlogV113 = {
+      mergeEnvelopeParse, mergeEnvelopeEncode, mergeMetaOf, resolveMergedMemId, commentsForMerged, mergeBlocks, mergedBlockInfo,
+      mergeBlocksHTML, mergeDisplayPhotos, mergeLightboxHTML, mergeCandidateRecords, mergeCandidateRowsHTML, mergePlan, mergeModalHTML, mergePreviewHTML,
+      openMergeModal, mergeToggle, mergeSetBase, runMergeConfirm, undoMerge, executeMerge, mergeRecordPayload, mergeStepPhoto, commentsFor,
+      mergeDraft: () => (S.mergeDraft ? { baseId: S.mergeDraft.baseId, picked: Object.keys(S.mergeDraft.picked || {}).filter(k => S.mergeDraft.picked[k]), step: S.mergeDraft.step, query: S.mergeDraft.query || '', showAll: !!S.mergeDraft.showAll, groupKey: S.mergeDraft.groupKey || '', busy: !!S.mergeDraft.busy } : null),
+      mergedList: () => (S.data.merged || []).map(x => ({ id: x.id, title: x.title, tag: x.tag, env: mergeEnvelopeParse(x), photos: (x.photos || []).map(p => p && p.id) })),
+      dataSummary: () => ({ memories: (S.data.memories || []).map(x => ({ id: x.id, title: x.title, memo: x.memo, tag: x.tag, trip: memMemoParts(x.memo).tripId, mrg: mergeMetaOf(x) })), merged: (S.data.merged || []).map(x => ({ id: x.id, tag: x.tag, env: mergeEnvelopeParse(x) })), trips: (S.data.trips || []).map(x => ({ id: x.id, t: tripParse(x) })), subs: (S.data.subs || []).map(x => ({ id: x.id, s: subParse(x) })) }),
+      state: () => ({ modal: S.modal ? S.modal.type : '', modalId: S.modal ? (S.modal.id || '') : '', mergedRedirect: !!(S.modal && S.modal.mergedRedirect), mergeBusy }),
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {
