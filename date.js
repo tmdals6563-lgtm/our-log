@@ -10322,7 +10322,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     return JSON.stringify({ _mrg: 1, mergedInto: String(x.mergedInto || ''), at: String(x.at || ''), by: String(x.by || ''), origTag: x.origTag == null ? null : String(x.origTag), origMemo: x.origMemo == null ? null : String(x.origMemo) });
   }
   function mergeMetaOf(m) {
-    const out = { ids: [], at: '', by: '', prevTrip: null, ops: [], reparent: [], subs: [] };
+    const out = { ids: [], at: '', by: '', prevTrip: null, ops: [], reparent: [], subs: [], origBaseDate: null };
     try {
       const mp = memMemoParts(m && m.memo);
       const g = mp && mp.mrg;
@@ -10333,6 +10333,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         out.ops = Array.isArray(g.ops) ? g.ops : [];
         out.reparent = Array.isArray(g.reparent) ? g.reparent : [];
         out.subs = Array.isArray(g.subs) ? g.subs : [];
+        // v114 — 날짜를 고쳐 합쳤을 때의 원래 start_date (null = 날짜 변경 없음 · '' = 원래 날짜 없음)
+        out.origBaseDate = (g.origBaseDate == null) ? null : String(g.origBaseDate);
       }
     } catch (e) { }
     return out;
@@ -10457,11 +10459,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const mems = S.data.memories || [];
     const base = mems.find(x => x.id === d.baseId);
     if (!base) return [];
+    /* v114 — 선택 바에서 고른 기록은 후보 목록에 항상 보이게 (검색·추천 필터와 무관) */
+    const pickedExtra = list => Object.keys(d.picked || {}).filter(k => d.picked[k] && k !== base.id)
+      .map(k => mems.find(x => x.id === k)).filter(x => x && !list.some(y => y.id === x.id))
+      .sort((a, b) => String(memoryDate(b) || '').localeCompare(String(memoryDate(a) || '')));
     if (d.groupKey) {
       const g = placeGroupsAll().find(x => x.key === d.groupKey);
       const inG = g ? g.items.filter(x => isNormalMemory(x) && mems.some(mm => mm.id === x.id)).map(x => x.id) : [];
       const ids = [base.id].concat(inG.filter(id => id !== base.id));
-      return ids.map(id => mems.find(x => x.id === id)).filter(Boolean);
+      const gl = ids.map(id => mems.find(x => x.id === id)).filter(Boolean);
+      return gl.concat(pickedExtra(gl));
     }
     const all = mems.filter(x => x.id !== base.id);
     const q = String(d.query || '').trim().toLowerCase();
@@ -10484,7 +10491,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const ka = (baseK && placeGroupKey(a) === baseK) ? 0 : 1, kb = (baseK && placeGroupKey(b) === baseK) ? 0 : 1;
       return (ka - kb) || String(memoryDate(b) || '').localeCompare(String(memoryDate(a) || ''));
     });
-    return [base].concat(list);
+    return [base].concat(pickedExtra(list), list);
   }
   function mergeCandidateRowsHTML(d) {
     const cands = mergeCandidateRecords(d);
@@ -10524,7 +10531,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     let newPhotos = 0, blockPhotos = 0;
     for (const b of blocks) { const info = mergedBlockInfo(b); for (const ph of info.photos) { blockPhotos++; if (!seen.has(ph.id)) { seen.add(ph.id); newPhotos++; } } }
     const baseDate = memoryDate(base) || '';
-    const dateDiff = blocks.some(b => (memoryDate(b) || '') !== baseDate);
+    /* v114 — 캘린더 표시 날짜: 참여 기록의 고유 날짜 칩 + 직접 선택(없으면 '' = 기준 날짜) */
+    const dateOpts = [];
+    for (const r of [base].concat(blocks)) { const ds = memoryDate(r) || ''; if (TRIP_YMD_RE.test(ds) && dateOpts.indexOf(ds) < 0) dateOpts.push(ds); }
+    dateOpts.sort();
+    const dateDiff = blocks.some(b => (memoryDate(b) || '') !== baseDate) || dateOpts.length > 1;
+    const datePick = TRIP_YMD_RE.test(String(d.datePick || '')) ? String(d.datePick) : '';
+    const chosenDate = datePick || baseDate;
+    const participants = [base].concat(others).sort((a, b) => String(memoryDate(a) || '').localeCompare(String(memoryDate(b) || '')) || String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
     const idset = new Set(blocks.map(b => b.id));
     const movedComments = (S.data.comments || []).filter(c => idset.has(c.location)).length;
     const baseComments = (S.data.comments || []).filter(c => c.location === base.id).length;
@@ -10546,16 +10560,37 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         if (bp.tripId) { const tr = (S.data.trips || []).find(x => x.id === bp.tripId); inheritTrip = { tripId: bp.tripId, title: tr ? (tr.title || '여행') : '여행' }; break; }
       }
     }
-    return { base, blocks, addedIds, childOf, baseDate, dateDiff, newPhotos, blockPhotos, movedComments, baseComments, tripRefs, subRefs, inheritTrip };
+    return { base, blocks, addedIds, childOf, baseDate, dateDiff, dateOpts, chosenDate, participants, newPhotos, blockPhotos, movedComments, baseComments, tripRefs, subRefs, inheritTrip };
+  }
+  function mergeDateChipLabel(ds, sameYear) {
+    if (!TRIP_YMD_RE.test(String(ds || ''))) return '';
+    const p = ds.split('-');
+    return sameYear ? `${Number(p[1])}.${Number(p[2])}(${dowKR(ds)})` : `${p[0].slice(2)}.${Number(p[1])}.${Number(p[2])}(${dowKR(ds)})`;
   }
   function mergePreviewHTML(d) {
     const plan = mergePlan(d);
     if (!plan) return '';
     const base = plan.base;
-    const bd = plan.baseDate;
-    const baseMeta = [shownAuthor(base.author_label) || base.author_label || '', detailDateLabel(bd) || bd, `📷 ${((base.photos || []).filter(p => p && p.id).length)}`].filter(Boolean).join(' · ');
+    const bd = plan.chosenDate;
+    const dateOpts = plan.dateOpts || [];
+    const sameYear = dateOpts.length > 0 && dateOpts.every(ds => ds.slice(0, 4) === dateOpts[0].slice(0, 4));
+    /* v114 — 미리보기에서도 글 행마다 기준(남는 글)을 한 탭으로 바꾼다 */
+    const baseRows = plan.participants.map(p => {
+      const on = p.id === base.id;
+      const pd = on ? (bd || '') : (memoryDate(p) || '');
+      const pm = [shownAuthor(p.author_label) || p.author_label || '', detailDateLabel(pd) || pd].filter(Boolean).join(' · ');
+      const pn = (p.photos || []).filter(x => x && x.id).length;
+      return `<button type="button" class="d-mgp-baserow${on ? ' on' : ''}" data-act="merge-base" data-id="${esc(p.id)}" id="merge-pv-base-${esc(p.id)}" role="radio" aria-checked="${on ? 'true' : 'false'}">
+          <span class="d-mgp-radio" aria-hidden="true"></span>
+          <span class="d-mgp-basetxt"><b>${esc(p.title || '기록')}</b><span>${esc(pm)}${pn ? ` · 📷 ${pn}` : ''}</span></span>
+        </button>`;
+    }).join('');
     const blockRows = plan.blocks.map(b => { const i = mergedBlockInfo(b); return `<li class="d-mgp-item"><span class="d-mgp-item-h">[${esc(shownAuthor(i.author) || i.author || '기록')} · ${esc(i.dateLabel)}]</span><span class="d-mgp-item-t">${esc(i.title || '기록')}</span></li>`; }).join('');
-    const warn = plan.dateDiff ? `<div class="d-mgp-warn" id="merge-date-warn" role="note">날짜가 다른 기록이에요. 캘린더엔 ${esc(fullDateLabel(bd))}로 표시돼요.</div>` : '';
+    const dateBox = plan.dateDiff ? `<div class="d-mgp-datebox" id="merge-date-box">
+          <div class="d-mgp-k">캘린더 표시 날짜</div>
+          <div class="d-mgp-datechips" id="merge-date-chips" role="group" aria-label="캘린더 표시 날짜 선택">${dateOpts.map(ds => `<button type="button" class="d-mgp-datechip${ds === bd ? ' on' : ''}" data-act="merge-date" data-date="${esc(ds)}" id="merge-date-chip-${esc(ds)}" aria-pressed="${ds === bd ? 'true' : 'false'}">${esc(mergeDateChipLabel(ds, sameYear))}</button>`).join('')}</div>
+          <label class="d-mgp-datepick" for="merge-date-input"><span>직접 선택</span><input type="date" class="d-mgp-dateinput" id="merge-date-input" value="${esc(TRIP_YMD_RE.test(bd) ? bd : '')}" aria-label="캘린더 표시 날짜 직접 선택"${d.busy ? ' disabled' : ''}></label>
+        </div>` : '';
     const linkCnt = plan.tripRefs + plan.subRefs + (plan.inheritTrip ? 1 : 0);
     const tripHtml = linkCnt ? `<div class="d-mgp-trip" id="merge-trip-note">🧳 ${plan.inheritTrip ? `‘${esc(plan.inheritTrip.title)}’ ` : ''}여행·일정 연결 ${linkCnt}건이 기준 기록으로 이어져요</div>` : '';
     const photoCnt = `${plan.newPhotos}장`;
@@ -10565,7 +10600,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <div class="modal-body">
           <div class="d-mgp-card" id="merge-summary">
             <div class="d-mgp-k">남는 기준 글</div>
-            <div class="d-mgp-base" id="merge-base-summary"><b>${esc(base.title || '기록')}</b><span>${esc(baseMeta)}</span></div>
+            <div class="d-mgp-bases" id="merge-base-list" role="radiogroup" aria-label="남는 기준 글 선택">${baseRows}</div>
             <div class="d-mgp-div"></div>
             <div class="d-mgp-line"><span>합쳐질 글</span><b id="merge-absorbed-count">${plan.blocks.length}개</b></div>
             <ul class="d-mgp-list" id="merge-absorbed-list">${blockRows}</ul>
@@ -10573,7 +10608,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
             <div class="d-mgp-line"><span>함께 모이는 댓글</span><b id="merge-comment-count">${cmtCnt}개</b></div>
             ${tripHtml}
           </div>
-          ${warn}
+          ${dateBox}
           <p class="d-mgp-note" id="merge-safety-note">합친 뒤 상세 화면의 「되돌리기」로 원래대로 돌릴 수 있어요.</p>
           <div class="modal-foot d-mg-foot">
             <button type="button" class="btn" data-act="merge-back-select" id="merge-back-btn"${d.busy ? ' disabled' : ''}>← 다시 선택</button>
@@ -10619,6 +10654,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const gMems = g ? g.items.filter(x => isNormalMemory(x) && mems.some(m => m.id === x.id)) : [];
       if (gMems.length < 2) { toast('합칠 기록이 2개 이상 있어야 해요', true); return; }
       groupKey = o.groupKey; baseId = gMems[0].id; for (const m of gMems) picked[m.id] = true;
+    } else if (Array.isArray(o.ids) && o.ids.length) {
+      /* v114 — 목록 선택 바에서 고른 일반 기록들을 그대로 합치기 초안으로 */
+      const ids = o.ids.filter((id, i, a) => typeof id === 'string' && id && a.indexOf(id) === i && mems.some(m => m.id === id && isNormalMemory(m)));
+      if (ids.length < 2) { toast('합칠 기록을 2개 이상 골라 주세요', true); return; }
+      baseId = ids[0]; picked = {}; for (const id of ids) picked[id] = true;
     } else if (o.id) {
       const b0 = mems.find(x => x.id === o.id);
       if (!b0) { toast('기록을 찾을 수 없어요', true); return; }
@@ -10626,7 +10666,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     } else return;
     const prev = S.modal;
     const back = (o.from === 'detail' && prev && (prev.type === 'mem-view' || prev.type === 'uni-view')) ? Object.assign({}, prev, { zoom: false, mrgZoom: null }) : null;
-    S.mergeDraft = { baseId, picked, step: 'select', query: '', showAll: false, groupKey, from: o.from || '', busy: false };
+    S.mergeDraft = { baseId, picked, step: 'select', query: '', showAll: false, groupKey, from: o.from || '', busy: false, datePick: '' };
     dvMenuClose();
     S.modal = { type: 'merge', back };
     pushHist('modal:merge');
@@ -10643,6 +10683,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const d = S.mergeDraft; if (!d || d.busy || !id) return;
     if (!(S.data.memories || []).some(x => x.id === id)) return;
     d.baseId = id; d.picked = d.picked || {}; d.picked[id] = true;
+    d.datePick = ''; // v114 — 기준을 바꾸면 캘린더 표시 날짜도 새 기준의 날짜로
+    renderModalKeepScroll();
+  }
+  /* v114 — 캘린더 표시 날짜칩 선택(기준 날짜와 같으면 자동 = '') */
+  function mergeSetDate(ds) {
+    const d = S.mergeDraft; if (!d || d.busy || d.step !== 'preview') return;
+    const v = String(ds || '');
+    if (!TRIP_YMD_RE.test(v)) return;
+    const plan = mergePlan(d);
+    d.datePick = (plan && v === plan.baseDate) ? '' : v;
     renderModalKeepScroll();
   }
   function mergeSaveTrip(t2, tr) {
@@ -10763,9 +10813,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         subOps.push({ subId: sb.id, from, to: baseId });
         done.subs.push({ subId: sb.id, from });
       }
-      /* 5) 기준 기록 a 에 합치기 메타 저장(+ 여행 명시 연결 이어받기) */
+      /* 5) 기준 기록 a 에 합치기 메타 저장(+ 여행 명시 연결 이어받기 · v114 날짜 변경) */
       const mm = memMemoParts(base.memo);
       const oldM = mergeMetaOf(base);
+      const chosenDate = TRIP_YMD_RE.test(String(plan.chosenDate || '')) ? String(plan.chosenDate) : '';
+      const dateChanged = !!chosenDate && chosenDate !== (plan.baseDate || '');
+      let origBaseDate = oldM.origBaseDate; // null = 날짜 변경 이력 없음
+      if (dateChanged && origBaseDate == null) origBaseDate = (base.start_date == null ? '' : String(base.start_date));
       const prevTrip = oldM.prevTrip || { tripId: mm.tripId || '', tripEx: (mm.tripEx || []).slice() };
       let newTripId = mm.tripId || '';
       if (!newTripId) {
@@ -10778,10 +10832,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const oldIds = oldM.ids || [];
       const newIds = oldIds.concat(plan.blocks.map(b => b.id).filter(id => !oldIds.includes(id)));
       const mrg = { v: 1, ids: newIds, at, by, prevTrip, ops: (oldM.ops || []).concat(ops), reparent: (oldM.reparent || []).concat(done.reparent), subs: (oldM.subs || []).concat(subOps) };
+      if (origBaseDate != null) mrg.origBaseDate = origBaseDate;
       const ex = Object.assign(memExtraOfParts(mm), { mrg });
       const memoField = memMemoEncode(mm.memo, newTripId, newTripEx, mm.pin, mm.placeAddr, ex);
       if (memoField.length > 5000) throw new Error('합치기 정보가 너무 길어 저장할 수 없어요');
-      const r = await saveDateMemory(mergeRecordPayload(base, { memo: memoField }));
+      const baseOver = { memo: memoField };
+      if (dateChanged) baseOver.start_date = chosenDate;
+      const r = await saveDateMemory(mergeRecordPayload(base, baseOver));
       if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '합치기 정보가 너무 길어 저장할 수 없어요' : '기준 기록에 합치지 못했어요');
       return baseId;
     } catch (e) {
@@ -10810,9 +10867,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     try {
       const baseId = await executeMerge(plan, d);
       await loadData();
+      const fromSel = !!S.selMode; // v114 — 선택 바에서 들어왔으면 합친 뒤 선택 모드를 닫는다
       mergeBusy = false; S.mergeDraft = null;
-      S.modal = { type: 'mem-view', id: baseId, photoIdx: 0, zoom: false };
-      histLastKey = ''; render(); renderModal();
+      if (fromSel) {
+        selExitClean();
+        S.modal = null; histLastKey = '';
+        render(); renderModal();
+      } else {
+        S.modal = { type: 'mem-view', id: baseId, photoIdx: 0, zoom: false };
+        histLastKey = ''; render(); renderModal();
+      }
       toast(`기록 ${plan.blocks.length + 1}개를 1개로 합쳤어요`);
     } catch (e) {
       mergeBusy = false; if (S.mergeDraft) S.mergeDraft.busy = false;
@@ -10868,13 +10932,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         if (!r || !r.ok) throw new Error('기록을 원래대로 되돌리지 못했어요');
         restored++;
       }
-      /* 5) 기준 기록 a 메타 제거 + 여행 명시 연결 원복 */
+      /* 5) 기준 기록 a 메타 제거 + 여행 명시 연결·날짜 원복 */
       const mm = memMemoParts(a.memo);
       const ex = memExtraOfParts(mm); ex.mrg = null;
       const tid = mrg.prevTrip ? (mrg.prevTrip.tripId || '') : (mm.tripId || '');
       const tex = mrg.prevTrip ? (mrg.prevTrip.tripEx || []) : (mm.tripEx || []);
       const memoField = memMemoEncode(mm.memo, tid, tex, mm.pin, mm.placeAddr, ex);
-      const r = await saveDateMemory(mergeRecordPayload(a, { memo: memoField }));
+      const overA = { memo: memoField };
+      if (mrg.origBaseDate != null) overA.start_date = mrg.origBaseDate ? mrg.origBaseDate : null; // v114
+      const r = await saveDateMemory(mergeRecordPayload(a, overA));
       if (!r || !r.ok) throw new Error('기준 기록을 되돌리지 못했어요');
       await loadData();
       mergeBusy = false;
@@ -19110,6 +19176,11 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     return [];
   }
   function selExit() { S.selMode = false; S.selKeys = []; }
+  /* v114 — 선택한 것 중 합치기 가능한 일반 기록 id (맛집·장소 탭의 place 항목은 제외) */
+  function selMergeIds() {
+    return selValidItems().filter(it => it.kind === 'mem').map(it => it.id)
+      .filter((id, i, a) => a.indexOf(id) === i && (S.data.memories || []).some(m => m.id === id && isNormalMemory(m)));
+  }
   /* v54 — ☑️ 선택 모드 진입: 히스토리 엔트리 1개 push ('sel') → 뒤로가기(popstate) 시 선택 모드만 해제되고 현재 탭 유지 */
   function selEnterHist() {
     selHistPrevKey = (histLastKey === 'sel') ? '' : histLastKey;
@@ -19144,11 +19215,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const items = selValidItems();
     const vis = selVisibleItems();
     const allOn = vis.length > 0 && vis.every(it => selHas(it.kind, it.id));
+    const mergeN = selMergeIds().length;
     return `<div class="d-selbar" id="sel-bar" role="region" aria-label="선택한 항목 일괄 작업">
         <span class="d-selbar-cnt" id="sel-count"><b id="sel-count-n">${items.length}</b>개 선택</span>
         <button type="button" class="d-selbar-all" data-act="sel-all" id="sel-all-btn" aria-pressed="${allOn}">${allOn ? '전체 해제' : '전체 선택'}</button>
         <span class="d-selbar-sp"></span>
         <button type="button" class="d-selbar-cancel" data-act="sel-cancel" id="sel-cancel-btn">취소</button>
+        ${mergeN >= 2 ? `<button type="button" class="d-selbar-merge" data-act="sel-to-merge" id="sel-merge-btn" aria-label="선택한 기록 ${mergeN}개 합치기">🧷 합치기</button>` : ''}
         <button type="button" class="d-selbar-go" data-act="sel-to-trip" id="sel-trip-btn"${items.length ? '' : ' disabled'}>🧳 여행에 넣기</button>
       </div>`;
   }
@@ -20108,6 +20181,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         openTripPick({ kind: 'multi', items });
         break;
       }
+      /* v114 — 선택 바의 「합치기」: 고른 일반 기록 2개 이상을 그대로 합치기 모달로 */
+      case 'sel-to-merge': {
+        if (!S.selMode) break;
+        const ids = selMergeIds();
+        if (ids.length < 2) { toast('합칠 기록을 2개 이상 골라 주세요', true); break; }
+        openMergeModal({ ids, from: 'sel' });
+        break;
+      }
       case 'sel-done-open': {
         const d0 = S.selDone; S.selDone = null;
         if (d0 && (S.data.trips || []).some(x => x.id === d0.tripId)) {
@@ -20673,6 +20754,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'merge-open': { openMergeModal({ groupKey: el.dataset.group || '', id: el.dataset.id || '', from: el.dataset.from || '' }); break; }
       case 'merge-toggle': { mergeToggle(el.dataset.id || ''); break; }
       case 'merge-base': { mergeSetBase(el.dataset.id || ''); break; }
+      case 'merge-date': { mergeSetDate(el.dataset.date || ''); break; } // v114
       case 'merge-show-all': { if (S.mergeDraft && !S.mergeDraft.busy) { S.mergeDraft.showAll = !S.mergeDraft.showAll; S.mergeDraft.query = ''; renderModalKeepScroll(); } break; }
       case 'merge-preview': {
         const md = S.mergeDraft;
@@ -21310,6 +21392,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   document.addEventListener('change', async ev => {
     const tgt = ev.target;
     if (tgt && tgt.matches) {
+      /* v114 — 🧷 합치기 미리보기: 캘린더 표시 날짜 직접 선택 */
+      if (S.mergeDraft && !S.mergeDraft.busy && tgt.id === 'merge-date-input') {
+        const v = String(tgt.value || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { S.mergeDraft.datePick = v; renderModalKeepScroll(); }
+        return;
+      }
       /* v79 — 통일 폼 입력 동기화 (select: 시·도/시·군·구/예약 종류 등) */
       if (tgt.matches('[data-uni]')) {
         const uf = uniFormOfEl(tgt);
@@ -21649,8 +21737,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       const box = document.getElementById('merge-cand-list');
       if (box) { box.innerHTML = mergeCandidateRowsHTML(S.mergeDraft); hydratePhotos(box); }
       return;
-    }
-    /* v50 — 📋 여행 복제 초안 입력 동기화 */
+    }    /* v50 — 📋 여행 복제 초안 입력 동기화 */
     const dupInputEl = ev.target.closest && ev.target.closest('[data-dup]');
     if (dupInputEl && S.dupDraft && !S.dupDraft.busy) {
       const k = dupInputEl.dataset.dup;
@@ -22456,6 +22543,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       mergedList: () => (S.data.merged || []).map(x => ({ id: x.id, title: x.title, tag: x.tag, env: mergeEnvelopeParse(x), photos: (x.photos || []).map(p => p && p.id) })),
       dataSummary: () => ({ memories: (S.data.memories || []).map(x => ({ id: x.id, title: x.title, memo: x.memo, tag: x.tag, trip: memMemoParts(x.memo).tripId, mrg: mergeMetaOf(x) })), merged: (S.data.merged || []).map(x => ({ id: x.id, tag: x.tag, env: mergeEnvelopeParse(x) })), trips: (S.data.trips || []).map(x => ({ id: x.id, t: tripParse(x) })), subs: (S.data.subs || []).map(x => ({ id: x.id, s: subParse(x) })) }),
       state: () => ({ modal: S.modal ? S.modal.type : '', modalId: S.modal ? (S.modal.id || '') : '', mergedRedirect: !!(S.modal && S.modal.mergedRedirect), mergeBusy }),
+    };
+    /* v114 — 🧷 기준 변경 · 캘린더 표시 날짜 · 선택 바 합치기 검증용 훅 */
+    window.__ourlogV114 = {
+      mergeMetaOf, mergeCandidateRecords, mergeCandidateRowsHTML, mergePlan, mergeModalHTML, mergePreviewHTML, mergeDateChipLabel,
+      openMergeModal, mergeToggle, mergeSetBase, mergeSetDate, runMergeConfirm, undoMerge, executeMerge,
+      selBarHTML, selValidItems, selMergeIds,
+      mergeDraft: () => (S.mergeDraft ? { baseId: S.mergeDraft.baseId, picked: Object.keys(S.mergeDraft.picked || {}).filter(k => S.mergeDraft.picked[k]), step: S.mergeDraft.step, query: S.mergeDraft.query || '', showAll: !!S.mergeDraft.showAll, groupKey: S.mergeDraft.groupKey || '', from: S.mergeDraft.from || '', busy: !!S.mergeDraft.busy, datePick: S.mergeDraft.datePick || '' } : null),
+      mergedList: () => (S.data.merged || []).map(x => ({ id: x.id, title: x.title, tag: x.tag, env: mergeEnvelopeParse(x), photos: (x.photos || []).map(p => p && p.id) })),
+      dataSummary: () => ({ memories: (S.data.memories || []).map(x => ({ id: x.id, title: x.title, date: x.start_date || '', memo: x.memo, tag: x.tag, trip: memMemoParts(x.memo).tripId, mrg: mergeMetaOf(x) })), merged: (S.data.merged || []).map(x => ({ id: x.id, tag: x.tag, env: mergeEnvelopeParse(x) })), trips: (S.data.trips || []).map(x => ({ id: x.id, t: tripParse(x) })), subs: (S.data.subs || []).map(x => ({ id: x.id, s: subParse(x) })) }),
+      state: () => ({ modal: S.modal ? S.modal.type : '', modalId: S.modal ? (S.modal.id || '') : '', mergedRedirect: !!(S.modal && S.modal.mergedRedirect), mergeBusy, selMode: !!S.selMode, selKeys: (S.selKeys || []).slice(), selMergeIds: selMergeIds() }),
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {
