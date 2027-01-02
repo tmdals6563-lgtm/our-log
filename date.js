@@ -1755,11 +1755,12 @@
      · 연결만 해 두고 사진 소유 레코드가 아직 남아 있는 id 만 인정 — 사진이 삭제돼 옛 연결(유령 id)만 남은 경우는 뺀다(빈 칸·잘못된 📷 개수 방지).
      · 맛집(__place__)·일반 기록(__mem__) 카드 공통. 사진이 0장이면 빈 배열 → 카드가 기본 아이콘을 그대로 보여 준다. */
   function cardPhotoList(m) {
-    const list = recordPhotoList(m);
+    /* v116 — 합쳐진 기록(흡수된 기록)의 사진까지 포함해 카드 썸네일·사진 수가 비지 않게 */
+    const list = allPhotosForMemory(m);
     if (!list.length) return list;
     const have = new Set();
     const add = arr => { for (const x of (arr || [])) for (const ph of ((x && x.photos) || [])) if (ph && ph.id) have.add(ph.id); };
-    add(S.data.memories); add(S.data.places); add(S.data.trips); add(S.data.subs);
+    add(S.data.memories); add(S.data.places); add(S.data.trips); add(S.data.subs); add(S.data.merged);
     return list.filter(ph => ph && ph.id && have.has(ph.id));
   }
   /* v73 — 사진마다 모든 출처(세부 일정 · 연결 맛집·기록)를 모아 대표 배지 + '+N' 을 만든다.
@@ -1938,7 +1939,8 @@
     if (!m) return [];
     if (S.modal.type === 'trip-view') return tripGalleryOf(m, tripParse(m));
     if (S.modal.type === 'uni-view') return uniViewPhotosOf(uniViewKind(S.modal), m, null); // v80 — 통합 상세 사진 목록
-    if (S.modal.type === 'place-view' || S.modal.type === 'mem-view') return recordPhotoList(m);
+    if (S.modal.type === 'place-view') return recordPhotoList(m);
+    if (S.modal.type === 'mem-view') return allPhotosForMemory(m); // v116 — 합쳐진 기록 사진까지 같은 라이트박스 목록
     return (m.photos || []).map(ph => ({ id: ph.id, own: true }));
   }
   /* v72 — 💾 개별 사진 저장: 원본(1200px JPEG/PNG)을 기기에 바로 내려받는다 */
@@ -2384,7 +2386,7 @@
     let meta = '', time = '', phs = [];
     try {
       if (rec) {
-        phs = recordPhotoList(rec);
+        phs = isPlace ? recordPhotoList(rec) : allPhotosForMemory(rec); // v116 — 기록이면 합쳐진 기록 사진까지
         if (isPlace) {
           const pl = placeParse(rec);
           time = pl.time || ''; // v79 — 연결 맛집도 시간 저장 지원
@@ -3387,6 +3389,7 @@
   function uniViewPhotosOf(kind, rec, s) {
     if (!rec) return [];
     if (kind === 'sub') return subPhotosOf(rec, s || subParse(rec));
+    if (kind === 'mem') return allPhotosForMemory(rec); // v116 — 합쳐진 기록 사진까지
     return recordPhotoList(rec);
   }
   function uniViewInfo(v) {
@@ -3441,7 +3444,7 @@
       kind, rec, mx, stay: isStay, title: ttl, catLabel: mxi.label, catIcon: mxi.icon,
       done: uniViewDoneOf('mem', rec.id, v.tripId || ''), date: rec.start_date || '', time: mx.time || '', stayMin: null,
       placeName: rec.location || '', placeAddr: mm.placeAddr || '', mapHref, coords: co,
-      photos: recordPhotoList(rec), coverId: recordCoverPhotoId(rec),
+      photos: allPhotosForMemory(rec), coverId: recordCoverPhotoId(rec), // v116 — 합쳐진 기록 사진까지
       rating: mx.rating || 0, review: mx.review || '', revisit: mx.revisit || '',
       amount: mx.amount, memo: mm.memo || '',
       stayType: mx.stayType || '', checkIn: '', checkOut: mx.endTime || '',
@@ -3471,6 +3474,7 @@
     return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(zoomPhoto.id)}" alt="${esc(info.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
+        ${zoomPhoto.merged ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
         ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
         <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${canRelease ? `<button type="button" class="lb-tool lb-tool-release" data-act="trip-photo-release" data-trip-id="${esc(parentTripId)}" data-photo-id="${esc(zoomPhoto.id)}" id="trip-photo-release-btn" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="세부 일정에서 빼고 여행 전체 사진으로 옮깁니다">↩️ 여행 전체로</button>` : ''}</div>
         ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="${esc(kind)}" data-id="${esc(v.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
@@ -3610,7 +3614,7 @@
           </span>
         </div>
       </div>
-    </div></div>${zoom}${kind === 'mem' ? mergeLightboxHTML(rec) : ''}${commentPhotoLightboxHTML()}${qSheet}`;
+    </div></div>${zoom}${commentPhotoLightboxHTML()}${qSheet}`;
   }
   function openUniView(kind, id, tripId, from) {
     if (!id) return;
@@ -4506,7 +4510,6 @@
     // ② 사진 라이트박스 (v45: 맛집 상세 place-view · v59: 여행 상세 trip-view 여행 사진 갤러리도 같은 라이트박스를 쓴다 · v80: 통합 상세 uni-view)
     // ②-0 v109 — 📷 코멘트 사진 라이트박스가 열려 있으면 먼저 그것만 닫기
     if (S.modal && S.modal.cmZoom) { S.modal.cmZoom = null; renderModal(); return; }
-    if (S.modal && S.modal.mrgZoom) { S.modal.mrgZoom = null; renderModal(); return; } // v113 — 합쳐진 기록 사진 라이트박스
     if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) {
       if (S.modal.photoPick) { S.modal.photoPick = false; renderModal(); return; }
       S.modal.zoom = false; renderModal(); return;
@@ -10466,63 +10469,45 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       photos: (rec.photos || []).filter(p => p && p.id),
     };
   }
-  /* 블록별 표시 사진 — 기준 글 사진 및 앞 블록 사진과 중복 id 는 뺀다 */
-  function mergeDisplayPhotos(m) {
-    const seen = new Set(((m && m.photos) || []).map(p => p && p.id).filter(Boolean));
-    const out = {};
+  /* v116 — 🧷 합쳐진 기록의 사진까지 한 목록으로(기준 기록 사진 → 흡수된 기록 순서 · 중복 id 제거)
+     · 원본 레코드의 photos 배열·봉투는 건드리지 않는다 → 「↩️ 되돌리기」 하면 각 사진은 원래 자기 기록으로 그대로 돌아간다.
+     · 합쳐진 사진은 own:false · merged:true + ownerId/ownerAuthor/ownerDate/ownerDateLabel/ownerDateShort 메타만 붙인다
+       → ⭐ 대표 사진 지정 등 기준 기록의 사진 편집 대상(own)에서 자동으로 빠진다. */
+  function allPhotosForMemory(m) {
+    const out = recordPhotoList(m).map(ph => Object.assign({}, ph));
+    if (!m) return out;
+    const seen = new Set(out.map(ph => ph.id));
+    const baseDate = memoryDate(m) || '';
     for (const b of mergeBlocks(m)) {
       const info = mergedBlockInfo(b);
-      const list = [];
-      for (const p of info.photos) { if (!seen.has(p.id)) { seen.add(p.id); list.push(p.id); } }
-      out[b.id] = list;
+      const who = shownAuthor(info.author) || info.author || '기록';
+      const ds = info.date || '';
+      const shortLbl = TRIP_YMD_RE.test(ds) ? ((baseDate && baseDate.slice(0, 4) === ds.slice(0, 4)) ? `${Number(ds.slice(5, 7))}.${Number(ds.slice(8, 10))}(${dowKR(ds)})` : detailDateLabel(ds)) : '';
+      for (const ph of info.photos) {
+        if (!ph || !ph.id || seen.has(ph.id)) continue;
+        seen.add(ph.id);
+        out.push({ id: ph.id, own: false, merged: true, isMerged: true, ownerId: b.id, ownerAuthor: who, ownerDate: ds, ownerDateLabel: info.dateLabel || ds, ownerDateShort: shortLbl, ownerTitle: info.title || '' });
+      }
     }
     return out;
   }
   function mergeBlocksHTML(m) {
     const blocks = mergeBlocks(m);
     if (!blocks.length) return '';
-    const pmap = mergeDisplayPhotos(m);
+    /* v116 — 흡수된 기록의 사진은 상단 통합 사진 갤러리·라이트박스로 모았다 → 여기에는 글·메모·작성자 헤더만 */
     const items = blocks.map(b => {
       const i = mergedBlockInfo(b);
-      const pids = pmap[b.id] || [];
       const who = shownAuthor(i.author) || i.author || '기록';
-      const phs = pids.length ? `<div class="d-mb-photos">${pids.map((pid, idx) => `<button type="button" class="d-mb-photo" data-act="merge-photo-zoom" data-mid="${esc(b.id)}" data-idx="${idx}" id="merge-photo-${esc(b.id)}-${idx}" aria-label="${esc(who)} 사진 ${idx + 1} 크게 보기"><img data-photo="${esc(pid)}" data-thumb="1" alt="${esc(who)} 사진 ${idx + 1}" loading="lazy" decoding="async"></button>`).join('')}</div>` : '';
       const ttl = (i.title && i.title !== String(m.title || '')) ? `<span class="d-mb-title">${esc(i.title)}</span>` : '';
       return `<article class="d-mb-block" id="merge-block-${esc(b.id)}" data-merge-block="${esc(b.id)}">
           <div class="d-mb-head"><span class="d-mb-headtxt">[${esc(who)} · ${esc(i.dateLabel || '날짜 없음')}]</span>${ttl}</div>
           ${i.memo ? `<div class="d-mb-memo">${esc(i.memo)}</div>` : ''}
-          ${phs}
         </article>`;
     }).join('');
     return `<section class="d-merge-sec" id="merge-blocks" aria-label="합쳐진 기록 ${blocks.length}건">
         <div class="d-merge-bar"><span class="d-merge-bar-t">🧷 합쳐진 기록 <b>${blocks.length}건</b></span><button type="button" class="d-merge-undo" data-act="merge-undo" data-id="${esc(m.id)}" id="merge-undo-btn"${mergeBusy ? ' disabled' : ''}>↩️ 되돌리기</button></div>
         ${items}
       </section>`;
-  }
-  function mergeLightboxHTML(m) {
-    const z = S.modal && S.modal.mrgZoom;
-    if (!z || !z.mid) return '';
-    const base = (S.data.memories || []).find(x => x.id === (z.refId || m.id)) || m;
-    const ids = mergeDisplayPhotos(base)[z.mid] || [];
-    if (!ids.length) return '';
-    const idx = Math.max(0, Math.min(Number(z.idx) || 0, ids.length - 1));
-    const pid = ids[idx];
-    const b = mergedById(z.mid);
-    const info = b ? mergedBlockInfo(b) : null;
-    return `<div class="d-lightbox d-mrg-lightbox" id="merge-photo-lightbox" data-act="merge-zoom-close" role="dialog" aria-modal="true" aria-label="합쳐진 기록 사진 크게 보기">
-        <button type="button" class="lb-close" data-act="merge-zoom-close" aria-label="크게 보기 닫기" id="merge-photo-close-btn">✕</button>
-        <div class="lb-stage" data-act="noop"><img data-photo="${esc(pid)}" alt="${esc(info ? info.author : '')} 사진 ${idx + 1} 크게 보기" id="merge-lightbox-img" decoding="async"></div>
-        ${ids.length > 1 ? `<button type="button" class="lb-nav prev" data-act="merge-photo-prev" aria-label="이전 사진" id="merge-photo-prev-btn">‹</button><button type="button" class="lb-nav next" data-act="merge-photo-next" aria-label="다음 사진" id="merge-photo-next-btn">›</button><span class="lb-counter" id="merge-photo-counter">${idx + 1} / ${ids.length}</span>` : ''}
-        <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(pid)}" data-idx="${idx}" id="merge-lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
-      </div>`;
-  }
-  function mergeStepPhoto(dir) {
-    const z = S.modal && S.modal.mrgZoom; if (!z) return;
-    const base = (S.data.memories || []).find(x => x.id === (z.refId || z.mid)); if (!base) return;
-    const ids = mergeDisplayPhotos(base)[z.mid] || [];
-    if (ids.length < 2) return;
-    z.idx = (Number(z.idx || 0) + dir + ids.length) % ids.length;
-    renderModal();
   }
 
   /* ── 합치기 후보·미리보기·실행 ── */
@@ -10736,7 +10721,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       baseId = b0.id; picked = {}; picked[b0.id] = true;
     } else return;
     const prev = S.modal;
-    const back = (o.from === 'detail' && prev && (prev.type === 'mem-view' || prev.type === 'uni-view')) ? Object.assign({}, prev, { zoom: false, mrgZoom: null }) : null;
+    const back = (o.from === 'detail' && prev && (prev.type === 'mem-view' || prev.type === 'uni-view')) ? Object.assign({}, prev, { zoom: false }) : null;
     S.mergeDraft = { baseId, picked, step: 'select', query: '', showAll: false, groupKey, from: o.from || '', busy: false, datePick: '' };
     dvMenuClose();
     S.modal = { type: 'merge', back };
@@ -11577,7 +11562,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     /* v113 — 🧷 합치기 모달을 닫으면 열기 전 상세(있으면)로 복귀 */
     if (S.modal && S.modal.type === 'merge') {
       if (mergeBusy) return;
-      const back = S.modal.back ? Object.assign({}, S.modal.back, { zoom: false, mrgZoom: null }) : null;
+      const back = S.modal.back ? Object.assign({}, S.modal.back, { zoom: false }) : null;
       S.mergeDraft = null;
       S.modal = back;
       histLastKey = '';
@@ -11986,7 +11971,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     (S.data.memories || []).forEach(m => {
       const c = placeRecordCoords(m); if (!c) return;
       const rt = recordTypeOf(m);
-      out.push({ id: m.id, lat: c.lat, lng: c.lng, kind: rt === '맛집' ? 'food' : rt === '카페' ? 'cafe' : rt === '여행' ? 'trip' : 'daily', title: m.title || '기록', date: memoryDate(m), photos: recordPhotoList(m).map(p => p.id) });
+      out.push({ id: m.id, lat: c.lat, lng: c.lng, kind: rt === '맛집' ? 'food' : rt === '카페' ? 'cafe' : rt === '여행' ? 'trip' : 'daily', title: m.title || '기록', date: memoryDate(m), photos: allPhotosForMemory(m).map(p => p.id) }); // v116 — 합쳐진 사진까지
     });
     (S.data.places || []).forEach(m => {
       const c = placeRecordCoords(m); if (!c) return;
@@ -12117,7 +12102,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const main = mainDday ? mainDday() : null;
     return {
       today: todayKST(), ddayStart: (main && main.start_date) || '',
-      memories: (d.memories || []).map(m => ({ date: memoryDate(m), title: m.title, photos: recordPhotoList(m).map(p => p.id), rating: (memExtra(m) || {}).rating || 0, sido: m.sido, sigungu: m.sigungu, region: m.location })),
+      memories: (d.memories || []).map(m => ({ date: memoryDate(m), title: m.title, photos: allPhotosForMemory(m).map(p => p.id), rating: (memExtra(m) || {}).rating || 0, sido: m.sido, sigungu: m.sigungu, region: m.location })),
       trips: (d.trips || []).map(m => { const t = tripParse(m); let c = 0; try { c = (tripCostTotal(m.id) || {}).total || 0; } catch (e) { } return { date: t.start || m.start_date || (m.created_at ? dateKey(m.created_at) : ''), title: m.title, photos: (m.photos || []).map(p => p && p.id).filter(Boolean), coverId: tripCoverPhotoId(m, t) || '', cost: c, sido: m.sido, sigungu: m.sigungu, region: t.region }; }),
       places: (d.places || []).map(m => { const p = placeParse(m); return { date: m.start_date || (m.created_at ? dateKey(m.created_at) : ''), title: m.title, photos: recordPhotoList(m).map(x => x.id), rating: placeRating(m), want: p.status === 'want', sido: m.sido, sigungu: m.sigungu }; }),
       subs: (d.subs || []).map(m => { const s = subParse(m); return { date: s.date || '', title: s.title, photos: (m.photos || []).map(p => p && p.id).filter(Boolean), sido: s.sido, sigungu: s.sigungu }; }),
@@ -14900,7 +14885,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const n = photos.length;
     const tile = (ph, i) => {
       const isCover = !!(ph.own && ph.id === coverId);
-      const btn = `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}" data-act="photo-zoom" data-idx="${i}" id="${esc(o.idPrefix)}-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''} 크게 보기"><img data-photo="${esc(ph.id)}"${(n === 1 || isCover) ? '' : ' data-thumb="1"'} alt="${esc(o.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}</button>`;
+      const btn = `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}${ph.merged ? ' is-merged' : ''}" data-act="photo-zoom" data-idx="${i}" id="${esc(o.idPrefix)}-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''} 크게 보기"><img data-photo="${esc(ph.id)}"${(n === 1 || isCover) ? '' : ' data-thumb="1"'} alt="${esc(o.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}</button>`;
       if (!o.canRelPhotos) return btn;
       return `<div class="d-pv-photo-wrap" data-photo-wrap="${esc(ph.id)}">${btn}<button type="button" class="d-pv-photo-rel" data-act="trip-photo-release" data-trip-id="${esc(o.subTripId || '')}" data-photo-id="${esc(ph.id)}" id="uni-photo-rel-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1} 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로">↩️</button></div>`;
     };
@@ -15114,7 +15099,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
      헤더 1줄(제목 + ☆ + ⋯ + ✕) → 메타 1줄(카테고리·작성자·날짜·날씨) + 📍주소 1줄 → 사진(1장 크게 / 슬라이드)
      → 컴팩트 지도 → 한줄평 → 메모 → 버튼 한 줄(여행에 넣기 | ＋ 세부 기록) → 코멘트 → 푸터(♥ · 수정) */
   function memViewModalHTML(m) {
-    const photos = recordPhotoList(m); // v72 — 소유 사진 + 연결된 참조 사진 · v78 — ⭐ 대표 사진(cover_id) 우선 순서
+    const photos = allPhotosForMemory(m); // v116 — 소유·참조 사진 + 합쳐진 기록의 사진까지 한곳에
     const coverId = recordCoverPhotoId(m); // v78 — ⭐ 대표 사진(지정 없으면 첫 번째 사진)
     const zoomIdx = Math.max(0, Math.min((S.modal && S.modal.photoIdx) || 0, photos.length - 1));
     const zoomPhoto = photos[zoomIdx] || null;
@@ -15164,6 +15149,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
+          ${zoomPhoto.merged ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
           <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
           ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="mem" data-id="${esc(m.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
@@ -15214,7 +15200,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           </span>
         </div>
       </div>
-    </div></div>${zoom}${mergeLightboxHTML(m)}${commentPhotoLightboxHTML()}`;
+    </div></div>${zoom}${commentPhotoLightboxHTML()}`;
   }
   /* ═══════════════ v67 — 기록·맛집 완전 통합 입력 폼(mem-edit)
      · 기본 뷰 = ⚡ 빠른 기록(유형 칩 + 사진 + 별점(선택) + 한줄평(선택) + 저장) — 3초 등록
@@ -20847,16 +20833,6 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'merge-back-select': { if (S.mergeDraft && !S.mergeDraft.busy) { S.mergeDraft.step = 'select'; renderModalKeepScroll(); } break; }
       case 'merge-confirm': { await runMergeConfirm(); break; }
       case 'merge-undo': { await undoMerge(el.dataset.id || ''); break; }
-      case 'merge-photo-zoom': {
-        if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'uni-view')) {
-          S.modal.mrgZoom = { mid: el.dataset.mid || '', idx: Number(el.dataset.idx) || 0, refId: S.modal.id };
-          renderModal();
-        }
-        break;
-      }
-      case 'merge-photo-prev': { mergeStepPhoto(-1); break; }
-      case 'merge-photo-next': { mergeStepPhoto(1); break; }
-      case 'merge-zoom-close': { if (S.modal && S.modal.mrgZoom) { S.modal.mrgZoom = null; renderModal(); } break; }
       case 'mem-open': {
         let id = el.dataset.id;
         closeDraftCleanup();
@@ -21991,9 +21967,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (ev.key === 'Escape' && S.modal) {
       if (S.modal.type === 'user-select') return;
       if (S.modal.cmZoom) { cmCloseCommentPhoto(); return; } // v109 — 📷 코멘트 사진 라이트박스
-      if (S.modal.mrgZoom) { S.modal.mrgZoom = null; renderModal(); return; } // v113 — 합쳐진 기록 사진 라이트박스
       if (commentBusy) return; // v109 — 코멘트 사진 저장 중
-      if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view') && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
+      if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
     }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches && ev.target.matches('[data-act][role="button"], [data-act][role="checkbox"]')) {
@@ -22004,11 +21979,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (ev.key === 'ArrowRight') cmStepCommentPhoto(1);
       return;
     }
-    if (S.modal && S.modal.mrgZoom) { // v113 — 합쳐진 기록 사진 라이트박스 좌우 넘김
-      if (ev.key === 'ArrowLeft') { mergeStepPhoto(-1); return; }
-      if (ev.key === 'ArrowRight') { mergeStepPhoto(1); return; }
-    }
-    if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view')) {
+    if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view')) {
       if (ev.key === 'ArrowLeft') stepPhoto(-1);
       if (ev.key === 'ArrowRight') stepPhoto(1);
     }
@@ -22032,7 +22003,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!target || !target.closest) return null;
     if (target.closest('.lb-close, .lb-nav, .lb-counter, .lb-tools, .lb-pick, .lb-cover, .lb-del')) return null;
     const lb = target.closest('#photo-lightbox .lb-stage');
-    if (lb && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view') && S.modal.zoom) {
+    if (lb && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) {
       const n = modalPhotoList().length;
       return n >= 2 ? { kind: 'lightbox', el: lb, img: lb.querySelector('#lightbox-img'), n } : null;
     }
@@ -22615,8 +22586,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     /* v113 — 🧷 기록 합치기 · 되돌리기 · 여행 연결 이동 검증용 훅(읽기 전용 + 동작 확인용) */
     window.__ourlogV113 = {
       mergeEnvelopeParse, mergeEnvelopeEncode, mergeMetaOf, resolveMergedMemId, commentsForMerged, mergeBlocks, mergedBlockInfo,
-      mergeBlocksHTML, mergeDisplayPhotos, mergeLightboxHTML, mergeCandidateRecords, mergeCandidateRowsHTML, mergePlan, mergeModalHTML, mergePreviewHTML,
-      openMergeModal, mergeToggle, mergeSetBase, runMergeConfirm, undoMerge, executeMerge, mergeRecordPayload, mergeStepPhoto, commentsFor,
+      mergeBlocksHTML, allPhotosForMemory, mergeCandidateRecords, mergeCandidateRowsHTML, mergePlan, mergeModalHTML, mergePreviewHTML,
+      openMergeModal, mergeToggle, mergeSetBase, runMergeConfirm, undoMerge, executeMerge, mergeRecordPayload, commentsFor,
       mergeDraft: () => (S.mergeDraft ? { baseId: S.mergeDraft.baseId, picked: Object.keys(S.mergeDraft.picked || {}).filter(k => S.mergeDraft.picked[k]), step: S.mergeDraft.step, query: S.mergeDraft.query || '', showAll: !!S.mergeDraft.showAll, groupKey: S.mergeDraft.groupKey || '', busy: !!S.mergeDraft.busy } : null),
       mergedList: () => (S.data.merged || []).map(x => ({ id: x.id, title: x.title, tag: x.tag, env: mergeEnvelopeParse(x), photos: (x.photos || []).map(p => p && p.id) })),
       dataSummary: () => ({ memories: (S.data.memories || []).map(x => ({ id: x.id, title: x.title, memo: x.memo, tag: x.tag, trip: memMemoParts(x.memo).tripId, mrg: mergeMetaOf(x) })), merged: (S.data.merged || []).map(x => ({ id: x.id, tag: x.tag, env: mergeEnvelopeParse(x) })), trips: (S.data.trips || []).map(x => ({ id: x.id, t: tripParse(x) })), subs: (S.data.subs || []).map(x => ({ id: x.id, s: subParse(x) })) }),
@@ -22631,6 +22602,15 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       mergedList: () => (S.data.merged || []).map(x => ({ id: x.id, title: x.title, tag: x.tag, env: mergeEnvelopeParse(x), photos: (x.photos || []).map(p => p && p.id) })),
       dataSummary: () => ({ memories: (S.data.memories || []).map(x => ({ id: x.id, title: x.title, date: x.start_date || '', memo: x.memo, tag: x.tag, trip: memMemoParts(x.memo).tripId, mrg: mergeMetaOf(x) })), merged: (S.data.merged || []).map(x => ({ id: x.id, tag: x.tag, env: mergeEnvelopeParse(x) })), trips: (S.data.trips || []).map(x => ({ id: x.id, t: tripParse(x) })), subs: (S.data.subs || []).map(x => ({ id: x.id, s: subParse(x) })) }),
       state: () => ({ modal: S.modal ? S.modal.type : '', modalId: S.modal ? (S.modal.id || '') : '', mergedRedirect: !!(S.modal && S.modal.mergedRedirect), mergeBusy, selMode: !!S.selMode, selKeys: (S.selKeys || []).slice(), selMergeIds: selMergeIds() }),
+    };
+    /* v116 — 🧷 합쳐진 기록 사진 통합(통합 갤러리·라이트박스·카드 썸네일) 검증용 훅 */
+    window.__ourlogV116 = {
+      allPhotosForMemory, modalPhotoList, cardPhotoList, detailPhotosHTML, memViewModalHTML, uniDetailModalHTML,
+      mergeBlocksHTML, mergeBlocks, mergedBlockInfo, recordPhotoList,
+      photosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? allPhotosForMemory(m).map(ph => Object.assign({}, ph)) : []; },
+      cardPhotosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? cardPhotoList(m).map(ph => ph.id) : []; },
+      modalPhotos: () => modalPhotoList().map(ph => ({ id: ph.id, own: !!ph.own, merged: !!ph.merged, ownerId: ph.ownerId || '' })),
+      modal: () => (S.modal ? Object.assign({}, S.modal) : null),
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {
@@ -22694,6 +22674,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       memoryDate, recordTypeOf, tripParse, subParse, subPhotosOf,
       tripOwnPhotoIds, // v81 — 앨범에서도 세부 일정→여행 전체로 돌린 사진 포함
       recordCoverId: recordCoverPhotoId, // v78 — 앨범에서도 ⭐ 대표 사진(cover_id) 우선
+      mergeBaseId: rec => { try { return resolveMergedMemId(rec && rec.id) || (mergeEnvelopeParse(rec).mergedInto || ''); } catch (e) { return ''; } }, // v116 — 합쳐진 기록 사진을 기준 기록에 모아 보여 주기
       shortDate, fullDateLabel,
     });
   }

@@ -72,6 +72,16 @@
       const dt = HOST.memoryDate(m);
       for (const pid of photoIdsOf(m)) push(pid, 'mem', m.id, m.title, dt, tp);
     }
+    /* 1-b) v116 — 합쳐져 숨은 기록(merged)의 사진은 기준 기록의 사진으로 모아 담는다(중복 id 는 push 가 자동 제외) */
+    for (const mm of (d.merged || [])) {
+      let baseId = '';
+      try { baseId = (HOST && typeof HOST.mergeBaseId === 'function') ? HOST.mergeBaseId(mm) : ''; } catch (e) { baseId = ''; }
+      const base = baseId ? (d.memories || []).find(x => x.id === baseId) : null;
+      if (!base) continue;
+      const tp = albumTypeOf(HOST.recordTypeOf(base));
+      const dt = HOST.memoryDate(base);
+      for (const pid of photoIdsOf(mm)) push(pid, 'mem', base.id, base.title, dt, tp);
+    }
     /* 2) 맛집·카페(__place__) — 소유 사진 */
     for (const m of (d.places || [])) {
       const tp = albumTypeOf(HOST.recordTypeOf(m));

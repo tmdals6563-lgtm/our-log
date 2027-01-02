@@ -5240,11 +5240,6 @@ html[data-theme="dark"] .d-mb-block{border-color:#2a3542;background:#161d26}
 html[data-theme="dark"] .d-mb-headtxt{color:#ffb3c1}
 .d-mb-title{font-size:12px;font-weight:800;color:var(--text);line-height:1.35;overflow-wrap:anywhere}
 .d-mb-memo{margin-top:5px;font-size:13px;line-height:1.55;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
-.d-mb-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:7px}
-.d-mb-photo{position:relative;display:block;width:100%;aspect-ratio:1/1;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--gray);cursor:pointer;-webkit-tap-highlight-color:transparent}
-.d-mb-photo img{width:100%;height:100%;object-fit:cover;display:block}
-.d-mb-photo:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
-@media (max-width:359px){.d-mb-photos{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ── 댓글 출처 칩 (합쳐진 기록에서 모인 코멘트) ── */
 .d-cm-src{display:inline-flex;align-items:center;min-width:0;padding:1px 6px;border-radius:6px;background:var(--rose-weak);color:var(--rose-text);font-size:10.5px;font-weight:800;line-height:1.4;letter-spacing:-.01em;overflow-wrap:anywhere}
