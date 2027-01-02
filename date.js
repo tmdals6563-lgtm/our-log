@@ -564,6 +564,22 @@
        · tripId 가 있으면 날짜와 상관없이 그 여행에만 포함(명시 연결)
        · tripId 가 없으면 여행 기간(start~end)에 날짜가 걸치면 자동 연결
        · tripEx 에 있는 여행 id 에서는 자동 연결되지 않는다(연결 해제) */
+  /* v119 — 📝 사진 설명(pcaps): 사진 id → 설명(최대 120자). _mem 봉투의 선택 키로만 저장(DB 스키마·RPC 무변경) */
+  const MEM_CAP_MAX = 120, MEM_CAP_KEYS = 80;
+  function memCaptionNormText(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, MEM_CAP_MAX); }
+  function memCaptionCleanMap(o) {
+    const out = {};
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+    let n = 0;
+    for (const k of Object.keys(o)) {
+      if (n >= MEM_CAP_KEYS) break;
+      const key = String(k || '').trim();
+      if (!key || key.length > 80) continue;
+      const v = memCaptionNormText(o[k]);
+      if (v) { out[key] = v; n++; }
+    }
+    return out;
+  }
   function memMemoParts(raw) {
     const s = String(raw == null ? '' : raw);
     const t = s.trim();
@@ -587,11 +603,12 @@
             coverId: (typeof o.cover_id === 'string' && o.cover_id.trim()) ? o.cover_id.trim() : '',
             photoOrder: Array.isArray(o.photo_order) ? o.photo_order.filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60) : [],
             amount: (isFinite(am) && am > 0) ? Math.min(999999999, am) : 0, endTime: etm, bookingNo: bn, bookingUrl: bu, stayType: st,
+            pcaps: memCaptionCleanMap(o.pcaps), // v119 — 📝 사진 설명(photoId → 설명)
             mrg: (o.mrg && typeof o.mrg === 'object' && !Array.isArray(o.mrg) && Array.isArray(o.mrg.ids)) ? o.mrg : null };
         }
       } catch (e) { }
     }
-    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '', photoOrder: [], amount: 0, endTime: '', bookingNo: '', bookingUrl: '', stayType: '', mrg: null };
+    return { memo: s, tripId: '', tripEx: [], pin: false, placeAddr: '', cat: '', rating: 0, review: '', revisit: '', time: '', coverId: '', photoOrder: [], amount: 0, endTime: '', bookingNo: '', bookingUrl: '', stayType: '', pcaps: {}, mrg: null };
   }
   function memMemoEncode(memo, tripId, tripEx, pin, placeAddr, ex) { // v52: 5번째 인자 placeAddr — 선택 키 · v67: 6번째 ex {cat,rating,review,revisit,time}
     const text = String(memo == null ? '' : memo).trim();
@@ -618,7 +635,10 @@
     const photoOrder = (Array.isArray(e.photoOrder) ? e.photoOrder : []).filter(x => typeof x === 'string' && x).filter((x, i, a) => a.indexOf(x) === i).slice(0, 60);
     // v113 — 🧷 합치기 메타(선택 키 · 있을 때만): 되돌리기용 ids·ops·prevTrip·reparent·subs
     const mrg = (e.mrg && typeof e.mrg === 'object' && !Array.isArray(e.mrg) && Array.isArray(e.mrg.ids) && e.mrg.ids.length) ? e.mrg : null;
-    const hasExtra = !!(cat || rating || review || revisit || time || coverId || amount || endTime || bookingNo || bookingUrl || stayType || photoOrder.length || mrg);
+    // v119 — 📝 사진 설명(선택 키 · 있을 때만)
+    const pcaps = memCaptionCleanMap(e.pcaps);
+    const hasPcaps = Object.keys(pcaps).length > 0;
+    const hasExtra = !!(cat || rating || review || revisit || time || coverId || amount || endTime || bookingNo || bookingUrl || stayType || photoOrder.length || mrg || hasPcaps);
     if (!tid && !exIds.length && !pinned && !pa && !hasExtra) return text; // v50: pin 해제·주소 없음 → 평문으로 복귀
     const o = { _mem: 1, memo: text };
     if (tid) o.tripId = tid;
@@ -638,6 +658,7 @@
     if (bookingUrl) o.bookingUrl = bookingUrl;
     if (stayType) o.stayType = stayType;
     if (mrg) o.mrg = mrg; // v113 — 합치기 메타(되돌리기)
+    if (hasPcaps) o.pcaps = pcaps; // v119 — 📝 사진 설명(photoId → 설명)
     return JSON.stringify(o);
   }
   /* v67 — 통합 기록 유형/별점/한줄평/재방문 공통 헬퍼 (기록·맛집 모두 같은 칩으로 보여 준다) */
@@ -694,7 +715,7 @@
   }
   function memExtraOfParts(mm) {
     const p = mm || {};
-    return { cat: p.cat || '', rating: p.rating || 0, review: p.review || '', revisit: p.revisit || '', time: p.time || '', coverId: p.coverId || '', amount: p.amount || 0, endTime: p.endTime || '', bookingNo: p.bookingNo || '', bookingUrl: p.bookingUrl || '', stayType: p.stayType || '', mrg: p.mrg || null };
+    return { cat: p.cat || '', rating: p.rating || 0, review: p.review || '', revisit: p.revisit || '', time: p.time || '', coverId: p.coverId || '', amount: p.amount || 0, endTime: p.endTime || '', bookingNo: p.bookingNo || '', bookingUrl: p.bookingUrl || '', stayType: p.stayType || '', pcaps: p.pcaps || {}, mrg: p.mrg || null };
   }
   /* 타임라인 유형 분류 — __place__ 도 통합 맛집/카페 유형으로 자연스럽게 분류(DB 수정 없음) */
   function recordTypeOf(m) {
@@ -3472,12 +3493,12 @@
     /* v81 — 세부 일정 상세의 사진이면 「↩️ 여행 전체로」 (부모가 여행일 때만) */
     const parentTripId = kind === 'sub' ? String((info.s && info.s.parentId) || '') : '';
     const canRelease = kind === 'sub' && !!parentTripId && (S.data.trips || []).some(x => x.id === parentTripId);
-    return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+    return `<div class="d-lightbox${kind === 'mem' && memPhotoCaption(info.rec, zoomPhoto.id) ? ' has-cap' : ''}" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(zoomPhoto.id)}" alt="${esc(info.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
         ${zoomAdded ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(shownAuthor(zoomPhoto.ownerAuthor) || zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
         ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
-        <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${canRelease ? `<button type="button" class="lb-tool lb-tool-release" data-act="trip-photo-release" data-trip-id="${esc(parentTripId)}" data-photo-id="${esc(zoomPhoto.id)}" id="trip-photo-release-btn" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="세부 일정에서 빼고 여행 전체 사진으로 옮깁니다">↩️ 여행 전체로</button>` : ''}</div>
+        <div class="lb-tools" data-act="noop">${kind === 'mem' ? lbCaptionBoxHTML(memPhotoCaption(info.rec, zoomPhoto.id)) : ''}<button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${canRelease ? `<button type="button" class="lb-tool lb-tool-release" data-act="trip-photo-release" data-trip-id="${esc(parentTripId)}" data-photo-id="${esc(zoomPhoto.id)}" id="trip-photo-release-btn" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="세부 일정에서 빼고 여행 전체 사진으로 옮깁니다">↩️ 여행 전체로</button>` : ''}${lbZoomToolsHTML()}</div>
         ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="${esc(kind)}" data-id="${esc(v.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
       </div>`;
   }
@@ -3536,7 +3557,7 @@
 
     /* ③ 사진 슬라이드 (1장 크게 / 여러 장 옆으로 넘기기 · 라이트박스 · 대표 사진 · 여행 전체로) */
     const canRelPhotos = kind === 'sub' && !!subTripId && (S.data.trips || []).some(x => x.id === subTripId);
-    const photosHtml = detailPhotosHTML({ photos, title: info.title, coverId: info.coverId, sectionId: 'uni-view-photos', idPrefix: 'uni-photo', canRelPhotos, subTripId });
+    const photosHtml = detailPhotosHTML({ photos, title: info.title, coverId: info.coverId, sectionId: 'uni-view-photos', idPrefix: 'uni-photo', canRelPhotos, subTripId, captions: kind === 'mem' ? (memMemoParts(rec.memo).pcaps || {}) : null });
 
     /* ④ 컴팩트 카카오 미니 지도 — 저장 좌표 즉시 · 좌표가 없으면 주소/장소명 지오코딩(실패 시 주소+카카오맵 링크 폴백) */
     const overseas = !!(rec && rec.sido === OVERSEAS);
@@ -9174,6 +9195,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           <button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(ph.id)}" data-idx="${idx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>
           ${canPick ? `<button type="button" class="lb-tool${S.modal.photoPick ? ' on' : ''}" data-act="trip-photo-pick" data-photo-id="${esc(ph.id)}" id="trip-photo-pick-btn" aria-pressed="${!!S.modal.photoPick}">📅 일정에 넣기</button>` : ''}
           ${relInfo.can ? `<button type="button" class="lb-tool lb-tool-release" data-act="trip-photo-release" data-trip-id="${esc(m.id)}" data-photo-id="${esc(ph.id)}" id="trip-photo-release-btn" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="세부 일정과의 연결을 풀고 여행 전체 사진으로 옮깁니다">↩️ 여행 전체로</button>` : ''}
+          ${lbZoomToolsHTML()}
         </div>
         ${tripPhotoPickHTML(m)}
         ${own ? `<button type="button" class="lb-cover${isCover ? ' on' : ''}" data-act="trip-cover-set" data-id="${esc(m.id)}" data-photo-id="${esc(ph.id)}" id="trip-cover-lightbox-btn" aria-pressed="${isCover}">${isCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>
@@ -10515,6 +10537,30 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
     }
     return out;
+  }
+  /* ═══════════════ v119 — 📝 사진 설명(캡션) · 🔍 사진 확대(줌/패닝) UI 조각 ═══════════════
+     · 설명 저장: 현재 보고 있는 기록의 _mem 봉투 선택 키 pcaps(photoId → 설명) — DB 스키마·RPC 무변경.
+     · 라이트박스 하단(💾 저장 버튼 위)에 다크 반투명 바로 붙는다. 설명이 없으면 작은 「✏️ 설명」 버튼만 둔다(UI 문구 최소화). */
+  function memPhotoCaption(m, photoId) { return (m && photoId) ? (memMemoParts(m.memo).pcaps[String(photoId)] || '') : ''; }
+  function lbZoomToolsHTML() {
+    return `<span class="lb-zoom" role="group" aria-label="사진 확대">` +
+      `<button type="button" class="lb-tool lb-zoom-btn lb-zoom-out" data-act="photo-zoom-out" id="lb-zoom-out" aria-label="축소" title="축소" hidden>−</button>` +
+      `<button type="button" class="lb-tool lb-zoom-btn lb-zoom-toggle" data-act="photo-zoom-toggle" id="lb-zoom-toggle" aria-label="사진 확대" title="확대">🔍</button>` +
+      `<button type="button" class="lb-tool lb-zoom-btn lb-zoom-label" data-act="photo-zoom-reset" id="lb-zoom-label" aria-label="원래 크기로" title="원래 크기로" hidden>2.5x</button>` +
+      `<button type="button" class="lb-tool lb-zoom-btn lb-zoom-in" data-act="photo-zoom-in" id="lb-zoom-in" aria-label="더 확대" title="더 확대" hidden>+</button>` +
+      `</span>`;
+  }
+  function lbCaptionViewHTML(cap) {
+    const t = String(cap || '');
+    if (t) return `<span class="lb-cap-text" id="lightbox-cap-text">${esc(t)}</span><button type="button" class="lb-cap-edit" data-act="photo-cap-edit" id="lightbox-cap-edit" aria-label="사진 설명 수정" title="설명 수정">✏️</button>`;
+    return `<button type="button" class="lb-cap-add" data-act="photo-cap-edit" id="lightbox-cap-add" aria-label="사진 설명 남기기">✏️ 설명</button>`;
+  }
+  function lbCaptionEditHTML(val) {
+    return `<input type="text" class="lb-cap-input" id="lightbox-cap-input" maxlength="120" placeholder="설명" aria-label="사진 설명" autocomplete="off" enterkeyhint="done" value="${esc(String(val || ''))}"><button type="button" class="lb-cap-save" data-act="photo-cap-save" id="lightbox-cap-save">저장</button><button type="button" class="lb-cap-cancel" data-act="photo-cap-cancel" id="lightbox-cap-cancel">취소</button>`;
+  }
+  function lbCaptionBoxHTML(cap) {
+    const t = String(cap || '');
+    return `<div class="lb-caption${t ? '' : ' is-empty'}" data-act="noop" id="lightbox-caption">${lbCaptionViewHTML(t)}</div>`;
   }
   function mergeBlocksHTML(m) {
     const blocks = mergeBlocks(m);
@@ -12445,7 +12491,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const v76Key = S.modal ? (S.modal.type + ':' + String(S.modal.id || '')) : '';
     lastRenderedModalKey = v76Key;
     /* v118 — 라이트박스가 열려 있으면 직전·직후 사진을 미리 받아 디코딩해 둔다 */
-    try { if (html && S.modal && (S.modal.zoom || S.modal.cmZoom) && root.querySelector('.d-lightbox')) preloadLightboxAround(); } catch (e) { }
+    try { if (html && S.modal && (S.modal.zoom || S.modal.cmZoom) && root.querySelector('.d-lightbox')) { lbZoomReset(); preloadLightboxAround(); } } catch (e) { }
     if (S.modal && S.modal.type === 'trip-view' && v76PrevKey !== v76Key) {
       tripScrollScheduleRestore();
     } else if (S.modal && S.modal.type === 'trip-view' && v76PrevST > 0 && typeof requestAnimationFrame === 'function') {
@@ -14918,7 +14964,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       /* v117 — 합쳐지거나 댓글로 추가된 사진만 누가 추가했는지 작은 칩으로 표시(기준 글 원래 사진은 표시 없음) */
       const added = !!(ph.isAdded || ph.merged || ph.comment);
       const byTxt = added ? (shownAuthor(ph.ownerAuthor) || ph.ownerAuthor || '기록') : '';
-      const btn = `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}${ph.merged ? ' is-merged' : ''}${ph.comment ? ' is-comment' : ''}${added ? ' is-added' : ''}" data-act="photo-zoom" data-idx="${i}" id="${esc(o.idPrefix)}-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''}${added ? ` ${esc(byTxt)} 추가` : ''} 크게 보기"><img data-photo="${esc(ph.id)}"${(n === 1 || isCover) ? '' : ' data-thumb="1"'} alt="${esc(o.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}${added ? `<span class="d-pv-photo-by">${esc(byTxt)}</span>` : ''}</button>`;
+      /* v119 — 📝 설명이 있는 사진만 타일 하단에 1줄 말줄임 표시(설명 없는 사진은 아무것도 표시하지 않음) */
+      const cap = String(((o.captions && typeof o.captions === 'object') ? o.captions : {})[ph.id] || '').trim();
+      const btn = `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}${ph.merged ? ' is-merged' : ''}${ph.comment ? ' is-comment' : ''}${added ? ' is-added' : ''}${cap ? ' has-cap' : ''}" data-act="photo-zoom" data-idx="${i}" data-photo-id="${esc(ph.id)}" id="${esc(o.idPrefix)}-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''}${added ? ` ${esc(byTxt)} 추가` : ''} 크게 보기"><img data-photo="${esc(ph.id)}"${(n === 1 || isCover) ? '' : ' data-thumb="1"'} alt="${esc(o.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}${added ? `<span class="d-pv-photo-by">${esc(byTxt)}</span>` : ''}${cap ? `<span class="d-pv-photo-cap">${esc(cap)}</span>` : ''}</button>`;
       if (!o.canRelPhotos) return btn;
       return `<div class="d-pv-photo-wrap" data-photo-wrap="${esc(ph.id)}">${btn}<button type="button" class="d-pv-photo-rel" data-act="trip-photo-release" data-trip-id="${esc(o.subTripId || '')}" data-photo-id="${esc(ph.id)}" id="uni-photo-rel-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1} 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로">↩️</button></div>`;
     };
@@ -14967,7 +15015,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
-          <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+          <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${lbZoomToolsHTML()}</div>
           ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="place" data-id="${esc(m.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
         </div>`
       : '';
@@ -15076,7 +15124,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <button type="button" class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기" id="comment-photo-close-btn">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(pid)}" alt="${esc(who)} 코멘트 사진 ${idx + 1} 크게 보기" id="comment-lightbox-img" decoding="async"></div>
         ${ids.length > 1 ? `<button type="button" class="lb-nav prev" data-act="comment-photo-prev" aria-label="이전 사진" id="comment-photo-prev-btn">‹</button><button type="button" class="lb-nav next" data-act="comment-photo-next" aria-label="다음 사진" id="comment-photo-next-btn">›</button><span class="lb-counter" id="comment-photo-counter">${idx + 1} / ${ids.length}</span>` : ''}
-        <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(pid)}" data-idx="${idx}" id="comment-lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+        <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(pid)}" data-idx="${idx}" id="comment-lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${lbZoomToolsHTML()}</div>
       </div>`;
   }
   function memCommentsHTML(m, cmts, opts) {
@@ -15186,12 +15234,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const zoomCover = !!(zoomPhoto && zoomPhoto.own && zoomPhoto.id === coverId);
     const zoomAdded = !!(zoomPhoto && (zoomPhoto.isAdded || zoomPhoto.merged || zoomPhoto.comment)); // v117 — 합친·댓글 사진만 출처 칩
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
-      ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+      ? `<div class="d-lightbox${memPhotoCaption(m, zoomPhoto.id) ? ' has-cap' : ''}" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
           ${zoomAdded ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(shownAuthor(zoomPhoto.ownerAuthor) || zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
-          <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
+          <div class="lb-tools" data-act="noop">${lbCaptionBoxHTML(memPhotoCaption(m, zoomPhoto.id))}<button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${lbZoomToolsHTML()}</div>
           ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="mem" data-id="${esc(m.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
         </div>`
       : '';
@@ -15218,7 +15266,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           <span class="pa-wx-slot d-v2-wx" id="pa-wx-slot" hidden></span>
         </div>
         ${addrTxt ? `<div class="d-v2-addr" id="mem-view-region">📍 ${esc(addrTxt)}</div>` : ''}
-        ${detailPhotosHTML({ photos, title: m.title, coverId, sectionId: 'mem-view-photos', idPrefix: 'mem-photo' })}
+        ${detailPhotosHTML({ photos, title: m.title, coverId, sectionId: 'mem-view-photos', idPrefix: 'mem-photo', captions: memMemoParts(m.memo).pcaps || {} })}
         ${canMap ? `<div class="d-pv-map-wrap d-v2-map" id="mem-view-map-wrap">
           <div class="d-v2-map-head"><span class="d-v2-map-txt">📍 ${esc(String(m.location || '').trim() || addrTxt || regionTxt || m.title)}</span><a class="d-v2-map-link" id="mem-view-kakao" href="${esc(kakaoHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(m.title)} 카카오맵으로 열기" title="카카오맵으로 열기">카카오맵 ↗</a></div>
           <div class="d-pv-map loading" id="mem-view-map" role="application" aria-label="${esc(m.title)} 위치 미니 지도 (드래그·확대/축소 가능)"><span class="d-pv-map-load">위치를 불러오는 중…</span></div>
@@ -17935,6 +17983,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       tripId: mem ? mm.tripId : (o.tripId || ''), // v46: 여행 연결(선택)
       tripEx: mem ? mm.tripEx.slice() : [],
       mrg: mem ? (mm.mrg || null) : null, // v113 — 🧷 합치기 메타는 수정해도 잃지 않는다(보존)
+      pcaps: mem ? Object.assign({}, mm.pcaps || {}) : {}, // v119 — 📝 사진 설명(수정해도 보존)
       pin: mem ? !!mm.pin : false, // v50 — ⭐ 즐겨찾기 고정(보존)
       coverId: mem ? (mm.coverId || '') : '', // v78 — ⭐ 대표 사진(cover_id · 보존)
       fromTripId: o.fromTripId || null, // v46: 여행 상세에서 연 새 기록이면 저장·취소 후 그 여행으로 복귀
@@ -18719,7 +18768,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const photoTokens0 = photoDraftEnsure(d).slice();
     const prePhotoIds = photoFinalIds(photoTokens0, (d.existingPhotos || []).filter(p => p && p.id && !(d.removedPhotoIds && d.removedPhotoIds.has(p.id))).map(p => p.id), new Map());
     const coverId = prePhotoIds[0] || '';
-    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId, photoOrder: prePhotoIds, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType, mrg: d.mrg || null }); // v79 — 통일 폼 옵셔널 키 · v113 mrg 보존
+    const memoField = memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId, photoOrder: prePhotoIds, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType, mrg: d.mrg || null, pcaps: d.pcaps || {} }); // v79 — 통일 폼 옵셔널 키 · v113 mrg 보존 · v119 pcaps 보존
     if (memoField.length > 5000) { toast('메모가 너무 길어요', true); return; }
     /* v76 — 💡 중복 장소 저장 1회 확인 (카카오 ID · 50m · 정규화 이름 · 수정 모드 자기 자신은 제외) */
     if (!dupConfirmIfNeeded('mem')) return;
@@ -18787,7 +18836,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       }
 
       // v92 — 바뀐 사진 순서·첫 사진 대표(cover_id = 첫 사진 id) 저장 (순서·대표가 기본값과 같으면 RPC 0)
-      await persistPhotoOrder(payload, (cover, order) => memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId: cover, photoOrder: order, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType, mrg: d.mrg || null }), d, photoTokens0, uploadedMap, coverId);
+      await persistPhotoOrder(payload, (cover, order) => memMemoEncode(d.memo, d.tripId || '', d.tripEx || [], d.pin, d.placeAddr || '', { cat: effCat, rating, review, revisit, time, coverId: cover, photoOrder: order, amount: amountN, endTime: endTimeVal, bookingNo, bookingUrl, stayType, mrg: d.mrg || null, pcaps: d.pcaps || {} }), d, photoTokens0, uploadedMap, coverId);
 
       // 가고 싶은 곳(위시리스트)을 기록으로 전환한 경우 — 원래 __wish__ 레코드 정리 (실패해도 기록 저장은 유지)
       if (d.wishId) {
@@ -18912,6 +18961,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (!img) return;
     const seq = String((Number(img.dataset.lbSeq) || 0) + 1);
     img.dataset.lbSeq = seq;
+    if (img.dataset.photo && String(img.dataset.photo) !== String(photoId)) lbZoomReset(); // v119 — 사진이 바뀌면 확대 자동 해제
     img.dataset.photo = photoId;
     if (alt != null) img.alt = alt;
     const cached = PHOTO_CACHE.get(photoId + ':f');
@@ -19031,8 +19081,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const img = root.querySelector('#lightbox-img'); if (!img) return false;
     let title = rec.title || '';
     let coverSpec = null, releaseSpec = null;
+    let capOn = false; // v119 — 이 라이트박스가 사진 설명(pcaps)을 쓰는 기록인지(_mem 봉투만)
     if (type === 'mem-view') {
       title = rec.title || '기록';
+      capOn = true;
       const coverId = recordCoverPhotoId(rec);
       lbSetSrcTag(root, lbSourceTagText(ph));
       coverSpec = ph.own ? { act: 'record-cover-set', kind: 'mem', recId: rec.id, photoId: ph.id, on: ph.id === coverId } : null;
@@ -19044,6 +19096,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     } else if (type === 'uni-view') {
       const info = uniViewInfo(S.modal); if (!info) return false;
       title = info.title || '기록';
+      capOn = info.kind === 'mem';
       lbSetSrcTag(root, lbSourceTagText(ph));
       coverSpec = ph.own ? { act: 'record-cover-set', kind: info.kind, recId: rec.id, photoId: ph.id, on: ph.id === (info.coverId || '') } : null;
       const parentTripId = info.kind === 'sub' ? String((info.s && info.s.parentId) || '') : '';
@@ -19069,6 +19122,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     lbSetSave(root, ph.id, idx);
     lbSetCover(root, coverSpec);
     if (type === 'uni-view' || type === 'trip-view') lbSetRelease(root, releaseSpec);
+    if (capOn) lbCapSyncBox(root, rec, ph.id); // v119 — 사진 넘길 때 설명 바도 제자리 갱신(편집 모드 자동 종료)
     return true;
   }
   /* 📷 v109 댓글 사진 라이트박스도 제자리 갱신 */
@@ -19086,6 +19140,275 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     lbSetCounter(root, n > 1 ? `${idx + 1} / ${n}` : '', 'comment-photo-counter');
     lbSetSave(root, pid, idx);
     return true;
+  }
+  /* ═══════════════ v119 — 🔍 사진 확대(줌·패닝) + 📝 사진 설명(캡션) 상태·동작 ═══════════════
+     · 확대: 더블탭/더블클릭(1x ↔ 2.5x, 누른 지점 중심) · 두 손가락 핀치(1x~4x) · 하단 🔍/− x.x/+ 버튼
+     · 패닝: scale > 1 일 때 한 손가락·마우스 드래그로 이동(이미지 밖으로 과도하게 나가지 않게 clamp)
+     · scale > 1 이면 옆으로 넘기기(스와이프) 차단 · 사진이 바뀌거나 닫히면 scale=1·tx=ty=0 자동 리셋
+     · 설명: 라이트박스 안 제자리 DOM 갱신만 한다(renderModal 0 → v118 깜빡임 0 유지). */
+  const LB_ZOOM_MIN = 1, LB_ZOOM_MAX = 4, LB_ZOOM_TOGGLE = 2.5, LB_ZOOM_STEP = 1.25;
+  const lbZoom = { scale: 1, tx: 0, ty: 0 };
+  let lbZoomGesture = null;   // 핀치·패닝 제스처 { kind:'pinch'|'pan', ... }
+  let lbZoomTap = null, lbZoomPrevTap = null, lbZoomTouchAt = 0, lbZoomMousePan = null;
+  let lbCapEdit = null, lbCapBusy = false; // 편집 중인 사진 id · 저장 중복 방지
+  function lbZoomRoot() {
+    const lb = document.getElementById('photo-lightbox') || document.getElementById('comment-photo-lightbox');
+    if (!lb) return null;
+    const stage = lb.querySelector('.lb-stage'); const img = stage && stage.querySelector('img');
+    return (stage && img) ? { lb, stage, img } : null;
+  }
+  function lbZoomSyncUI(lb, s) {
+    if (!lb) return;
+    const z = Number(s || 1), on = z > 1.001;
+    const tog = lb.querySelector('#lb-zoom-toggle'), out = lb.querySelector('#lb-zoom-out'), inn = lb.querySelector('#lb-zoom-in'), lbl = lb.querySelector('#lb-zoom-label');
+    if (tog) tog.hidden = on;
+    if (out) out.hidden = !on;
+    if (inn) inn.hidden = !on;
+    if (lbl) {
+      lbl.hidden = !on;
+      const t = (Math.round(z * 10) / 10).toFixed(1).replace(/\.0$/, '') + 'x';
+      if (lbl.textContent !== t) lbl.textContent = t;
+      lbl.setAttribute('aria-label', `현재 ${t} · 원래 크기로`);
+    }
+  }
+  function lbZoomClamp() {
+    const r = lbZoomRoot(); if (!r) return;
+    const s = lbZoom.scale, W = r.img.offsetWidth || 0, H = r.img.offsetHeight || 0;
+    const mx = Math.max(0, (W * s - W) / 2), my = Math.max(0, (H * s - H) / 2);
+    lbZoom.tx = Math.max(-mx, Math.min(mx, lbZoom.tx));
+    lbZoom.ty = Math.max(-my, Math.min(my, lbZoom.ty));
+  }
+  function lbZoomApply() {
+    const r = lbZoomRoot(); if (!r) return;
+    if (lbZoom.scale <= 1.001) {
+      lbZoom.scale = 1; lbZoom.tx = 0; lbZoom.ty = 0;
+      r.img.style.transform = ''; r.img.style.transformOrigin = '';
+      r.stage.classList.remove('zoomed', 'panning'); r.lb.classList.remove('is-zoomed');
+      lbZoomSyncUI(r.lb, 1);
+      return;
+    }
+    if (lbZoom.scale > LB_ZOOM_MAX) lbZoom.scale = LB_ZOOM_MAX;
+    lbZoomClamp();
+    r.img.style.transformOrigin = 'center center';
+    r.img.style.transform = `translate3d(${Math.round(lbZoom.tx * 10) / 10}px, ${Math.round(lbZoom.ty * 10) / 10}px, 0) scale(${Math.round(lbZoom.scale * 1000) / 1000})`;
+    r.stage.classList.add('zoomed'); r.lb.classList.add('is-zoomed');
+    lbZoomSyncUI(r.lb, lbZoom.scale);
+  }
+  function lbZoomSet(next, clientX, clientY) {
+    const r = lbZoomRoot(); if (!r) return;
+    const s0 = lbZoom.scale;
+    const s1 = Math.max(LB_ZOOM_MIN, Math.min(LB_ZOOM_MAX, Number(next) || 1));
+    if (Math.abs(s1 - s0) < 0.0005) return;
+    if (s1 <= 1.001) { lbZoom.scale = 1; lbZoom.tx = 0; lbZoom.ty = 0; lbZoomApply(); return; }
+    const sr = r.stage.getBoundingClientRect();
+    const cx = sr.left + sr.width / 2, cy = sr.top + sr.height / 2;
+    const px = (clientX == null ? cx : clientX) - cx, py = (clientY == null ? cy : clientY) - cy;
+    /* 누른 지점(없으면 화면 중앙) 아래의 사진 내용을 그 자리에 유지하며 확대/축소 */
+    const u = (px - lbZoom.tx) / s0, v = (py - lbZoom.ty) / s0;
+    lbZoom.scale = s1; lbZoom.tx = px - u * s1; lbZoom.ty = py - v * s1;
+    lbZoomApply();
+  }
+  function lbZoomReset() {
+    lbZoomGesture = null; lbZoomTap = null; lbZoomPrevTap = null; lbZoomMousePan = null;
+    lbZoom.scale = 1; lbZoom.tx = 0; lbZoom.ty = 0;
+    lbZoomApply();
+  }
+  function lbZoomToggle(clientX, clientY) {
+    if (lbZoom.scale > 1.001) lbZoomReset();
+    else lbZoomSet(LB_ZOOM_TOGGLE, clientX, clientY);
+  }
+  function lbZoomStageOf(target) {
+    if (!target || !target.closest || !S.modal) return null;
+    const st = target.closest('.d-lightbox .lb-stage');
+    if (!st) return null;
+    if (st.closest('#comment-photo-lightbox')) { if (!S.modal.cmZoom) return null; }
+    else if (st.closest('#photo-lightbox')) { if (!S.modal.zoom) return null; }
+    else return null;
+    const img = st.querySelector('img'); if (!img) return null;
+    return { lb: st.closest('.d-lightbox'), stage: st, img };
+  }
+  function lbZoomPinchStart(ev) {
+    const g = lbZoomStageOf(ev.target);
+    lbZoomGesture = null;
+    if (!g || !ev.touches || ev.touches.length < 2) return false;
+    const a = ev.touches[0], b = ev.touches[1];
+    const sr = g.stage.getBoundingClientRect();
+    const cx = sr.left + sr.width / 2, cy = sr.top + sr.height / 2;
+    lbZoomGesture = { kind: 'pinch', d0: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), s0: lbZoom.scale, tx0: lbZoom.tx, ty0: lbZoom.ty, mx0: (a.clientX + b.clientX) / 2 - cx, my0: (a.clientY + b.clientY) / 2 - cy };
+    lbZoomTap = null; lbZoomPrevTap = null;
+    if (lbZoom.scale <= 1.001) { g.img.style.transition = ''; g.img.style.transform = ''; g.img.style.opacity = ''; }
+    return true;
+  }
+  function lbZoomPanStart(target, x, y) {
+    lbZoomGesture = null;
+    if (lbZoom.scale <= 1.001) return false;
+    const g = lbZoomStageOf(target); if (!g) return false;
+    lbZoomGesture = { kind: 'pan', x0: x, y0: y, tx0: lbZoom.tx, ty0: lbZoom.ty };
+    g.stage.classList.add('panning');
+    return true;
+  }
+  function lbZoomGestureMove(ev) {
+    const gz = lbZoomGesture; if (!gz) return false;
+    const ts = ev.touches || [];
+    if (gz.kind === 'pinch') {
+      if (ts.length < 2) return true;
+      const a = ts[0], b = ts[1];
+      const d = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+      const s1 = Math.max(LB_ZOOM_MIN, Math.min(LB_ZOOM_MAX, gz.s0 * (d / gz.d0)));
+      const r = lbZoomRoot(); if (!r) return true;
+      const sr = r.stage.getBoundingClientRect();
+      const cx = sr.left + sr.width / 2, cy = sr.top + sr.height / 2;
+      const mx = (a.clientX + b.clientX) / 2 - cx, my = (a.clientY + b.clientY) / 2 - cy;
+      const u = (gz.mx0 - gz.tx0) / gz.s0, v = (gz.my0 - gz.ty0) / gz.s0;
+      lbZoom.scale = s1; lbZoom.tx = mx - u * s1; lbZoom.ty = my - v * s1;
+      if (s1 <= 1.001) { lbZoom.scale = 1; lbZoom.tx = 0; lbZoom.ty = 0; }
+      lbZoomApply();
+      return true;
+    }
+    if (gz.kind === 'pan') {
+      const t = ts[0] || (ev.changedTouches && ev.changedTouches[0]);
+      if (!t) return true;
+      lbZoomTapMove(t.clientX, t.clientY);
+      lbZoom.tx = gz.tx0 + (t.clientX - gz.x0); lbZoom.ty = gz.ty0 + (t.clientY - gz.y0);
+      lbZoomApply();
+      return true;
+    }
+    return false;
+  }
+  function lbZoomGestureEnd(ev) {
+    const gz = lbZoomGesture; if (!gz) return;
+    const ts = (ev && ev.touches) || [];
+    if (gz.kind === 'pinch') {
+      if (ts.length >= 2) return;
+      lbZoomGesture = null;
+      if (lbZoom.scale <= 1.02) lbZoomReset();
+      return;
+    }
+    if (ts.length === 0) {
+      lbZoomGesture = null;
+      const r = lbZoomRoot(); if (r) r.stage.classList.remove('panning');
+    }
+  }
+  function lbZoomTapStart(target, x, y) {
+    lbZoomTap = lbZoomStageOf(target) ? { x0: x, y0: y, t0: performance.now(), moved: false } : null;
+  }
+  function lbZoomTapMove(x, y) {
+    const tp = lbZoomTap; if (!tp) return;
+    if (Math.hypot(x - tp.x0, y - tp.y0) > 14) { tp.moved = true; lbZoomPrevTap = null; }
+  }
+  function lbZoomTapEnd(ev) {
+    const tp = lbZoomTap; lbZoomTap = null;
+    if (!tp || tp.moved) return;
+    const t = ev.changedTouches && ev.changedTouches[0]; if (!t) return;
+    const now = performance.now();
+    if (now - tp.t0 > 320) { lbZoomPrevTap = null; return; }
+    lbZoomTouchAt = now;
+    const prev = lbZoomPrevTap;
+    if (prev && (now - prev.at) < 340 && Math.hypot(t.clientX - prev.x, t.clientY - prev.y) < 44) {
+      lbZoomPrevTap = null;
+      lbZoomToggle(t.clientX, t.clientY); // 더블탭 → 1x ↔ 2.5x
+    } else {
+      lbZoomPrevTap = { at: now, x: t.clientX, y: t.clientY };
+    }
+  }
+  /* ── 📝 사진 설명(캡션) — 현재 기록의 _mem.pcaps[photoId] ── */
+  function lbCaptionTargetRec() {
+    if (!S.modal) return null;
+    if (S.modal.type === 'mem-view') return (S.data.memories || []).find(x => x.id === S.modal.id) || null;
+    if (S.modal.type === 'uni-view' && uniViewKind(S.modal) === 'mem') return uniViewRecord('mem', S.modal.id);
+    return null;
+  }
+  function lbCapSyncBox(root, rec, pid) {
+    const box = root && root.querySelector('#lightbox-caption'); if (!box) return;
+    pid = String(pid || '');
+    if (lbCapEdit && lbCapEdit !== pid) lbCapEdit = null; // 사진이 바뀌면 편집 모드 종료
+    const editing = !!pid && lbCapEdit === pid;
+    const cur = memPhotoCaption(rec, pid);
+    root.classList.toggle('has-cap', !!(editing || cur)); // 설명 바(또는 편집칸)가 있으면 ⭐ 버튼을 그 위로 올린다
+    const key = (editing ? 'e|' : 'v|') + pid + '|' + cur;
+    if (box.dataset.capKey === key) return;
+    box.dataset.capKey = key;
+    box.className = 'lb-caption' + (editing ? ' is-editing' : (cur ? '' : ' is-empty'));
+    box.innerHTML = editing ? lbCaptionEditHTML(cur) : lbCaptionViewHTML(cur);
+    if (editing) {
+      const inp = box.querySelector('#lightbox-cap-input');
+      if (inp) { try { inp.focus(); const n = inp.value.length; inp.setSelectionRange(n, n); } catch (e) { } }
+    }
+  }
+  function lbCaptionSyncInPlace() {
+    const root = document.getElementById('photo-lightbox') || document.getElementById('comment-photo-lightbox'); if (!root) return;
+    const rec = lbCaptionTargetRec(); const st = lightboxNavState();
+    if (!rec || !st || st.cm) return;
+    lbCapSyncBox(root, rec, st.ids[st.idx]);
+  }
+  function startPhotoCaptionEdit() {
+    const st = lightboxNavState(); if (!st || st.cm || lbCapBusy) return;
+    const rec = lbCaptionTargetRec(); if (!rec) return;
+    const pid = String(st.ids[st.idx] || ''); if (!pid) return;
+    lbCapEdit = pid;
+    lbCaptionSyncInPlace();
+  }
+  function cancelPhotoCaptionEdit() {
+    if (lbCapBusy) return;
+    lbCapEdit = null;
+    lbCaptionSyncInPlace();
+  }
+  /* 상단 갤러리 타일의 설명 말줄임 표시를 제자리 갱신(설명 없는 사진은 아무것도 표시하지 않음) */
+  function galleryCaptionSyncInPlace(pid) {
+    pid = String(pid || ''); if (!pid) return;
+    const rec = lbCaptionTargetRec();
+    const cap = rec ? memPhotoCaption(rec, pid) : '';
+    document.querySelectorAll('#modal-root .d-pv-photo[data-photo-id]').forEach(btn => {
+      if (String(btn.dataset.photoId || '') !== pid) return;
+      btn.classList.toggle('has-cap', !!cap);
+      let sp = btn.querySelector('.d-pv-photo-cap');
+      if (cap) {
+        if (!sp) { sp = document.createElement('span'); sp.className = 'd-pv-photo-cap'; btn.appendChild(sp); }
+        if (sp.textContent !== cap) sp.textContent = cap;
+      } else if (sp) sp.remove();
+    });
+  }
+  async function savePhotoCaption() {
+    if (lbCapBusy) return;
+    const st = lightboxNavState(); if (!st || st.cm) return;
+    const pid = String(st.ids[st.idx] || ''); if (!pid) return;
+    const rec = lbCaptionTargetRec(); if (!rec) return;
+    const inp = document.getElementById('lightbox-cap-input');
+    const nextText = memCaptionNormText(inp ? inp.value : '');
+    const mm = memMemoParts(rec.memo);
+    const before = mm.pcaps || {};
+    if ((before[pid] || '') === nextText) { lbCapEdit = null; lbCaptionSyncInPlace(); return; } // 바뀐 게 없으면 편집만 닫기
+    const nextCaps = Object.assign({}, before);
+    if (nextText) nextCaps[pid] = nextText; else delete nextCaps[pid];
+    const memoField = memMemoEncode(mm.memo, mm.tripId, mm.tripEx, mm.pin, mm.placeAddr, Object.assign({}, memExtraOfParts(mm), { photoOrder: mm.photoOrder || [], pcaps: nextCaps }));
+    if (memoField.length > 5000) { toast('저장할 내용이 너무 길어요', true); return; }
+    const co = placeRecordCoords(rec);
+    const payload = {
+      id: rec.id, title: rec.title || '', start_date: rec.start_date || null, end_date: rec.end_date || null,
+      sido: rec.sido || null, sigungu: rec.sigungu || null, location: rec.location || null,
+      tag: rec.tag || null, author_label: rec.author_label || null, memo: memoField || null,
+      lat: co ? co.lat : null, lng: co ? co.lng : null,
+    };
+    lbCapBusy = true;
+    const btn = document.getElementById('lightbox-cap-save');
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    const prevMemo = rec.memo;
+    try {
+      const r = await saveDateMemory(payload);
+      if (!r || !r.ok) throw new Error(r && r.error === 'too_long' ? '입력한 내용이 너무 길어요' : '사진 설명을 저장하지 못했어요');
+      rec.memo = memoField; // 낙관적 로컬 반영
+      await loadData();     // S.data 최신화(모달 재렌더 없음 → 깜빡임 0)
+      lbCapBusy = false; lbCapEdit = null;
+      lbCaptionSyncInPlace();
+      galleryCaptionSyncInPlace(pid);
+      toast(nextText ? '사진 설명을 저장했어요' : '사진 설명을 지웠어요');
+    } catch (e) {
+      rec.memo = prevMemo; // 롤백
+      lbCapBusy = false;
+      if (e instanceof AuthError) { authLost(); return; }
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
+      toast(e && e.message ? e.message : '사진 설명을 저장하지 못했어요', true);
+    }
   }
   function stepPhoto(delta) {
     if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view' && S.modal.type !== 'trip-view' && S.modal.type !== 'uni-view')) return;
@@ -19259,6 +19582,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }
   function cmCloseCommentPhoto() {
     if (!S.modal || !S.modal.cmZoom) return;
+    lbZoomReset(); // v119 — 확대 상태 해제
     S.modal.cmZoom = null; histLastKey = ''; renderModal();
   }
 
@@ -21433,9 +21757,17 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           }
         }
         if (el.dataset && el.dataset.idx != null && el.dataset.idx !== '') S.modal.photoIdx = Math.max(0, Number(el.dataset.idx) || 0);
-        S.modal.zoom = true; S.modal.photoPick = false; pushHist('zoom'); renderModal();
+        S.modal.zoom = true; S.modal.photoPick = false; lbZoomReset(); lbCapEdit = null; pushHist('zoom'); renderModal();
         break;
       }
+      /* v119 — 🔍 사진 확대 버튼 · 📝 사진 설명 편집/저장/취소 */
+      case 'photo-zoom-toggle': lbZoomToggle(null, null); break;
+      case 'photo-zoom-in': lbZoomSet(lbZoom.scale * LB_ZOOM_STEP, null, null); break;
+      case 'photo-zoom-out': lbZoomSet(lbZoom.scale <= LB_ZOOM_STEP + 0.001 ? 1 : lbZoom.scale / LB_ZOOM_STEP, null, null); break;
+      case 'photo-zoom-reset': lbZoomReset(); break;
+      case 'photo-cap-edit': startPhotoCaptionEdit(); break;
+      case 'photo-cap-save': await savePhotoCaption(); break;
+      case 'photo-cap-cancel': cancelPhotoCaptionEdit(); break;
       /* v73 — ☑️ 여행 사진 갤러리 선택 모드 · 일괄 일정에 넣기 */
       case 'trip-photo-select': {
         if (!S.modal || S.modal.type !== 'trip-view') break;
@@ -21508,7 +21840,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       case 'trip-photo-assign': { await assignTripPhoto(el.dataset.targetKind || '', el.dataset.targetId || '', el.dataset.photoId || ''); break; }
       case 'photo-zoom-close':
         if (S.modal && S.modal.cmZoom) { cmCloseCommentPhoto(); break; } // v109 — 📷 코멘트 사진 라이트박스
-        if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) { S.modal.zoom = false; histLastKey = ''; renderModal(); }
+        if (S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) { lbZoomReset(); lbCapEdit = null; S.modal.zoom = false; histLastKey = ''; renderModal(); }
         break;
       case 'exit-stay': stayAndRestoreGuard(); break;
       case 'exit-go': exitApp(); break;
@@ -22194,6 +22526,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   }, true);
 
   document.addEventListener('keydown', ev => {
+    /* v119 — 📝 사진 설명 입력칸: Enter 저장 · Escape 편집 취소 · 좌우/기타 키는 사진 넘김·창 닫기와 충돌 금지 */
+    if (ev.target && ev.target.id === 'lightbox-cap-input') {
+      if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); savePhotoCaption().catch(handleErr); return; }
+      if (ev.key === 'Escape') { ev.preventDefault(); cancelPhotoCaptionEdit(); return; }
+      return;
+    }
     if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'place-ksearch-input') {
       ev.preventDefault();
       if (S.modal && S.modal.type === 'place-edit') runPlaceKakaoSearch().catch(handleErr);
@@ -22231,7 +22569,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       if (S.modal.type === 'user-select') return;
       if (S.modal.cmZoom) { cmCloseCommentPhoto(); return; } // v109 — 📷 코멘트 사진 라이트박스
       if (commentBusy) return; // v109 — 코멘트 사진 저장 중
-      if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') && S.modal.zoom) { S.modal.zoom = false; renderModal(); return; }
+      if ((S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'uni-view') && S.modal.zoom) { lbZoomReset(); lbCapEdit = null; S.modal.zoom = false; renderModal(); return; }
       closeModal(); return;
     }
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches && ev.target.matches('[data-act][role="button"], [data-act][role="checkbox"]')) {
@@ -22267,6 +22605,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (target.closest('.lb-close, .lb-nav, .lb-counter, .lb-tools, .lb-pick, .lb-cover, .lb-del')) return null;
     const lb = target.closest('#photo-lightbox .lb-stage');
     if (lb && S.modal && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view') && S.modal.zoom) {
+      if (lbZoom.scale > 1.001) return null; // v119 — 확대 중에는 스와이프 넘김 차단
       const n = modalPhotoList().length;
       return n >= 2 ? { kind: 'lightbox', el: lb, img: lb.querySelector('#lightbox-img'), n } : null;
     }
@@ -22316,29 +22655,74 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     }
   }
   document.addEventListener('touchstart', ev => {
-    if (!ev.touches || ev.touches.length !== 1) { swipeState = null; return; }
-    const t = ev.touches[0]; swipeStart(ev.target, t.clientX, t.clientY);
+    if (!ev.touches || ev.touches.length === 0) { swipeState = null; lbZoomGesture = null; return; }
+    if (ev.touches.length >= 2) { // v119 — 두 손가락 핀치 확대(1x~4x)
+      swipeState = null;
+      lbZoomPinchStart(ev);
+      return;
+    }
+    const t = ev.touches[0];
+    if (lbZoomPanStart(ev.target, t.clientX, t.clientY)) swipeState = null; // v119 — 확대 중 한 손가락 패닝(짧은 탭은 더블탭 감지용으로 계속 추적)
+    lbZoomTapStart(ev.target, t.clientX, t.clientY);
+    if (!lbZoomGesture) swipeStart(ev.target, t.clientX, t.clientY);
   }, { passive: true });
   document.addEventListener('touchmove', ev => {
-    if (!swipeState || !ev.touches || ev.touches.length !== 1) return;
-    const t = ev.touches[0]; swipeMove(t.clientX, t.clientY, ev);
+    if (!ev.touches || ev.touches.length === 0) return;
+    if (lbZoomGesture && lbZoomGestureMove(ev)) { if (ev.cancelable) ev.preventDefault(); return; }
+    if (ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    lbZoomTapMove(t.clientX, t.clientY);
+    if (!swipeState) return;
+    swipeMove(t.clientX, t.clientY, ev);
   }, { passive: false });
   document.addEventListener('touchend', ev => {
-    if (!swipeState) return;
-    const t = ev.changedTouches && ev.changedTouches[0];
-    if (t) swipeState.dx = t.clientX - swipeState.x0;
-    swipeEnd();
+    if (lbZoomGesture) lbZoomGestureEnd(ev);
+    if (swipeState) {
+      const t = ev.changedTouches && ev.changedTouches[0];
+      if (t) swipeState.dx = t.clientX - swipeState.x0;
+      swipeEnd();
+    }
+    if (lbZoomTap) lbZoomTapEnd(ev); // v119 — swiped 뒤에 더블탭 판정(스와이프 정리 transform 이 확대 변형을 지우지 않게)
   });
-  document.addEventListener('touchcancel', () => { swipeEnd(); });
-  /* 마우스 드래그(PC) */
+  document.addEventListener('touchcancel', ev => { lbZoomGestureEnd(ev); lbZoomTap = null; swipeEnd(); });
+  /* 마우스 드래그(PC) — v119: 확대 중이면 패닝, 1x 이면 기존 스와이프 */
   let mouseSwipeOn = false;
   document.addEventListener('mousedown', ev => {
     if (ev.button !== 0) return;
+    if (lbZoom.scale > 1.001) {
+      if (lbZoomPanStart(ev.target, ev.clientX, ev.clientY)) {
+        lbZoomMousePan = { x0: ev.clientX, y0: ev.clientY, tx0: lbZoom.tx, ty0: lbZoom.ty };
+        mouseSwipeOn = false; swipeState = null;
+        try { ev.preventDefault(); } catch (e) { }
+        return;
+      }
+    }
     mouseSwipeOn = swipeStart(ev.target, ev.clientX, ev.clientY);
     if (mouseSwipeOn) { try { ev.preventDefault(); } catch (e) { } }
   });
-  document.addEventListener('mousemove', ev => { if (swipeState && mouseSwipeOn) swipeMove(ev.clientX, ev.clientY, ev); });
-  document.addEventListener('mouseup', () => { if (mouseSwipeOn) { mouseSwipeOn = false; swipeEnd(); } });
+  document.addEventListener('mousemove', ev => {
+    if (lbZoomMousePan) {
+      lbZoom.tx = lbZoomMousePan.tx0 + (ev.clientX - lbZoomMousePan.x0); lbZoom.ty = lbZoomMousePan.ty0 + (ev.clientY - lbZoomMousePan.y0);
+      lbZoomApply();
+      return;
+    }
+    if (swipeState && mouseSwipeOn) swipeMove(ev.clientX, ev.clientY, ev);
+  });
+  document.addEventListener('mouseup', () => {
+    if (lbZoomMousePan) {
+      lbZoomMousePan = null; lbZoomGesture = null;
+      const r = lbZoomRoot(); if (r) r.stage.classList.remove('panning');
+      return;
+    }
+    if (mouseSwipeOn) { mouseSwipeOn = false; swipeEnd(); }
+  });
+  /* v119 — 더블클릭(PC) → 1x ↔ 2.5x (터치 더블탭 직후 브라우저가 보내는 dblclick 은 중복 처리하지 않는다) */
+  document.addEventListener('dblclick', ev => {
+    if (performance.now() - lbZoomTouchAt < 700) return;
+    if (!lbZoomStageOf(ev.target)) return;
+    try { ev.preventDefault(); } catch (e) { }
+    lbZoomToggle(ev.clientX, ev.clientY);
+  });
 
   /* ═══════════════ v62 — 👆 기록·맛집 카드 길게 눌러 체크(선택 모드 진입) ═══════════════
      · 선택 모드 OFF 에서 타임라인 카드(#mem-timeline .d-card — 일반·여행·맛집) 또는 맛집 탭 카드
@@ -22892,6 +23276,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       clearPreload: () => { LB_PRELOAD.clear(); },
       modal: () => (S.modal ? Object.assign({}, S.modal) : null),
       cmZoom: () => (S.modal && S.modal.cmZoom ? Object.assign({}, S.modal.cmZoom) : null),
+    };
+    /* v119 — 📝 사진 설명(캡션 · _mem.pcaps) · 🔍 사진 확대(줌/패닝/핀치/더블탭) 검증용 훅 */
+    window.__ourlogV119 = {
+      memMemoParts, memMemoEncode, memPhotoCaption, memCaptionNormText,
+      startPhotoCaptionEdit, cancelPhotoCaptionEdit, savePhotoCaption, lbCaptionSyncInPlace,
+      lbZoomSet, lbZoomReset, lbZoomToggle, lbZoomApply,
+      zoomState: () => ({ scale: lbZoom.scale, tx: lbZoom.tx, ty: lbZoom.ty, edit: lbCapEdit || '', busy: lbCapBusy }),
+      captionOf: pid => memPhotoCaption(lbCaptionTargetRec(), pid),
+      target: () => { const r = lbCaptionTargetRec(); return r ? r.id : ''; },
+      captionBox: () => { const b = document.getElementById('lightbox-caption'); return b ? { cls: b.className, text: (b.querySelector('.lb-cap-text') || {}).textContent || '', add: !!b.querySelector('#lightbox-cap-add'), edit: !!b.querySelector('#lightbox-cap-edit'), input: b.querySelector('#lightbox-cap-input') ? b.querySelector('#lightbox-cap-input').value : null, key: b.dataset.capKey || '' } : null; },
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {

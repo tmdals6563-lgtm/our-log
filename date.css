@@ -5370,3 +5370,43 @@ html[data-theme="dark"] .d-mgp-dateinput{border-color:var(--gray2);background:#1
 
 /* v115 — 열린 모달을 다시 그릴 때(같은 모달 재렌더) 등장 애니메이션(fadeIn · pop) 재실행 방지 */
 .modal-backdrop.d-no-anim, .modal.d-no-anim, .d-lightbox.d-no-anim { animation: none !important; }
+
+/* ═══════════ v119 — 📝 사진 설명(캡션) · 🔍 사진 확대(줌/패닝) ═══════════ */
+/* 확대: 라이트박스가 열린 동안만 터치 제스처를 직접 처리(핀치·패닝) · img 변형은 center 기준 */
+.d-lightbox .lb-stage{touch-action:none}
+.lb-stage img{transform-origin:center center}
+.d-lightbox.is-zoomed .lb-stage{cursor:grab}
+.d-lightbox.is-zoomed .lb-stage.panning{cursor:grabbing}
+.lb-tool[hidden]{display:none !important}
+
+/* 하단 도구 줄 맨 위 줄 — 다크 반투명 설명 바(💾 저장 버튼 위쪽) */
+.lb-caption{flex:0 1 100%;max-width:min(92vw,520px);min-width:0;margin:0 auto;display:flex;align-items:center;justify-content:center;gap:6px;pointer-events:auto}
+.lb-caption.is-empty{max-width:none}
+.lb-cap-text{flex:0 1 auto;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;background:rgba(15,20,25,.82);color:#fff;font-size:13px;font-weight:700;line-height:1.4;padding:7px 12px;border-radius:14px;text-align:left;text-shadow:0 1px 2px rgba(0,0,0,.35);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.lb-cap-edit{flex:none;width:32px;height:32px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(20,26,34,.78);color:#fff;font-family:inherit;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lb-cap-edit:active{transform:scale(.94)}
+.lb-cap-add{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(20,26,34,.72);color:#fff;font-family:inherit;font-size:12px;font-weight:800;line-height:1.2;cursor:pointer;-webkit-tap-highlight-color:transparent;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.lb-cap-add:active{transform:scale(.97)}
+.lb-caption.is-editing{max-width:min(92vw,520px);justify-content:stretch}
+.lb-cap-input{flex:1 1 auto;min-width:0;height:38px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(20,26,34,.94);color:#fff;font-family:inherit;font-size:16px;font-weight:700;outline:none}
+.lb-cap-input::placeholder{color:rgba(255,255,255,.55)}
+.lb-cap-input:focus{border-color:#fff}
+.lb-cap-save,.lb-cap-cancel{flex:none;height:38px;padding:0 12px;border-radius:999px;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lb-cap-save{border:0;background:#fff;color:#1d2733}
+.lb-cap-save:disabled{opacity:.6}
+.lb-cap-cancel{border:1px solid rgba(255,255,255,.3);background:rgba(20,26,34,.78);color:#fff}
+@media (max-width:420px){
+  .lb-cap-text{font-size:12.5px;padding:6px 11px}
+  .lb-cap-save,.lb-cap-cancel{padding:0 10px;font-size:12px}
+}
+/* 확대 버튼 묶음(🔍 / − 2.5x +) — 1x 일 땐 🔍 하나만, 확대 중엔 배율·−·+ 노출 */
+.lb-zoom{display:inline-flex;align-items:center;gap:6px}
+.lb-tool.lb-zoom-btn{padding:0;min-width:38px}
+.lb-tool.lb-zoom-label{min-width:52px;padding:0 10px;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .lb-tool.lb-zoom-btn{background:rgba(22,29,38,.86);color:#fff}
+/* 상단 갤러리 타일 — 설명이 있는 사진만 하단에 1줄 말줄임(작성자 칩과 겹치지 않게 칩을 위로) */
+.d-pv-photo-cap{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 5px;background:linear-gradient(to top,rgba(10,14,20,.8),rgba(10,14,20,0));color:#fff;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;pointer-events:none;z-index:1;text-shadow:0 1px 2px rgba(0,0,0,.3)}
+.d-pv-photo.has-cap .d-pv-photo-by{bottom:30px}
+.d-v2-photos .d-pv-photo.has-cap .d-pv-photo-by{bottom:32px}
+/* 설명 바(또는 편집칸)가 있는 사진에서만 ⭐ 버튼을 설명 바 위로 올려 겹침 0 */
+.d-lightbox.has-cap .lb-cover{bottom:calc(118px + env(safe-area-inset-bottom))}
