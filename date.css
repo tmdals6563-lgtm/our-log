@@ -1631,6 +1631,8 @@ html[data-theme="dark"] .d-kcard-phone{color:#8fd9b0}
 html[data-theme="dark"] .d-accent-dot{border-color:rgba(15,20,25,.55)}
 .d-pv-photo.is-cover{outline:2px solid var(--rose);outline-offset:1px}
 .d-pv-photo-star{position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:999px;background:rgba(25,31,40,.72);color:#fff;font-size:10px;line-height:20px;text-align:center;z-index:2}
+/* v117 — 합쳐지거나 댓글로 추가된 사진 타일의 작성자 칩(작고 반투명 · 기준 사진에는 없음) */
+.d-pv-photo-by{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(15,20,25,.68);color:#fff;font-size:10.5px;font-weight:800;line-height:1.25;border-radius:999px;padding:3px 8px;pointer-events:none;z-index:2;text-shadow:0 1px 2px rgba(0,0,0,.25)}
 html[data-theme="dark"] body.date-body{background:var(--date-bg);color:var(--text)}
 html[data-theme="dark"] .d-top{background:rgba(15,20,25,.93);border-bottom-color:var(--line)}
 html[data-theme="dark"] .d-bottom{background:rgba(15,20,25,.95);border-top-color:var(--line)}
@@ -4756,6 +4758,7 @@ html[data-theme="dark"] .d-c2 .d-heart-pill:not(.on){background:var(--surface);b
 .d-v2-photos .d-pv-photo img.loaded{opacity:1}
 .d-v2-photos .d-pv-photo.is-cover{outline:0}
 .d-v2-photos .d-pv-photo-star{left:8px;top:8px;width:24px;height:24px;line-height:24px;font-size:11px}
+.d-v2-photos .d-pv-photo-by{left:8px;bottom:8px;max-width:calc(100% - 16px);font-size:11px;padding:3px 9px}
 .d-v2-photos .d-pv-photo-rel{right:8px;top:8px;width:30px;height:30px;font-size:13px}
 @media (max-width:420px){
   .d-v2-gallery.is-single .d-pv-photo{aspect-ratio:4/3;max-height:none}
@@ -5144,6 +5147,8 @@ button, a, summary, label, [role="button"], .d-trip-card, .d-wish-card { touch-a
 .d-cm-pv-x{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(15,20,25,.76);color:#fff;font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;margin:0}
 .d-cm-pv-x:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .d-cm-photos{display:grid;gap:6px;margin-top:6px;max-width:100%}
+/* v117 — 기록 상세에서 상단 갤러리로 올라간 댓글 사진(사진만 있는 코멘트의 최소 표시) */
+.d-cm-photocnt{margin-top:3px;font-size:12px;font-weight:700;color:var(--sub);line-height:1.4}
 .d-cm-photos.is-one{grid-template-columns:minmax(0,1fr);max-width:230px}
 .d-cm-photos.is-multi2,.d-cm-photos.is-multi4{grid-template-columns:repeat(2,minmax(0,1fr));max-width:230px}
 .d-cm-photos.is-multi3{grid-template-columns:repeat(3,minmax(0,1fr));max-width:342px}

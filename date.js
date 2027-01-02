@@ -1755,12 +1755,12 @@
      · 연결만 해 두고 사진 소유 레코드가 아직 남아 있는 id 만 인정 — 사진이 삭제돼 옛 연결(유령 id)만 남은 경우는 뺀다(빈 칸·잘못된 📷 개수 방지).
      · 맛집(__place__)·일반 기록(__mem__) 카드 공통. 사진이 0장이면 빈 배열 → 카드가 기본 아이콘을 그대로 보여 준다. */
   function cardPhotoList(m) {
-    /* v116 — 합쳐진 기록(흡수된 기록)의 사진까지 포함해 카드 썸네일·사진 수가 비지 않게 */
+    /* v116 — 합쳐진 기록(흡수된 기록)의 사진까지 포함해 카드 썸네일·사진 수가 비지 않게 · v117 댓글 사진 포함 */
     const list = allPhotosForMemory(m);
     if (!list.length) return list;
     const have = new Set();
     const add = arr => { for (const x of (arr || [])) for (const ph of ((x && x.photos) || [])) if (ph && ph.id) have.add(ph.id); };
-    add(S.data.memories); add(S.data.places); add(S.data.trips); add(S.data.subs); add(S.data.merged);
+    add(S.data.memories); add(S.data.places); add(S.data.trips); add(S.data.subs); add(S.data.merged); add(S.data.comments); // v117 — 댓글 사진도 실제 남아 있는 사진으로 인정
     return list.filter(ph => ph && ph.id && have.has(ph.id));
   }
   /* v73 — 사진마다 모든 출처(세부 일정 · 연결 맛집·기록)를 모아 대표 배지 + '+N' 을 만든다.
@@ -3467,6 +3467,7 @@
     const zoomIdx = Math.max(0, Math.min((v && v.photoIdx) || 0, photos.length - 1));
     const zoomPhoto = photos[zoomIdx] || null; if (!zoomPhoto) return '';
     const zoomCover = !!(zoomPhoto.own && zoomPhoto.id === info.coverId);
+    const zoomAdded = !!(zoomPhoto.isAdded || zoomPhoto.merged || zoomPhoto.comment); // v117 — 합친·댓글 사진만 출처 칩
     const kind = info.kind;
     /* v81 — 세부 일정 상세의 사진이면 「↩️ 여행 전체로」 (부모가 여행일 때만) */
     const parentTripId = kind === 'sub' ? String((info.s && info.s.parentId) || '') : '';
@@ -3474,7 +3475,7 @@
     return `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
         <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
         <div class="lb-stage" data-act="noop"><img data-photo="${esc(zoomPhoto.id)}" alt="${esc(info.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
-        ${zoomPhoto.merged ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
+        ${zoomAdded ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(shownAuthor(zoomPhoto.ownerAuthor) || zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
         ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
         <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button>${canRelease ? `<button type="button" class="lb-tool lb-tool-release" data-act="trip-photo-release" data-trip-id="${esc(parentTripId)}" data-photo-id="${esc(zoomPhoto.id)}" id="trip-photo-release-btn" aria-label="이 사진을 여행 전체 사진으로 옮기기" title="세부 일정에서 빼고 여행 전체 사진으로 옮깁니다">↩️ 여행 전체로</button>` : ''}</div>
         ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="${esc(kind)}" data-id="${esc(v.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
@@ -3569,7 +3570,7 @@
 
     /* ⑦ 💌 코멘트(__comment__) · 푸터 ♥ 공감(__heart__) */
     const cmts = kind === 'mem' ? commentsForMerged(rec) : commentsFor(rec.id); // v113 — 합쳐진 기록 댓글까지 한곳에
-    const commentsHtml = memCommentsHTML(rec, cmts);
+    const commentsHtml = memCommentsHTML(rec, cmts, { photosInGallery: kind === 'mem' }); // v117 — 기록 댓글 사진은 상단 갤러리로
     const liked = isLikedByMe(rec.id);
     const heartN = heartsFor(rec.id).length;
     const heartNames = heartNamesOf(rec.id);
@@ -10472,21 +10473,45 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
   /* v116 — 🧷 합쳐진 기록의 사진까지 한 목록으로(기준 기록 사진 → 흡수된 기록 순서 · 중복 id 제거)
      · 원본 레코드의 photos 배열·봉투는 건드리지 않는다 → 「↩️ 되돌리기」 하면 각 사진은 원래 자기 기록으로 그대로 돌아간다.
      · 합쳐진 사진은 own:false · merged:true + ownerId/ownerAuthor/ownerDate/ownerDateLabel/ownerDateShort 메타만 붙인다
-       → ⭐ 대표 사진 지정 등 기준 기록의 사진 편집 대상(own)에서 자동으로 빠진다. */
+       → ⭐ 대표 사진 지정 등 기준 기록의 사진 편집 대상(own)에서 자동으로 빠진다.
+     v117 — 💬 게시글(기준 기록 + 합쳐진 기록)에 달린 댓글 사진도 시간순으로 이어 붙인다.
+     · 댓글 사진은 source:'comment' · comment:true · isAdded:true + 댓글 작성자·댓글 날짜 메타(원본 댓글 레코드는 그대로)
+     · 기준 기록 원래 사진은 source:'base' · isAdded:false → 화면에서 작성자 출처를 표시하지 않는다.
+     · 댓글을 지우면 S.data.comments 에서 빠지므로 상단 갤러리에서도 자동으로 사라진다. */
+  function memPhotoDateShort(ds, baseDate) {
+    if (!TRIP_YMD_RE.test(String(ds || ''))) return '';
+    if (baseDate && baseDate.slice(0, 4) === ds.slice(0, 4)) return `${Number(ds.slice(5, 7))}.${Number(ds.slice(8, 10))}(${dowKR(ds)})`;
+    return detailDateLabel(ds);
+  }
   function allPhotosForMemory(m) {
-    const out = recordPhotoList(m).map(ph => Object.assign({}, ph));
-    if (!m) return out;
+    const out = recordPhotoList(m).map(ph => Object.assign({}, ph, { source: 'base', isAdded: false }));
+    if (!m || !isNormalMemory(m)) return out; // v117 — 합치기·댓글 사진은 일반 기록(__mem__)에만. 맛집·여행·세부 일정은 자기 사진만
     const seen = new Set(out.map(ph => ph.id));
     const baseDate = memoryDate(m) || '';
     for (const b of mergeBlocks(m)) {
       const info = mergedBlockInfo(b);
       const who = shownAuthor(info.author) || info.author || '기록';
       const ds = info.date || '';
-      const shortLbl = TRIP_YMD_RE.test(ds) ? ((baseDate && baseDate.slice(0, 4) === ds.slice(0, 4)) ? `${Number(ds.slice(5, 7))}.${Number(ds.slice(8, 10))}(${dowKR(ds)})` : detailDateLabel(ds)) : '';
+      const shortLbl = memPhotoDateShort(ds, baseDate);
       for (const ph of info.photos) {
         if (!ph || !ph.id || seen.has(ph.id)) continue;
         seen.add(ph.id);
-        out.push({ id: ph.id, own: false, merged: true, isMerged: true, ownerId: b.id, ownerAuthor: who, ownerDate: ds, ownerDateLabel: info.dateLabel || ds, ownerDateShort: shortLbl, ownerTitle: info.title || '' });
+        out.push({ id: ph.id, own: false, merged: true, isMerged: true, source: 'merged', isAdded: true, ownerId: b.id, ownerAuthor: who, ownerDate: ds, ownerDateLabel: info.dateLabel || ds, ownerDateShort: shortLbl, ownerTitle: info.title || '' });
+      }
+    }
+    /* v117 — 댓글 사진(기준 기록 + 합쳐진 기록의 댓글 · 시간순) */
+    for (const c of commentsForMerged(m)) {
+      const ids = commentPhotoIds(c);
+      if (!ids.length) continue;
+      const rawAuthor = socialAuthor(c) || String(c.author_label || '').trim();
+      const who = shownAuthor(rawAuthor) || rawAuthor || '코멘트';
+      const ds = c.start_date || (c.created_at ? dateKey(c.created_at) : '');
+      const dateLabel = detailDateLabel(ds) || ds;
+      const shortLbl = memPhotoDateShort(ds, baseDate);
+      for (const pid of ids) {
+        if (!pid || seen.has(pid)) continue;
+        seen.add(pid);
+        out.push({ id: pid, own: false, merged: false, comment: true, source: 'comment', isAdded: true, ownerId: c.id, ownerAuthor: who, ownerDate: ds, ownerDateLabel: dateLabel, ownerDateShort: shortLbl });
       }
     }
     return out;
@@ -14885,7 +14910,10 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const n = photos.length;
     const tile = (ph, i) => {
       const isCover = !!(ph.own && ph.id === coverId);
-      const btn = `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}${ph.merged ? ' is-merged' : ''}" data-act="photo-zoom" data-idx="${i}" id="${esc(o.idPrefix)}-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''} 크게 보기"><img data-photo="${esc(ph.id)}"${(n === 1 || isCover) ? '' : ' data-thumb="1"'} alt="${esc(o.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}</button>`;
+      /* v117 — 합쳐지거나 댓글로 추가된 사진만 누가 추가했는지 작은 칩으로 표시(기준 글 원래 사진은 표시 없음) */
+      const added = !!(ph.isAdded || ph.merged || ph.comment);
+      const byTxt = added ? (shownAuthor(ph.ownerAuthor) || ph.ownerAuthor || '기록') : '';
+      const btn = `<button type="button" class="d-pv-photo${isCover ? ' is-cover' : ''}${ph.merged ? ' is-merged' : ''}${ph.comment ? ' is-comment' : ''}${added ? ' is-added' : ''}" data-act="photo-zoom" data-idx="${i}" id="${esc(o.idPrefix)}-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1}${isCover ? ' 대표 사진' : ''}${added ? ` ${esc(byTxt)} 추가` : ''} 크게 보기"><img data-photo="${esc(ph.id)}"${(n === 1 || isCover) ? '' : ' data-thumb="1"'} alt="${esc(o.title)} 사진 ${i + 1}" loading="lazy" decoding="async">${isCover ? `<span class="d-pv-photo-star" aria-hidden="true">⭐</span>` : ''}${added ? `<span class="d-pv-photo-by">${esc(byTxt)}</span>` : ''}</button>`;
       if (!o.canRelPhotos) return btn;
       return `<div class="d-pv-photo-wrap" data-photo-wrap="${esc(ph.id)}">${btn}<button type="button" class="d-pv-photo-rel" data-act="trip-photo-release" data-trip-id="${esc(o.subTripId || '')}" data-photo-id="${esc(ph.id)}" id="uni-photo-rel-${esc(ph.id)}" aria-label="${esc(o.title)} 사진 ${i + 1} 여행 전체 사진으로 옮기기" title="↩️ 여행 전체로">↩️</button></div>`;
     };
@@ -15046,9 +15074,13 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(pid)}" data-idx="${idx}" id="comment-lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
       </div>`;
   }
-  function memCommentsHTML(m, cmts) {
+  function memCommentsHTML(m, cmts, opts) {
     const me = currentAuthor();
     const thisYear = todayKST().slice(0, 4);
+    /* v117 — 기록 상세(photosInGallery)에서는 댓글 사진이 상단 갤러리로 올라가므로 코멘트 안 사진 격자를
+       반복해 그리지 않는다. 본문이 있으면 본문만, 사진만 있는 코멘트는 「📷 사진 N장」만 남긴다.
+       맛집·세부 일정 코멘트는 상단 갤러리로 가지 않으므로 기존 사진 격자 그대로. */
+    const inGallery = !!(opts && opts.photosInGallery);
     const rows = cmts.length
       ? cmts.map(c => {
           const a = socialAuthor(c) || me;
@@ -15062,7 +15094,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
           const srcRec = (c.location && m && c.location !== m.id) ? mergedById(c.location) : null;
           const srcLbl = srcRec ? `[${shownAuthor(srcRec.author_label) || srcRec.author_label || '기록'} · ${detailDateLabel(memoryDate(srcRec) || '') || '날짜 없음'}] 기록` : '';
           const phCls = cph.length === 1 ? 'is-one' : (cph.length === 2 ? 'is-multi2' : (cph.length === 3 ? 'is-multi3' : 'is-multi4'));
-          const phHtml = cph.length ? `<div class="d-cm-photos ${phCls}" id="comment-photos-${esc(c.id)}">${cph.map((pid, i) => `<button type="button" class="d-cm-photo" data-act="comment-photo-zoom" data-cid="${esc(c.id)}" data-idx="${i}" id="comment-photo-${esc(c.id)}-${i}" aria-label="${esc(shownName)} 코멘트 사진 ${i + 1} 크게 보기"><img data-photo="${esc(pid)}" data-thumb="1" alt="${esc(shownName)} 코멘트 사진 ${i + 1}" loading="lazy" decoding="async"></button>`).join('')}</div>` : '';
+          const phHtml = cph.length ? (inGallery
+            ? (ctext ? '' : `<div class="d-cm-photocnt" id="comment-photos-${esc(c.id)}">📷 사진 ${cph.length}장</div>`)
+            : `<div class="d-cm-photos ${phCls}" id="comment-photos-${esc(c.id)}">${cph.map((pid, i) => `<button type="button" class="d-cm-photo" data-act="comment-photo-zoom" data-cid="${esc(c.id)}" data-idx="${i}" id="comment-photo-${esc(c.id)}-${i}" aria-label="${esc(shownName)} 코멘트 사진 ${i + 1} 크게 보기"><img data-photo="${esc(pid)}" data-thumb="1" alt="${esc(shownName)} 코멘트 사진 ${i + 1}" loading="lazy" decoding="async"></button>`).join('')}</div>`) : '';
           return `<div class="d-cm-item" data-comment-id="${esc(c.id)}" id="comment-item-${esc(c.id)}">
             <div class="d-cm-head">
               <span class="d-cm-name">${esc(shownName)}${mine ? '<span class="d-cm-me">본인</span>' : ''}</span>
@@ -15145,11 +15179,12 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       !canMap ? dvMoreLinkHTML('🗺️', '카카오맵으로 열기', kakaoHref, 'mem-view-kakao-fb', `${String(m.title || '')} 카카오맵으로 열기(새 탭)`) : '',
     ];
     const zoomCover = !!(zoomPhoto && zoomPhoto.own && zoomPhoto.id === coverId);
+    const zoomAdded = !!(zoomPhoto && (zoomPhoto.isAdded || zoomPhoto.merged || zoomPhoto.comment)); // v117 — 합친·댓글 사진만 출처 칩
     const zoom = (S.modal && S.modal.zoom && zoomPhoto)
       ? `<div class="d-lightbox" id="photo-lightbox" data-act="photo-zoom-close" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
           <button class="lb-close" data-act="photo-zoom-close" aria-label="크게 보기 닫기">✕</button>
           <div class="lb-stage" data-act="noop"><img data-photo="${zoomPhoto.id}" alt="${esc(m.title)} 사진 ${zoomIdx + 1} 크게 보기" id="lightbox-img" decoding="async"></div>
-          ${zoomPhoto.merged ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
+          ${zoomAdded ? `<span class="lb-src-tag" id="lightbox-src-tag">[${esc(shownAuthor(zoomPhoto.ownerAuthor) || zoomPhoto.ownerAuthor || '기록')}${zoomPhoto.ownerDateShort ? ` · ${esc(zoomPhoto.ownerDateShort)}` : ''}]</span>` : ''}
           ${photos.length > 1 ? `<button class="lb-nav prev" data-act="photo-prev" aria-label="이전 사진">‹</button><button class="lb-nav next" data-act="photo-next" aria-label="다음 사진">›</button><span class="lb-counter">${zoomIdx + 1} / ${photos.length}</span>` : ''}
           <div class="lb-tools" data-act="noop"><button type="button" class="lb-tool lb-tool-save" data-act="photo-save" data-photo-id="${esc(zoomPhoto.id)}" data-idx="${zoomIdx}" id="lightbox-save-btn" aria-label="이 사진 기기에 저장">💾 저장</button></div>
           ${zoomPhoto.own ? `<button type="button" class="lb-cover${zoomCover ? ' on' : ''}" data-act="record-cover-set" data-kind="mem" data-id="${esc(m.id)}" data-photo-id="${esc(zoomPhoto.id)}" id="record-cover-lightbox-btn" aria-pressed="${zoomCover}" aria-label="${zoomCover ? '대표 사진' : '대표 사진으로 지정'}">${zoomCover ? '⭐ 대표 사진' : '⭐ 대표로 지정'}</button>` : ''}
@@ -15192,7 +15227,7 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
         ${mergeBlocksHTML(m)}
         ${actionsHtml}
         ${memViewSubSectionHTML(m, { hideAdd: true })}
-        ${memCommentsHTML(m, cmts)}
+        ${memCommentsHTML(m, cmts, { photosInGallery: true })}
         <div class="modal-foot d-pv-foot">
           <span class="d-heart-slot d-pv-heart-slot" id="mem-heart-slot">
             <button type="button" class="d-heart-pill d-heart-badge${liked ? ' on' : ''}" data-act="heart-toggle" data-id="${esc(m.id)}" id="mem-heart-btn" aria-pressed="${liked}" aria-label="${esc(heartLabel)}" title="${esc(heartLabel)}">♥ ${heartN}</button>
@@ -22610,6 +22645,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       photosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? allPhotosForMemory(m).map(ph => Object.assign({}, ph)) : []; },
       cardPhotosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? cardPhotoList(m).map(ph => ph.id) : []; },
       modalPhotos: () => modalPhotoList().map(ph => ({ id: ph.id, own: !!ph.own, merged: !!ph.merged, ownerId: ph.ownerId || '' })),
+      modal: () => (S.modal ? Object.assign({}, S.modal) : null),
+    };
+    /* v117 — 💬 댓글 사진 통합·추가된 사진 작성자 출처 표시 검증용 훅 */
+    window.__ourlogV117 = {
+      allPhotosForMemory, modalPhotoList, cardPhotoList, detailPhotosHTML, memViewModalHTML, uniDetailModalHTML, memCommentsHTML,
+      photosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? allPhotosForMemory(m).map(ph => Object.assign({}, ph)) : []; },
+      cardPhotosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? cardPhotoList(m).map(ph => ph.id) : []; },
+      modalPhotos: () => modalPhotoList().map(ph => ({ id: ph.id, own: !!ph.own, source: ph.source || '', isAdded: !!ph.isAdded, merged: !!ph.merged, comment: !!ph.comment, ownerId: ph.ownerId || '', ownerAuthor: ph.ownerAuthor || '', ownerDateShort: ph.ownerDateShort || '' })),
       modal: () => (S.modal ? Object.assign({}, S.modal) : null),
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */

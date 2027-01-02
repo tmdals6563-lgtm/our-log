@@ -82,6 +82,25 @@
       const dt = HOST.memoryDate(base);
       for (const pid of photoIdsOf(mm)) push(pid, 'mem', base.id, base.title, dt, tp);
     }
+    /* 1-c) v117 — 댓글 사진은 게시글(기준 기록) 사진으로 모아 담는다(댓글 삭제 시 자동 제외 · 중복 id 는 push 가 제외) */
+    const mergedBaseOf = pid => {
+      const mr = (d.merged || []).find(x => x && x.id === pid);
+      if (!mr) return null;
+      let bid = '';
+      try { bid = (HOST && typeof HOST.mergeBaseId === 'function') ? HOST.mergeBaseId(mr) : ''; } catch (e) { bid = ''; }
+      return bid ? ((d.memories || []).find(x => x.id === bid) || null) : null;
+    };
+    for (const c of (d.comments || [])) {
+      const raw = (c && Array.isArray(c.photos)) ? c.photos : [];
+      const pids = raw.map(ph => (ph && typeof ph === 'object') ? String(ph.id || '') : String(ph || '')).filter(Boolean);
+      if (!pids.length) continue;
+      const pid0 = String(c.location || '');
+      const base = (d.memories || []).find(x => x.id === pid0) || mergedBaseOf(pid0);
+      if (!base) continue;
+      const tp = albumTypeOf(HOST.recordTypeOf(base));
+      const dt = HOST.memoryDate(base);
+      for (const pid of pids) push(pid, 'mem', base.id, base.title, dt, tp);
+    }
     /* 2) 맛집·카페(__place__) — 소유 사진 */
     for (const m of (d.places || [])) {
       const tp = albumTypeOf(HOST.recordTypeOf(m));
