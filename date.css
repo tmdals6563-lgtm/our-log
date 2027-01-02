@@ -5367,3 +5367,6 @@ html[data-theme="dark"] .d-mgp-dateinput{border-color:var(--gray2);background:#1
   .d-selbar-go{padding:0 8px;font-size:11.5px}
   .d-selbar-all{padding:0 6px}
 }
+
+/* v115 — 열린 모달을 다시 그릴 때(같은 모달 재렌더) 등장 애니메이션(fadeIn · pop) 재실행 방지 */
+.modal-backdrop.d-no-anim, .modal.d-no-anim { animation: none !important; }

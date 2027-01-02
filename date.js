@@ -4338,6 +4338,13 @@
       if (!img.hasAttribute('decoding')) img.setAttribute('decoding', 'async');
       const id = img.dataset.photo;
       const thumb = img.dataset.thumb === '1';
+      /* v115 — 이미 메모리에 캐시된 사진은 .then() 틱을 기다리지 않고 동기적으로 바로 채운다(재렌더 직후 빈칸 0틱) */
+      const cached = PHOTO_CACHE.get(id + (thumb ? ':t' : ':f'));
+      if (cached && cached.url) {
+        img.src = cached.url;
+        img.classList.add('loaded');
+        return;
+      }
       photoUrl(id, thumb).then(url => {
         if (!img.isConnected) return;
         img.src = url;
@@ -5150,11 +5157,74 @@
   }
 
   /* ═══════════════ render root ═══════════════ */
+  /* v115 — 셸 유지형 렌더: 이미 그려진 셸(.d-wrap)이 있고 로그인 상태가 이어지면
+     헤더·하단 탭바·숨은 파일 input 노드를 다시 만들지 않고, 바뀐 부분(탭 active·사용자 칩·테마 버튼·알림 배지·FAB)만 제자리에서 갱신한다.
+     전체 innerHTML 교체로 생기던 깜빡임·스크롤 튐·포커스 유실을 없앤다. */
+  let lastShellFabHTML = null;
+  function shellWrapOf(app) {
+    const first = app && app.firstElementChild;
+    if (!first || !first.classList || !first.classList.contains('d-wrap')) return null;
+    if (!first.querySelector('#view') || !first.querySelector('.d-top') || !first.querySelector('.d-bottom')) return null;
+    return first;
+  }
+  function syncShell(app) {
+    const wrap = shellWrapOf(app);
+    if (!wrap) return false;
+    wrap.querySelectorAll('.d-top .d-nav button[data-act="mem-view"]').forEach(b => {
+      const on = navIsOn(b.dataset.val);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    wrap.querySelectorAll('.d-bottom button[data-act="mem-view"]').forEach(b => {
+      const on = navIsOn(b.dataset.val);
+      b.classList.toggle('on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    const right = wrap.querySelector('.d-top-right');
+    if (right) {
+      const unread = notifUnreadCount();
+      let chip = right.querySelector('#d-user-chip');
+      if (S.activeUserKey) {
+        if (!chip) {
+          chip = document.createElement('span');
+          chip.className = 'd-user-chip';
+          chip.id = 'd-user-chip';
+          chip.title = '기록할 사용자로 선택됨 · ⚙️ 설정에서 변경';
+          right.insertBefore(chip, right.firstChild);
+        }
+        chip.textContent = '👤 ' + myDisplayName();
+      } else if (chip) chip.remove();
+      const tbtn = right.querySelector('#theme-quick-btn');
+      if (tbtn) {
+        tbtn.setAttribute('aria-label', `화면 테마 빠른 전환 (${themeResolved() === 'dark' ? '다크 → 라이트' : '라이트 → 다크'})`);
+        tbtn.setAttribute('title', `화면 테마: ${themeLabel(themePref())}`);
+        const tico = tbtn.querySelector('#theme-quick-ico');
+        if (tico) tico.textContent = themeQuickIcon();
+      }
+      const bell = right.querySelector('#d-bell-btn');
+      if (bell) bell.setAttribute('aria-label', `알림함, 안 읽은 알림 ${unread}개`);
+      const badge = right.querySelector('#d-bell-badge');
+      if (badge) {
+        badge.hidden = !unread;
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+      }
+    }
+    /* FAB — 탭·선택 모드·펼침 상태가 바뀔 때만 교체하고, 같으면 노드를 그대로 둔다 */
+    const fab = fabHTML();
+    if (fab !== lastShellFabHTML) {
+      const oldWrap = wrap.querySelector('#d-fab'); if (oldWrap) oldWrap.remove();
+      const oldBack = wrap.querySelector('#fab-backdrop'); if (oldBack) oldBack.remove();
+      const anchor = wrap.querySelector('#mem-photo-exif-input');
+      if (anchor) anchor.insertAdjacentHTML('beforebegin', fab);
+      lastShellFabHTML = fab;
+    }
+    return true;
+  }
   function render() {
     const app = $('#app');
     if (!S.ready) { app.innerHTML = `<div class="d-boot-load" id="boot-loading" role="status" aria-label="불러오는 중"><div class="spinner" aria-hidden="true"></div><span>불러오는 중…</span></div>`; return; }
-    if (!S.token) { app.innerHTML = loginHTML(); renderModal(); return; }
-    app.innerHTML = shellHTML();
+    if (!S.token) { lastShellFabHTML = null; app.innerHTML = loginHTML(); renderModal(); return; }
+    if (!syncShell(app)) { app.innerHTML = shellHTML(); lastShellFabHTML = fabHTML(); }
     const view = $('#view');
     view.innerHTML = memoriesHTML();
     try { if (window.OurLogNotif && window.OurLogNotif.afterRender) window.OurLogNotif.afterRender(); } catch (e) { } // v84 — 알림 권한·푸시 상태 문구 갱신
@@ -5318,6 +5388,7 @@
       btn.setAttribute('aria-expanded', String(S.fabOpen));
       btn.setAttribute('aria-label', S.fabOpen ? lbl + ' 닫기' : lbl + ' 열기');
     }
+    if (lastShellFabHTML !== null) lastShellFabHTML = fabHTML(); // v115 — 제자리 토글 후 FAB 서명 동기화
   }
 
   /* ═══════════════ v52 — ⚡ 지금 여기 기록 (타임라인·여행 FAB 메뉴) ═══════════════
@@ -12280,7 +12351,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     clearRouteMap();        // v48 — 동선 지도 오버레이·폴리라인 정리
     clearTripDayMap();      // v68 — 여행 상세 동선 미니 지도(카카오 지도·오버레이) 정리
     stopSummaryTimer();     // v48 — 슬라이드쇼 타이머 중지(아래에서 슬라이드쇼면 다시 시작)
+    /* v115 — 이미 같은 모달(type+id)이 열려 있을 때의 재렌더면 등장 애니메이션(fadeIn·pop)을 다시 돌리지 않는다(깜빡임 방지) */
+    const v115NextKey = S.modal ? (S.modal.type + ':' + String(S.modal.id || '')) : '';
+    const v115SameModal = !!(html && v76PrevKey && v76PrevKey === v115NextKey && root.querySelector('.modal-backdrop'));
     root.innerHTML = html;
+    if (v115SameModal) {
+      const nbg = root.querySelector('.modal-backdrop'); if (nbg) nbg.classList.add('d-no-anim');
+      const nmd = root.querySelector('.modal'); if (nmd) nmd.classList.add('d-no-anim');
+    }
     document.body.style.overflow = html ? 'hidden' : '';
     // v61 — 읽기 전용 상세 모달(mem-view·place-view·trip-view)이 열려 있으면 하단 내비 바를 최상단(z-index)에 두어 탭 이동을 가능하게 한다
     // (작성/수정 폼·확인 모달·라이트박스 등은 기존처럼 백드롭 아래 가림 유지)
