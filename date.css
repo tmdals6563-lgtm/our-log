@@ -5369,4 +5369,4 @@ html[data-theme="dark"] .d-mgp-dateinput{border-color:var(--gray2);background:#1
 }
 
 /* v115 — 열린 모달을 다시 그릴 때(같은 모달 재렌더) 등장 애니메이션(fadeIn · pop) 재실행 방지 */
-.modal-backdrop.d-no-anim, .modal.d-no-anim { animation: none !important; }
+.modal-backdrop.d-no-anim, .modal.d-no-anim, .d-lightbox.d-no-anim { animation: none !important; }

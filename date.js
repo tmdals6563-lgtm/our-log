@@ -12364,11 +12364,14 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     /* v115 — 이미 같은 모달(type+id)이 열려 있을 때의 재렌더면 등장 애니메이션(fadeIn·pop)을 다시 돌리지 않는다(깜빡임 방지) */
     const v115NextKey = S.modal ? (S.modal.type + ':' + String(S.modal.id || '')) : '';
     const v115SameModal = !!(html && v76PrevKey && v76PrevKey === v115NextKey && root.querySelector('.modal-backdrop'));
+    const v118HadLightbox = !!root.querySelector('.d-lightbox'); // v118 — 라이트박스가 이미 열려 있던 재렌더인지
     root.innerHTML = html;
     if (v115SameModal) {
       const nbg = root.querySelector('.modal-backdrop'); if (nbg) nbg.classList.add('d-no-anim');
       const nmd = root.querySelector('.modal'); if (nmd) nmd.classList.add('d-no-anim');
     }
+    /* v118 — .d-lightbox fadeIn 은 사진 전환·같은 모달 재렌더에서 다시 돌리지 않는다 */
+    if (v118HadLightbox) root.querySelectorAll('.d-lightbox').forEach(lb => lb.classList.add('d-no-anim'));
     document.body.style.overflow = html ? 'hidden' : '';
     // v61 — 읽기 전용 상세 모달(mem-view·place-view·trip-view)이 열려 있으면 하단 내비 바를 최상단(z-index)에 두어 탭 이동을 가능하게 한다
     // (작성/수정 폼·확인 모달·라이트박스 등은 기존처럼 백드롭 아래 가림 유지)
@@ -12441,6 +12444,8 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     /* v76 — trip-view 로 '돌아올 때' 저장된 스크롤 위치 복원 + 방금 연 카드 하이라이트 · 같은 모달 재렌더는 직전 스크롤값 유지 */
     const v76Key = S.modal ? (S.modal.type + ':' + String(S.modal.id || '')) : '';
     lastRenderedModalKey = v76Key;
+    /* v118 — 라이트박스가 열려 있으면 직전·직후 사진을 미리 받아 디코딩해 둔다 */
+    try { if (html && S.modal && (S.modal.zoom || S.modal.cmZoom) && root.querySelector('.d-lightbox')) preloadLightboxAround(); } catch (e) { }
     if (S.modal && S.modal.type === 'trip-view' && v76PrevKey !== v76Key) {
       tripScrollScheduleRestore();
     } else if (S.modal && S.modal.type === 'trip-view' && v76PrevST > 0 && typeof requestAnimationFrame === 'function') {
@@ -18863,6 +18868,225 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (S.modal.type === 'uni-view') return uniViewRecord(uniViewKind(S.modal), S.modal.id); // v80 — 통합 상세 라이트박스
     return null;
   }
+  /* ═══════════════ v118 — 🖼️ 라이트박스 깜빡임 제거: 제자리 DOM 갱신 + 인접 사진 프리로드 ═══════════════
+     · 사진 넘기기(버튼 ‹/› · 키보드 ←/→ · 터치 스와이프) 때 renderModal() 로 .d-lightbox 전체를 다시 만들지 않는다.
+       이미 열린 .d-lightbox 노드와 .lb-stage img 노드를 그대로 두고 이미지 src · 카운터 · 출처 칩 · ⭐ 대표 버튼 ·
+       💾 저장 버튼 · ↩️ 여행 전체로 · 📅 일정에 넣기 · 이 사진 삭제 버튼만 제자리 갱신한다.
+     · 이미지: PHOTO_CACHE 에 URL 이 있으면 즉시 동기 교체, 없으면 받아서 디코딩한 뒤 교체(그 전까지 이전 사진 유지 → 빈 화면 0).
+     · 라이트박스가 열리거나 넘길 때 idx-1 · idx+1 사진 URL 을 photoUrl(id,false) 로 미리 받아 new Image() 로 디코딩해 둔다. */
+  const LB_PRELOAD = new Map(); // photoId → HTMLImageElement (최근 8장 유지)
+  function lbPreloadPhoto(photoId) {
+    const id = String(photoId || ''); if (!id) return;
+    photoUrl(id, false).then(url => {
+      if (!url) return;
+      let im = LB_PRELOAD.get(id);
+      if (!im) { im = new Image(); im.decoding = 'async'; LB_PRELOAD.set(id, im); }
+      if (im.src !== url) im.src = url;
+      try { if (im.decode) im.decode().catch(() => { }); } catch (e) { }
+      while (LB_PRELOAD.size > 8) { const k = LB_PRELOAD.keys().next().value; LB_PRELOAD.delete(k); }
+    }).catch(() => { });
+  }
+  /* 지금 열려 있는 라이트박스(일반·맛집·여행·통합 상세 · 댓글 사진)의 사진 id 목록과 현재 위치 */
+  function lightboxNavState() {
+    if (!S.modal) return null;
+    if (S.modal.cmZoom) {
+      const c = (S.data.comments || []).find(x => x.id === S.modal.cmZoom.cid);
+      const ids = commentPhotoIds(c); const n = ids.length;
+      if (!n) return null;
+      return { cm: true, ids, n, idx: Math.max(0, Math.min(Number(S.modal.cmZoom.idx) || 0, n - 1)) };
+    }
+    if (S.modal.zoom && (S.modal.type === 'mem-view' || S.modal.type === 'place-view' || S.modal.type === 'trip-view' || S.modal.type === 'uni-view')) {
+      const photos = modalPhotoList(); const n = photos.length;
+      if (!n) return null;
+      return { cm: false, ids: photos.map(p => p && p.id), n, idx: Math.max(0, Math.min(Number(S.modal.photoIdx) || 0, n - 1)) };
+    }
+    return null;
+  }
+  function preloadLightboxAround() {
+    const st = lightboxNavState(); if (!st || st.n < 2) return;
+    lbPreloadPhoto(st.ids[(st.idx - 1 + st.n) % st.n]);
+    lbPreloadPhoto(st.ids[(st.idx + 1) % st.n]);
+  }
+  /* 라이트박스 이미지 교체 — 노드 유지 · 캐시는 즉시 동기, 미캐시는 받아서 디코딩 후 교체(이전 사진은 그대로 보임) */
+  function lbLoadPhoto(img, photoId, alt) {
+    if (!img) return;
+    const seq = String((Number(img.dataset.lbSeq) || 0) + 1);
+    img.dataset.lbSeq = seq;
+    img.dataset.photo = photoId;
+    if (alt != null) img.alt = alt;
+    const cached = PHOTO_CACHE.get(photoId + ':f');
+    if (cached && cached.url) {
+      img.classList.remove('failed');
+      if (img.getAttribute('src') !== cached.url) img.src = cached.url;
+      img.classList.add('loaded');
+      return;
+    }
+    photoUrl(photoId, false).then(url => {
+      if (!img.isConnected || img.dataset.lbSeq !== seq) return;
+      const apply = () => {
+        if (!img.isConnected || img.dataset.lbSeq !== seq) return;
+        img.classList.remove('failed');
+        if (img.getAttribute('src') !== url) img.src = url;
+        img.classList.add('loaded');
+      };
+      const pre = LB_PRELOAD.get(String(photoId));
+      if (pre && pre.src === url && pre.decode) { try { pre.decode().then(apply).catch(apply); return; } catch (e) { } }
+      apply();
+    }).catch(() => { if (img.isConnected && img.dataset.lbSeq === seq) img.classList.add('failed'); });
+  }
+  function lbSetCounter(root, text, id) {
+    let c = root.querySelector('.lb-counter');
+    if (!text) { if (c) c.remove(); return; }
+    if (!c) { c = document.createElement('span'); c.className = 'lb-counter'; root.appendChild(c); }
+    if (id) c.id = id;
+    if (c.textContent !== text) c.textContent = text;
+  }
+  function lbSetSrcTag(root, text) {
+    let t = root.querySelector('.lb-src-tag');
+    if (!text) { if (t) t.remove(); return; }
+    if (!t) {
+      t = document.createElement('span'); t.className = 'lb-src-tag'; t.id = 'lightbox-src-tag';
+      const stage = root.querySelector('.lb-stage');
+      if (stage && stage.parentNode === root) stage.insertAdjacentElement('afterend', t); else root.appendChild(t);
+    }
+    if (t.textContent !== text) t.textContent = text;
+  }
+  function lbSetSave(root, photoId, idx) {
+    const b = root.querySelector('.lb-tool-save'); if (!b) return;
+    if (b.dataset.photoId !== photoId) b.dataset.photoId = photoId;
+    if (b.dataset.idx !== String(idx)) b.dataset.idx = String(idx);
+  }
+  function lbSetCover(root, spec) {
+    let b = root.querySelector('#record-cover-lightbox-btn, #trip-cover-lightbox-btn');
+    if (!spec) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('button'); b.type = 'button'; root.appendChild(b); }
+    b.id = spec.act === 'trip-cover-set' ? 'trip-cover-lightbox-btn' : 'record-cover-lightbox-btn';
+    b.className = 'lb-cover' + (spec.on ? ' on' : '');
+    b.dataset.act = spec.act;
+    if (spec.act === 'record-cover-set') { b.dataset.kind = spec.kind; b.setAttribute('aria-label', spec.on ? '대표 사진' : '대표 사진으로 지정'); }
+    else { b.removeAttribute('data-kind'); b.removeAttribute('aria-label'); }
+    b.dataset.id = spec.recId;
+    b.dataset.photoId = spec.photoId;
+    b.setAttribute('aria-pressed', spec.on ? 'true' : 'false');
+    const lbl = spec.on ? '⭐ 대표 사진' : '⭐ 대표로 지정';
+    if (b.textContent !== lbl) b.textContent = lbl;
+  }
+  function lbSetRelease(root, spec) {
+    const tools = root.querySelector('.lb-tools');
+    let b = root.querySelector('#trip-photo-release-btn');
+    if (!spec || !tools) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button';
+      b.className = 'lb-tool lb-tool-release'; b.dataset.act = 'trip-photo-release';
+      b.id = 'trip-photo-release-btn'; tools.appendChild(b);
+    }
+    b.dataset.tripId = spec.tripId;
+    b.dataset.photoId = spec.photoId;
+    b.setAttribute('aria-label', '이 사진을 여행 전체 사진으로 옮기기');
+    b.title = spec.uni ? '세부 일정에서 빼고 여행 전체 사진으로 옮깁니다' : '세부 일정과의 연결을 풀고 여행 전체 사진으로 옮깁니다';
+    if (b.textContent !== '↩️ 여행 전체로') b.textContent = '↩️ 여행 전체로';
+  }
+  function lbSetPickBtn(root, spec) {
+    const tools = root.querySelector('.lb-tools');
+    let b = root.querySelector('#trip-photo-pick-btn');
+    if (!spec || !tools) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button';
+      b.dataset.act = 'trip-photo-pick'; b.id = 'trip-photo-pick-btn';
+      tools.insertBefore(b, tools.querySelector('#trip-photo-release-btn') || null);
+    }
+    b.className = 'lb-tool' + (spec.on ? ' on' : '');
+    b.dataset.photoId = spec.photoId;
+    b.setAttribute('aria-pressed', spec.on ? 'true' : 'false');
+    if (b.textContent !== '📅 일정에 넣기') b.textContent = '📅 일정에 넣기';
+  }
+  function lbSetTripDel(root, spec) {
+    let b = root.querySelector('#trip-photo-del-btn');
+    if (!spec) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button';
+      b.className = 'lb-del'; b.id = 'trip-photo-del-btn'; b.dataset.act = 'trip-photo-delete';
+      root.appendChild(b);
+    }
+    b.dataset.id = spec.photoId;
+    b.setAttribute('aria-label', '이 여행 사진 삭제');
+    if (b.textContent !== '이 사진 삭제') b.textContent = '이 사진 삭제';
+  }
+  function lbSourceTagText(ph) {
+    const added = !!(ph && (ph.isAdded || ph.merged || ph.comment));
+    if (!added) return '';
+    return `[${shownAuthor(ph.ownerAuthor) || ph.ownerAuthor || '기록'}${ph.ownerDateShort ? ` · ${ph.ownerDateShort}` : ''}]`;
+  }
+  /* 열린 라이트박스 DOM 을 유지한 채 현재 사진(photoIdx)에 맞춰 제자리 갱신 — 갱신했으면 true, 라이트박스가 없으면 false */
+  function updateLightboxInPlace() {
+    if (!S.modal) return false;
+    const type = S.modal.type;
+    if (type !== 'mem-view' && type !== 'place-view' && type !== 'trip-view' && type !== 'uni-view') return false;
+    if (!S.modal.zoom) return false;
+    const root = document.getElementById('photo-lightbox'); if (!root) return false;
+    const rec = modalPhotoRecord(); if (!rec) return false;
+    const photos = modalPhotoList(); const n = photos.length; if (!n) return false;
+    const idx = Math.max(0, Math.min(Number(S.modal.photoIdx) || 0, n - 1));
+    const ph = photos[idx]; if (!ph) return false;
+    const img = root.querySelector('#lightbox-img'); if (!img) return false;
+    let title = rec.title || '';
+    let coverSpec = null, releaseSpec = null;
+    if (type === 'mem-view') {
+      title = rec.title || '기록';
+      const coverId = recordCoverPhotoId(rec);
+      lbSetSrcTag(root, lbSourceTagText(ph));
+      coverSpec = ph.own ? { act: 'record-cover-set', kind: 'mem', recId: rec.id, photoId: ph.id, on: ph.id === coverId } : null;
+    } else if (type === 'place-view') {
+      title = rec.title || '맛집';
+      lbSetSrcTag(root, '');
+      const coverId = recordCoverPhotoId(rec);
+      coverSpec = ph.own ? { act: 'record-cover-set', kind: 'place', recId: rec.id, photoId: ph.id, on: ph.id === coverId } : null;
+    } else if (type === 'uni-view') {
+      const info = uniViewInfo(S.modal); if (!info) return false;
+      title = info.title || '기록';
+      lbSetSrcTag(root, lbSourceTagText(ph));
+      coverSpec = ph.own ? { act: 'record-cover-set', kind: info.kind, recId: rec.id, photoId: ph.id, on: ph.id === (info.coverId || '') } : null;
+      const parentTripId = info.kind === 'sub' ? String((info.s && info.s.parentId) || '') : '';
+      const canRelease = info.kind === 'sub' && !!parentTripId && (S.data.trips || []).some(x => x.id === parentTripId);
+      if (canRelease) releaseSpec = { tripId: parentTripId, photoId: ph.id, uni: true };
+    } else if (type === 'trip-view') {
+      const t = tripParse(rec);
+      title = rec.title || '여행';
+      lbSetSrcTag(root, ph.label ? String(ph.label) : '');
+      const own = !!ph.own;
+      const isCover = own && tripCoverPhotoId(rec, t) === ph.id;
+      coverSpec = own ? { act: 'trip-cover-set', recId: rec.id, photoId: ph.id, on: isCover } : null;
+      lbSetTripDel(root, own ? { photoId: ph.id } : null);
+      const tg = tripPhotoTargets(rec);
+      const canPick = (tg.subs.length + tg.links.length) > 0;
+      lbSetPickBtn(root, canPick ? { photoId: ph.id, on: !!S.modal.photoPick } : null);
+      const relInfo = tripPhotoReleaseInfo(rec, ph.id);
+      releaseSpec = (relInfo && relInfo.can) ? { tripId: rec.id, photoId: ph.id, uni: false } : null;
+      if (!S.modal.photoPick) { const pk = root.querySelector('#lb-photo-pick'); if (pk) pk.remove(); }
+    }
+    lbLoadPhoto(img, ph.id, `${title} 사진 ${idx + 1} 크게 보기`);
+    lbSetCounter(root, n > 1 ? `${idx + 1} / ${n}` : '');
+    lbSetSave(root, ph.id, idx);
+    lbSetCover(root, coverSpec);
+    if (type === 'uni-view' || type === 'trip-view') lbSetRelease(root, releaseSpec);
+    return true;
+  }
+  /* 📷 v109 댓글 사진 라이트박스도 제자리 갱신 */
+  function updateCommentLightboxInPlace() {
+    if (!S.modal || !S.modal.cmZoom) return false;
+    const root = document.getElementById('comment-photo-lightbox'); if (!root) return false;
+    const z = S.modal.cmZoom;
+    const c = (S.data.comments || []).find(x => x.id === z.cid); if (!c) return false;
+    const ids = commentPhotoIds(c); const n = ids.length; if (!n) return false;
+    const idx = Math.max(0, Math.min(Number(z.idx) || 0, n - 1));
+    const pid = ids[idx];
+    const img = root.querySelector('#comment-lightbox-img'); if (!img) return false;
+    const who = socialAuthor(c) || '코멘트';
+    lbLoadPhoto(img, pid, `${who} 코멘트 사진 ${idx + 1} 크게 보기`);
+    lbSetCounter(root, n > 1 ? `${idx + 1} / ${n}` : '', 'comment-photo-counter');
+    lbSetSave(root, pid, idx);
+    return true;
+  }
   function stepPhoto(delta) {
     if (!S.modal || (S.modal.type !== 'mem-view' && S.modal.type !== 'place-view' && S.modal.type !== 'trip-view' && S.modal.type !== 'uni-view')) return;
     const m = modalPhotoRecord();
@@ -18871,7 +19095,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     if (n < 2) return;
     S.modal.photoIdx = ((S.modal.photoIdx || 0) + delta + n) % n;
     if (S.modal.photoPick) S.modal.photoPick = false;
-    renderModal();
+    /* v118 — 열린 라이트박스는 제자리 갱신(renderModal 0 · .d-lightbox 재생성 0) · 라이트박스가 없으면 기존 재렌더 */
+    if (!updateLightboxInPlace()) renderModal();
+    preloadLightboxAround();
   }
 
   /* ═══════════════ 코멘트·하트·가고 싶은 곳(위시리스트) 동작 ═══════════════ */
@@ -19027,7 +19253,9 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
     const ids = commentPhotoIds(c); const n = ids.length;
     if (n < 2) return;
     z.idx = ((Number(z.idx) || 0) + delta + n) % n;
-    renderModal();
+    /* v118 — 열린 댓글 사진 라이트박스는 제자리 갱신(renderModal 0) */
+    if (!updateCommentLightboxInPlace()) renderModal();
+    preloadLightboxAround();
   }
   function cmCloseCommentPhoto() {
     if (!S.modal || !S.modal.cmZoom) return;
@@ -22654,6 +22882,16 @@ h2{font-size:15px;margin:22px 0 8px}.rec{background:#fff;border:1px solid #e6e8e
       cardPhotosOf: id => { const m = (S.data.memories || []).find(x => x.id === id); return m ? cardPhotoList(m).map(ph => ph.id) : []; },
       modalPhotos: () => modalPhotoList().map(ph => ({ id: ph.id, own: !!ph.own, source: ph.source || '', isAdded: !!ph.isAdded, merged: !!ph.merged, comment: !!ph.comment, ownerId: ph.ownerId || '', ownerAuthor: ph.ownerAuthor || '', ownerDateShort: ph.ownerDateShort || '' })),
       modal: () => (S.modal ? Object.assign({}, S.modal) : null),
+    };
+    /* v118 — 🖼️ 라이트박스 깜빡임 제거(제자리 갱신 · 인접 프리로드 · 애니메이션 재실행 0) 검증용 훅 */
+    window.__ourlogV118 = {
+      stepPhoto, cmStepCommentPhoto, updateLightboxInPlace, updateCommentLightboxInPlace, preloadLightboxAround, lbPreloadPhoto, lightboxNavState, lbLoadPhoto,
+      modalPhotoList, modalPhotoRecord,
+      preloadIds: () => Array.from(LB_PRELOAD.keys()),
+      cacheKeys: () => Array.from(PHOTO_CACHE.keys()),
+      clearPreload: () => { LB_PRELOAD.clear(); },
+      modal: () => (S.modal ? Object.assign({}, S.modal) : null),
+      cmZoom: () => (S.modal && S.modal.cmZoom ? Object.assign({}, S.modal.cmZoom) : null),
     };
     /* v103 — 장소 상세·목록 카드·폼 맛집 기준 통일 검증용 읽기 전용 훅(동작·저장 없음) */
     window.__ourlogV103 = {
